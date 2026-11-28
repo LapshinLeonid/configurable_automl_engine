@@ -94,7 +94,9 @@ for the inclusion rules, versioning policy and contract-change process.
   `general.start_method: "fork"`. See
   [`run_parallel`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#run_parallelfunc-args_seq-).
 * **Seamless Serialization** — joblib or pickle formats for models, metadata
-  and preprocessing artifacts. See [`ModelTrainer`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#modeltrainer).
+  and preprocessing artifacts, with a SHA-256 integrity check on load (load
+  artifacts only from trusted sources, see the Security section below).
+  See [`ModelTrainer`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#modeltrainer).
 * **Dynamic Search Space Clipping** — hyperparameter boundaries are adjusted
   based on dataset size (e.g. `n_neighbors` capped at `n_samples - 1`). See
   [Default search spaces](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#algorithms-section).
@@ -133,6 +135,25 @@ for the inclusion rules, versioning policy and contract-change process.
   [`Leaderboard`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#leaderboard--build_leaderboard),
   [`export_experiment`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#export_experiment)
   and [`explain()`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#explain--interpretability-of-the-best-model).
+
+# ⚠️ Security: load model artifacts only from trusted sources
+
+Saved models are serialized with `pickle` or `joblib`. Deserializing an
+artifact — `ModelTrainer.load`, `AutoMLExperiment.best_model`,
+`AutoMLExperiment.ensemble_model`, or any other code path that opens a saved
+`.pkl`, `.pickle` or `.joblib` file — executes Python code stored in that file.
+**Load model artifacts only from trusted sources**: files you produced
+yourself, or files received from a party you trust. Never load an artifact
+from an untrusted source, because whoever controls its bytes can run arbitrary
+code in your process during loading.
+
+`ModelTrainer.save` records the SHA-256 digest of the written file in a
+`<name>.sha256` sidecar (for example `model.pkl.sha256`), and
+`ModelTrainer.load` verifies that digest before deserializing anything. A
+truncated or modified artifact is rejected with a `TrainingError` instead of
+being unpickled. A missing sidecar is not an error, so an artifact copied
+without it stays loadable; the digest detects corruption, it does not make an
+untrusted file safe.
 
 # Dependencies
 

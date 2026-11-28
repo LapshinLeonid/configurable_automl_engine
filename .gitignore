@@ -127,6 +127,9 @@ dmypy.json
 
 *.pkl
 
+# SHA-256 integrity sidecars written next to saved model artifacts
+*.sha256
+
 src/configurable_automl_engine/_version.py
 
 *.joblib

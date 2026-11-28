@@ -27,6 +27,7 @@ import configurable_automl_engine
 from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.common.serialization_utils import (
     resolve_load_formats,
+    write_artifact_checksum,
 )
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
@@ -305,6 +306,7 @@ def test_load_warns_on_sklearn_major_minor_mismatch(
     obj.artifact_metadata_["versions"]["scikit-learn"] = "1.0.0"
     with open(path, "wb") as f:
         pickle.dump(obj, f)
+    write_artifact_checksum(path)
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):
         ModelTrainer.load(path)
@@ -327,6 +329,7 @@ def test_load_warns_on_engine_major_minor_mismatch(
     obj.artifact_metadata_["versions"]["configurable_automl_engine"] = "9.9.9"
     with open(path, "wb") as f:
         pickle.dump(obj, f)
+    write_artifact_checksum(path)
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):
         ModelTrainer.load(path)
@@ -369,6 +372,7 @@ def test_load_patch_level_difference_no_warning(
     obj.artifact_metadata_["versions"]["scikit-learn"] = f"{major_minor}.0"
     with open(path, "wb") as f:
         pickle.dump(obj, f)
+    write_artifact_checksum(path)
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):
         ModelTrainer.load(path)
@@ -450,6 +454,7 @@ def test_load_refuses_artifact_of_an_older_format_version(
     }
     with open(path, "wb") as f:
         pickle.dump(saved, f)
+    write_artifact_checksum(path)
 
     with pytest.raises(TrainingError) as excinfo:
         ModelTrainer.load(path)

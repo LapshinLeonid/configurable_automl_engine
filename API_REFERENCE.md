@@ -1917,6 +1917,18 @@ Orchestrator class for training, validation, and serialization of regression mod
 
 Constructor parameters that have a counterpart in the `general` config section have the same default as that config key.
 
+> ⚠️ **Security — load model artifacts only from trusted sources.** `save()` and
+> `load()` use `pickle` or `joblib`, and deserializing an artifact executes
+> Python code stored in the file. Only load a `.pkl`, `.pickle` or `.joblib`
+> file that you produced yourself or received from a party you trust; loading
+> a file from an untrusted source can run arbitrary code in your process.
+> `save()` records the SHA-256 digest of the written file in a
+> `<name>.sha256` sidecar (for example `model.pkl.sha256`), and `load()`
+> verifies that digest before deserializing: a truncated or modified artifact
+> raises `TrainingError`. The sidecar detects corruption; it does not make an
+> untrusted file safe. When the sidecar is absent, `load()` skips the check and
+> the artifact stays loadable.
+
 **Constructor parameters:**
 
 | Parameter | Type | Default | Description |
@@ -1967,8 +1979,8 @@ Constructor parameters that have a counterpart in the `general` config section h
 * `fit(X, y)` — Train the model with full preprocessing pipeline. The target is validated like at the engine entry point: a non-numeric or NaN/±inf target, or a constant one, is rejected with `TrainingError`.
 * `predict(X)` — Make predictions on new data. Accepts the raw schema the model was trained on: datetime/timedelta columns expanded at training time (`datetime_policy="expand"`) are expanded the same way first (object-dtype date strings are parsed with `pd.to_datetime`), and extra columns (e.g. dropped ID-like ones) are ignored.
 * `register_datetime_expansion(mapping)` — Record a datetime expansion applied upstream of `fit()` (used by the engine, which expands the data in `prepare_dataset`), so that `predict` re-applies it to raw data.
-* `save(path)` — Serialize to disk.
-* `load(path)` — Load from disk (class method).
+* `save(path)` — Serialize to disk and write the SHA-256 digest to a `<name>.sha256` sidecar.
+* `load(path)` — Load from disk (class method). When the `<name>.sha256` sidecar is present, the file digest is verified before deserialization; a mismatch raises `TrainingError`.
 
 **Attributes after `fit()`:**
 
