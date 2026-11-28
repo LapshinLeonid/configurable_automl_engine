@@ -167,6 +167,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The XGBoost wheel links against libomp at runtime on macOS. Without
+      # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
+      # ``XGBoostError`` during test collection, before any test can run.
+      - name: Install OpenMP runtime for XGBoost (macOS)
+        if: runner.os == 'macOS' && github.ref_type != 'tag'
+        run: brew install libomp
+
       - name: Install dependencies
         # On a release tag the fast subset is skipped and the full suite runs
         # only on Linux, so the Windows/macOS entries would only install
@@ -328,6 +335,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+
+      # The XGBoost wheel links against libomp at runtime on macOS. Without
+      # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
+      # ``XGBoostError`` during test collection, before any test can run.
+      - name: Install OpenMP runtime for XGBoost (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
 
       - name: Install dependencies
         run: |
