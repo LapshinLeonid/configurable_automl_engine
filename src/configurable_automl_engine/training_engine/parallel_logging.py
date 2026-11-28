@@ -25,6 +25,7 @@ timeout instead of blocking the run.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import logging
 import logging.handlers
@@ -131,10 +132,9 @@ def _init_worker_logging(
 ) -> None:
     """Pool initializer: route the worker's log records to the parent."""
     for name in modules:
-        try:
+        # The task reports the error if the module is not importable.
+        with contextlib.suppress(Exception):
             importlib.import_module(name)
-        except Exception:  # noqa: BLE001, S112 — the task reports the error
-            continue
     # The queue's feeder thread is NOT cancelled: a worker that exits
     # normally (graceful pool shutdown) flushes the records still buffered
     # in the feeder, otherwise its last records are lost. The parent's

@@ -62,7 +62,11 @@ class DiskPersistenceManager:
         # (a /dev/shm that cannot hold the file, e.g. the 64MB
         # Docker default, is detected by free_parquet_space before the Parquet
         # write; save_df then falls back to the system temp directory).
-        self.tmp_dir = "/dev/shm" if use_shm and os.path.exists("/dev/shm") else None
+        # The path is the fixed mount point of POSIX shared memory, not a
+        # user-writable temporary directory.
+        self.tmp_dir: str | None = None
+        if use_shm and os.path.exists("/dev/shm"):  # nosec B108
+            self.tmp_dir = "/dev/shm"  # nosec B108
         self.created_files: list[str] = []
 
     def free_parquet_space(self) -> int:
@@ -112,7 +116,7 @@ class DiskPersistenceManager:
         # instead: on a full tmpfs the write would either raise a catchable
         # ENOSPC (a warning and pickle fallback) or, for the SHM path, kill
         # the process with SIGBUS.
-        if self.tmp_dir == "/dev/shm":
+        if self.tmp_dir == "/dev/shm":  # nosec B108
             approx = int(df.memory_usage(deep=True).sum()) + 1024
             if approx > self.free_parquet_space():
                 logger.warning(

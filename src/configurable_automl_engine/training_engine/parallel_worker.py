@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
@@ -84,10 +85,8 @@ class _StartSignal:
         # cannot be closed. A detached "not started" record replaces it.
         self._signal = np.zeros(1, dtype=_START_SIGNAL_DTYPE)
         self._signal[0] = (-1.0, 0)
-        try:
+        with contextlib.suppress(Exception):
             self._shm.close()
-        except Exception:  # noqa: S110, BLE001
-            pass
 
     def unlink(self) -> None:
         """Remove the segment from the OS (only once, by the owner)."""
@@ -186,8 +185,6 @@ def _worker_proxy(
         # The SHM data itself stays alive
         # until the main process removes it via .unlink()
         for w in shm_wrappers:
-            try:
+            with contextlib.suppress(Exception):
                 w.close()
-            except Exception:  # noqa: S110, BLE001
-                pass
         final_args.clear()  # Help the GC free references faster

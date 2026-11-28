@@ -10,7 +10,11 @@ that a truncated or modified file is reported instead of being unpickled.
 
 import hashlib
 import logging
-import pickle
+
+# Pickle is the documented artifact format; artifacts are trusted input.
+# Trainer artifacts saved by ModelTrainer.save carry a <name>.sha256 sidecar,
+# which load verifies before deserialization when the sidecar is present.
+import pickle  # nosec B403
 from pathlib import Path
 from typing import cast
 
@@ -120,7 +124,10 @@ def load_artifact(path: str | Path, fmt: SerializationFormat) -> object:
         return cast(object, joblib.load(path))
     else:
         with open(path, "rb") as f:
-            return cast(object, pickle.load(f))
+            # Artifacts are trusted input. Trainer artifacts saved by
+            # ModelTrainer.save are verified against their .sha256 sidecar
+            # (when present) before this call.
+            return cast(object, pickle.load(f))  # nosec B301
 
 
 def artifact_checksum_path(path: str | Path) -> Path:

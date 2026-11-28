@@ -961,7 +961,10 @@ def plan_validation(X: Frame, y: TargetInput, request: HpoRequest) -> Validation
         # this branch). One formula covers auto→kfold (k from the
         # decision), the 'auto' fallback without P (clamped to max(2, k)),
         # and an explicit k_fold.
-        assert cv_obj is not None
+        if cv_obj is None:
+            raise RuntimeError(
+                "k_fold validation requires a configured cross-validator."
+            )
         n_folds = int(cv_obj.get_n_splits())
     else:
         # Explicit loo / train_test_split: the fold count is not used.

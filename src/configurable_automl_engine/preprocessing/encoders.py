@@ -683,7 +683,8 @@ class SplitCategoricalEncoder(BaseEstimator, TransformerMixin):  # type: ignore[
             # The invariant is guaranteed by the validation in _prepare: when
             # the threshold is set the HC strategy must be given, so
             # hc_encoder_ was created.
-            assert self.hc_encoder_ is not None
+            if self.hc_encoder_ is None:
+                raise RuntimeError("High-cardinality encoder is not configured.")
             self.hc_encoder_.fit(X_arr[:, self.hc_columns_], y)
         return self
 
@@ -728,7 +729,8 @@ class SplitCategoricalEncoder(BaseEstimator, TransformerMixin):  # type: ignore[
             # The invariant is guaranteed by the validation in _prepare: when
             # the threshold is set the HC strategy must be given, so
             # hc_encoder_ was created.
-            assert self.hc_encoder_ is not None
+            if self.hc_encoder_ is None:
+                raise RuntimeError("High-cardinality encoder is not configured.")
             parts.append(self.hc_encoder_.fit_transform(X_arr[:, self.hc_columns_], y))
         return self._concat_parts(parts, X_arr.shape[0])
 

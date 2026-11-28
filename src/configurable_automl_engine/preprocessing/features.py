@@ -9,6 +9,7 @@ the preprocessor builder.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 import pandas as pd
@@ -239,12 +240,10 @@ def estimate_n_features_after_preprocessing(
                 high_cardinality_threshold is not None
                 and high_cardinality_encoding is not None
             ):
-                try:
+                # Cardinality is unknown: keep the main strategy.
+                with contextlib.suppress(Exception):
                     if int(X[col].nunique(dropna=True)) > high_cardinality_threshold:
                         effective = high_cardinality_encoding
-                except Exception:  # noqa: BLE001, S110 — estimate only
-                    # Cardinality is unknown: keep the main strategy.
-                    pass
             if effective == "hashing":
                 n += hashing_n_components
             elif effective == "one_hot":

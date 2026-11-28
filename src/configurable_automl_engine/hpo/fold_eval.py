@@ -8,6 +8,7 @@ callers keep the failure policy (a non-fatal fold failure penalizes the fold).
 
 from __future__ import annotations
 
+import contextlib
 import logging as _logging
 from typing import cast
 
@@ -229,10 +230,8 @@ def _running_pooled_value(
         # to publish the intermediate step; no WARNING is emitted here
         # (the warning is reserved for the final return point, where a
         # real fallback decision is made).
-        try:
+        with contextlib.suppress(Exception):
             fold_scores.append(float(scorer(fold_estimator, X_te, y_te)))
-        except Exception:  # noqa: BLE001, S110 — only a fallback for the pooled value
-            pass
         return float(np.mean(fold_scores)) if fold_scores else float("nan")
 
 

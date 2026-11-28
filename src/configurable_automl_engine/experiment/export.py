@@ -376,7 +376,10 @@ def _copy_ensemble_artifact(result: ExperimentResult, bundle_dir: Path) -> str |
     if not artifact_path:
         return None
     name = ensemble_filename(result)
-    assert name is not None  # narrow: artifact_path is non-empty here
+    if name is None:
+        raise ExportError(
+            "The result records an ensemble artifact path but no exportable file name."
+        )
     return _copy_artifact(Path(str(artifact_path)), bundle_dir, name)
 
 

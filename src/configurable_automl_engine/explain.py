@@ -716,8 +716,7 @@ def explain_shap(
         X = X[trainer.feature_names]
     X = _sample_rows(X, max_rows)
     shap = importlib.import_module(SHAP_PACKAGE)
-    pipeline = trainer.pipeline
-    assert pipeline is not None  # guarded by _require_pipeline
+    pipeline = _require_pipeline(trainer)
     # The SHAP matrix is computed on the pipeline's internal features:
     # the preprocessing (and any active column reducer) transform the raw
     # frame, the last step (the wrapped regressor) is the explained model.

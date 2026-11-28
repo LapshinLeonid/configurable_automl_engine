@@ -514,7 +514,10 @@ def prepare_dataset(cfg: Config, df: pd.DataFrame, target_col: str) -> PreparedD
         # The fold count is taken from the ready cv_obj: for 'auto'→kfold it
         # holds the k from the choose_validation_method decision, which may
         # differ from cfg.general.n_folds.
-        assert cv_obj is not None
+        if cv_obj is None:
+            raise RuntimeError(
+                "k_fold validation requires a configured cross-validator."
+            )
         resolved_n_folds = int(cv_obj.get_n_splits())
     else:
         resolved_n_folds = cfg.general.n_folds

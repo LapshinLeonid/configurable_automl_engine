@@ -564,7 +564,8 @@ def apply_complexity_guard(
     # resolved leaf size (in rows, at least 1), never with a raw user value;
     # the first pass (the leaf-size rules) must not consume ``leaf_min``, so
     # the resolved value is always available before any consumer runs.
-    assert leaf_min >= 1.0
+    if leaf_min < 1.0:
+        raise ValueError(f"The resolved leaf size must be at least 1, got {leaf_min}.")
     # The leaf-size rules themselves do not use ``leaf_min`` (only the
     # ``max_depth`` rules do); report the resolved value in their records too
     # so that all records of the run carry the same effective leaf size.

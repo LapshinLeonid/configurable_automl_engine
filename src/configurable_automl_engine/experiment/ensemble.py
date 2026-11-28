@@ -709,7 +709,8 @@ class EnsembleModel:
                 )
             else:
                 result = result + member.weight * pred
-        assert result is not None  # narrow: members is non-empty by invariant
+        if result is None:
+            raise ValueError("The ensemble has no members to predict with.")
         return result
 
     # ─────────────────────── report & persistence ─────────────────────── #

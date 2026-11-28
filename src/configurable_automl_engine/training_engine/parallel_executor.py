@@ -10,6 +10,7 @@ worker. Both live here. The only access to private executor internals is
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import multiprocessing
 import threading
@@ -209,7 +210,6 @@ def _await_workers(workers: list[BaseProcess], grace_period: float) -> None:
 
 
 def _signal(worker: BaseProcess, action: str) -> None:
-    try:
+    # already gone, already closed, or the OS refused
+    with contextlib.suppress(Exception):
         getattr(worker, action)()
-    except Exception:  # noqa: BLE001, S110
-        pass  # already gone, already closed, or the OS refused

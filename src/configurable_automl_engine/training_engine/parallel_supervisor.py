@@ -29,7 +29,10 @@ from __future__ import annotations
 
 import logging
 import os
-import pickle
+
+# Pickle carries task payloads between the supervisor and its trusted worker
+# processes; no data from an untrusted source is deserialized here.
+import pickle  # nosec B403
 import signal
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -365,7 +368,8 @@ class ProcessPoolSupervisor:
         self._submit(pending)
 
     def _submit(self, indices: Iterable[int]) -> None:
-        assert self._pool is not None
+        if self._pool is None:
+            raise RuntimeError("The worker pool is not running.")
         queue = list(indices)
         for pos, idx in enumerate(queue):
             p = self._payloads[idx]

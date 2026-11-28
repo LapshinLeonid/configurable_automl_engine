@@ -129,9 +129,10 @@ def _shm_backing_path() -> str | None:
     check the closest observable approximation is /dev/shm
     when it exists, otherwise None (no check possible)."""
     # A mock /dev/shm in tests is a regular directory: still a valid target
-    # for the check.
-    if os.path.exists("/dev/shm"):
-        return "/dev/shm"
+    # for the check. The path is the fixed mount point of POSIX shared
+    # memory, not a user-writable temporary directory.
+    if os.path.exists("/dev/shm"):  # nosec B108
+        return "/dev/shm"  # nosec B108
     return None
 
 

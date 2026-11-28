@@ -255,7 +255,10 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         if self.method == "variance":
             support, k_selected = self._fit_variance(X_arr, n_features)
         else:
-            assert y_arr is not None
+            if y_arr is None:
+                raise ValueError(
+                    "Target-based feature selection requires a target vector."
+                )
             support, k_selected = self._fit_target_based(X_arr, y_arr, n_features)
 
         self.support_ = support
