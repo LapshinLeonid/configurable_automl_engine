@@ -16,12 +16,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from configurable_automl_engine import trainer_artifact
+from configurable_automl_engine.common import serialization_utils
 from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.serialization_utils import (
     artifact_checksum_path,
     compute_sha256,
+    load_artifact,
+    save_artifact,
     verify_artifact_checksum,
     write_artifact_checksum,
 )
@@ -115,18 +117,17 @@ def test_corrupted_artifact_is_not_deserialized(
     trained_trainer.save(path)
     path.write_bytes(b"corrupted")
 
-    deserialized = False
+    deserialize_calls: list[object] = []
 
-    def fake_load_artifact(*args: object, **kwargs: object) -> object:
-        nonlocal deserialized
-        deserialized = True
+    def fake_pickle_load(*args: object, **kwargs: object) -> object:
+        deserialize_calls.append(args)
         return object()
 
-    monkeypatch.setattr(trainer_artifact, "load_artifact", fake_load_artifact)
+    monkeypatch.setattr(serialization_utils.pickle, "load", fake_pickle_load)
 
     with pytest.raises(TrainingError, match="integrity check failed"):
         ModelTrainer.load(path)
-    assert deserialized is False
+    assert deserialize_calls == []
 
 
 def test_load_without_sidecar_is_allowed(
@@ -180,3 +181,37 @@ def test_write_artifact_checksum_returns_digest(
     trained_trainer.save(path)
     # save() already wrote a sidecar; rewriting it must be idempotent.
     assert write_artifact_checksum(path) == compute_sha256(path)
+
+
+def test_save_artifact_writes_checksum_sidecar(tmp_path: Path) -> None:
+    """save_artifact records the digest for every serialization format."""
+    payload = {"key": "value"}
+    for suffix, fmt in (
+        (".pkl", SerializationFormat.pickle),
+        (".joblib", SerializationFormat.joblib),
+    ):
+        path = tmp_path / f"artifact{suffix}"
+        save_artifact(payload, path, fmt)
+
+        sidecar = artifact_checksum_path(path)
+        assert sidecar.exists()
+        assert compute_sha256(path) in sidecar.read_text(encoding="utf-8")
+
+
+def test_load_artifact_rejects_corrupted_file(tmp_path: Path) -> None:
+    """load_artifact refuses a modified file before deserializing it."""
+    path = tmp_path / "artifact.pkl"
+    save_artifact({"key": "value"}, path, SerializationFormat.pickle)
+    path.write_bytes(b"corrupted")
+
+    with pytest.raises(TrainingError, match="integrity check failed"):
+        load_artifact(path, SerializationFormat.pickle)
+
+
+def test_load_artifact_without_sidecar_is_allowed(tmp_path: Path) -> None:
+    """Artifacts copied without a sidecar stay loadable."""
+    path = tmp_path / "artifact.pkl"
+    save_artifact({"key": "value"}, path, SerializationFormat.pickle)
+    artifact_checksum_path(path).unlink()
+
+    assert load_artifact(path, SerializationFormat.pickle) == {"key": "value"}

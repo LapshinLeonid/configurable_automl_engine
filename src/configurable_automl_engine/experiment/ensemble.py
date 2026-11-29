@@ -14,8 +14,9 @@ ensembling feature:
   sentinel-class scores are rejected before they can poison the weights;
 * :class:`EnsembleModel` averages the predictions of the top-K members
   with the computed weights, saves/loads itself through
-  ``common.serialization_utils`` (pickle/joblib round-trip) and renders
-  the JSON-safe report section consumed by ``ExperimentResult.ensemble``;
+  ``common.serialization_utils`` (pickle/joblib round-trip with a
+  SHA-256 sidecar verified on load) and renders the JSON-safe report
+  section consumed by ``ExperimentResult.ensemble``;
 * :func:`winner_vs_ensemble_comparison` is the pure OOF comparison used by
   the training-engine step: the aggregated RMSE of the weighted ensemble
   and of the winner on the SAME repeats (one RMSE per repeat on the common
@@ -778,7 +779,8 @@ class EnsembleModel:
         ``common.serialization_utils.save_artifact``: the member records
         (weights, scores, ranks), the metric semantics and the fitted
         predictors travel together, so :meth:`load` restores a fully
-        functional model without the training configuration.
+        functional model without the training configuration. The artifact
+        is written together with its ``<name>.sha256`` sidecar.
 
         Args:
             path: The artifact path (the extension is a convention; the
@@ -831,7 +833,8 @@ class EnsembleModel:
         Raises:
             FileNotFoundError: The artifact file does not exist.
             EnsembleModelError: The file is not an ensemble artifact (the
-                marker key is missing) or its payload version is unsupported.
+                marker key is missing), its payload version is unsupported,
+                or its SHA-256 digest does not match the sidecar.
         """
         resolved_path = Path(path)
         last_error: Exception | None = None

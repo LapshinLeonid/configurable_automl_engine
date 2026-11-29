@@ -52,6 +52,9 @@ from configurable_automl_engine.common.definitions import (
     SerializationFormat,
     TargetTransform,
 )
+from configurable_automl_engine.common.serialization_utils import (
+    artifact_checksum_path,
+)
 from configurable_automl_engine.experiment.ensemble import (
     EnsembleMember,
     EnsembleModel,
@@ -586,6 +589,19 @@ def test_b3_report_section_json_safe(tmp_path: Any) -> None:
         artifact_path=tmp_path / "ens.pkl", k_requested=3, weight_method="equal"
     )
     json.dumps(section, allow_nan=False)  # must not raise
+
+
+def test_b3_ensemble_artifact_integrity_is_verified(tmp_path: Any) -> None:
+    """B3: the ensemble save writes a checksum sidecar and load verifies it."""
+    ens = _ensemble({"a": 1.5, "b": 2.5}, {"a": 10.0, "b": 30.0})
+    path = tmp_path / "ens.pkl"
+    ens.save(path)
+
+    assert artifact_checksum_path(path).exists()
+
+    path.write_bytes(b"corrupted")
+    with pytest.raises(EnsembleModelError, match="integrity check failed"):
+        EnsembleModel.load(path)
 
 
 def test_b_config_validation_and_defaults(tmp_path: Any) -> None:

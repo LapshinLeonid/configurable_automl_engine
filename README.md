@@ -147,13 +147,13 @@ yourself, or files received from a party you trust. Never load an artifact
 from an untrusted source, because whoever controls its bytes can run arbitrary
 code in your process during loading.
 
-`ModelTrainer.save` records the SHA-256 digest of the written file in a
-`<name>.sha256` sidecar (for example `model.pkl.sha256`), and
-`ModelTrainer.load` verifies that digest before deserializing anything. A
-truncated or modified artifact is rejected with a `TrainingError` instead of
-being unpickled. A missing sidecar is not an error, so an artifact copied
-without it stays loadable; the digest detects corruption, it does not make an
-untrusted file safe.
+Every artifact written through the serialization helpers — a trainer model or
+an ensemble bundle — records the SHA-256 digest of the written file in a
+`<name>.sha256` sidecar (for example `model.pkl.sha256`), and loading verifies
+that digest before deserializing anything. A truncated or modified artifact is
+rejected with a `TrainingError` instead of being unpickled. A missing sidecar
+is not an error, so an artifact copied without it stays loadable; the digest
+detects corruption, it does not make an untrusted file safe.
 
 # Dependencies
 

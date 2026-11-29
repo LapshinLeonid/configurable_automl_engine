@@ -1,19 +1,18 @@
-"""Read and write serialized artifacts, with an optional integrity check.
+"""Read and write serialized artifacts, with an integrity check.
 
 Artifacts are written with pickle or joblib and are trusted input: loading
-one deserializes arbitrary Python objects. The SHA-256 digest of every
-artifact written through :func:`write_artifact_checksum` is kept in a
-``<name>.sha256`` sidecar next to the file, and
-:func:`verify_artifact_checksum` compares the two before deserialization so
-that a truncated or modified file is reported instead of being unpickled.
+one deserializes arbitrary Python objects. :func:`save_artifact` writes the
+file and stores its SHA-256 digest in a ``<name>.sha256`` sidecar, and
+:func:`load_artifact` verifies the sidecar before deserialization so that a
+truncated or modified file is reported instead of being unpickled.
 """
 
 import hashlib
 import logging
 
 # Pickle is the documented artifact format; artifacts are trusted input.
-# Trainer artifacts saved by ModelTrainer.save carry a <name>.sha256 sidecar,
-# which load verifies before deserialization when the sidecar is present.
+# Every artifact written by save_artifact carries a <name>.sha256 sidecar,
+# which load_artifact verifies before deserialization.
 import pickle  # nosec B403
 from pathlib import Path
 from typing import cast
@@ -98,8 +97,15 @@ def _warn_on_extension_mismatch(path: Path, fmt: SerializationFormat) -> None:
 
 
 def save_artifact(obj: object, path: str | Path, fmt: SerializationFormat) -> None:
-    """
-    Save an object to disk in the chosen format.
+    """Save an object and its SHA-256 digest to disk in the chosen format.
+
+    The digest is written to a ``<name>.sha256`` sidecar after the artifact,
+    so :func:`load_artifact` can detect a corrupted or modified file.
+
+    Args:
+        obj: The object to serialize.
+        path: Destination path of the artifact.
+        fmt: The serialization format.
     """
     path = Path(path)
     _warn_on_extension_mismatch(path, fmt)
@@ -109,24 +115,39 @@ def save_artifact(obj: object, path: str | Path, fmt: SerializationFormat) -> No
     else:
         with open(path, "wb") as f:
             pickle.dump(obj, f)
+    write_artifact_checksum(path)
 
 
 def load_artifact(path: str | Path, fmt: SerializationFormat) -> object:
-    """
-    Load an object from disk in the chosen format.
+    """Load an object from disk after verifying its SHA-256 digest.
+
+    A ``<name>.sha256`` sidecar is verified before deserialization when
+    present, so a corrupted or modified artifact is never unpickled.
+
+    Args:
+        path: Path to the artifact.
+        fmt: The serialization format.
+
+    Returns:
+        The deserialized object.
+
+    Raises:
+        FileNotFoundError: The artifact file does not exist.
+        TrainingError: The sidecar exists but cannot be parsed, or the
+            artifact digest differs from the recorded one.
     """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"Artifact not found at {path}")
+    verify_artifact_checksum(path)
     _warn_on_extension_mismatch(path, fmt)
 
     if fmt == SerializationFormat.joblib:
         return cast(object, joblib.load(path))
     else:
         with open(path, "rb") as f:
-            # Artifacts are trusted input. Trainer artifacts saved by
-            # ModelTrainer.save are verified against their .sha256 sidecar
-            # (when present) before this call.
+            # Artifacts are trusted input; load_artifact verified the sidecar
+            # digest above.
             return cast(object, pickle.load(f))  # nosec B301
 
 

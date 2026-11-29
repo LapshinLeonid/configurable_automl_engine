@@ -29,7 +29,6 @@ from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.serialization_utils import (
     load_artifact,
     resolve_load_formats,
-    verify_artifact_checksum,
 )
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
 
@@ -230,8 +229,7 @@ def load_trainer_artifact(
     The serialization format is auto-detected when ``fmt`` is ``None`` (see
     ``resolve_load_formats``); the artifact format version is checked before
     anything else of the object is used, then a WARNING is logged on an
-    engine / scikit-learn major.minor mismatch. When a ``<name>.sha256``
-    sidecar is present, the file digest is verified before deserialization.
+    engine / scikit-learn major.minor mismatch.
 
     Args:
         path: Path to the saved artifact.
@@ -249,9 +247,6 @@ def load_trainer_artifact(
             the checksum sidecar verification.
     """
     path_obj = Path(path)
-
-    # Verify the digest before any deserialization: unpickling runs code.
-    verify_artifact_checksum(path_obj)
 
     formats = resolve_load_formats(path_obj, fmt)
 

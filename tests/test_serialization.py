@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from typing import cast
 from unittest.mock import MagicMock, patch
+import joblib
 from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.common.serialization_utils import (
     save_artifact,
@@ -33,11 +34,12 @@ class TestSerializationUtils:
         assert loaded_data == TEST_DATA
 
     def test_save_artifact_joblib(self, temp_path):
-        """Check saving via joblib (lines 13-14 coverage)."""
-        # Mock joblib so tests do not depend on it being installed
-        with patch("joblib.dump") as mock_dump:
-            save_artifact(TEST_DATA, temp_path, SerializationFormat.joblib)
-            mock_dump.assert_called_once_with(TEST_DATA, Path(temp_path))
+        """Check saving via joblib."""
+        joblib_path = temp_path.with_suffix(".joblib")
+        save_artifact(TEST_DATA, joblib_path, SerializationFormat.joblib)
+
+        assert joblib_path.exists()
+        assert joblib.load(joblib_path) == TEST_DATA
 
     # --- Tests for load_artifact ---
 
@@ -137,6 +139,7 @@ class TestSerializationUtils:
             caplog.at_level("WARNING", logger=self._LOGGER_NAME),
             patch("joblib.dump") as mock_dump,
         ):
+            mock_dump.side_effect = lambda _obj, target: Path(target).write_bytes(b"x")
             save_artifact(TEST_DATA, path, SerializationFormat.joblib)
             mock_dump.assert_called_once_with(TEST_DATA, Path(path))
 

@@ -52,10 +52,7 @@ from configurable_automl_engine.common.definitions import (
 )
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.metrics import register_custom_metrics
-from configurable_automl_engine.common.serialization_utils import (
-    save_artifact,
-    write_artifact_checksum,
-)
+from configurable_automl_engine.common.serialization_utils import save_artifact
 from configurable_automl_engine.common.settings import (
     InputPolicies,
     OversamplingSettings,
@@ -910,9 +907,9 @@ class ModelTrainer(TrainerViewMixin):
         ``artifact_metadata_`` (engine and ML-stack versions, the creation
         timestamp, the algorithm, hyperparameters, the target transform
         and a configuration hash) so that :meth:`load` can warn about
-        incompatible artifacts. After writing, the file's SHA-256 digest is
-        stored in a ``<name>.sha256`` sidecar so that :meth:`load` can detect
-        a corrupted or modified artifact before deserializing it.
+        incompatible artifacts. The artifact is written together with its
+        ``<name>.sha256`` sidecar so that :meth:`load` can detect a corrupted
+        or modified file before deserializing it.
 
         Args:
             path: Destination path of the artifact (the directory is
@@ -930,7 +927,6 @@ class ModelTrainer(TrainerViewMixin):
             self.artifact_metadata_ = _collect_artifact_metadata(self.settings)
 
             save_artifact(obj=self, path=path_obj, fmt=self.serialization_format)
-            write_artifact_checksum(path_obj)
 
     @classmethod
     def load(

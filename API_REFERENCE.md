@@ -1925,9 +1925,10 @@ Constructor parameters that have a counterpart in the `general` config section h
 > `save()` records the SHA-256 digest of the written file in a
 > `<name>.sha256` sidecar (for example `model.pkl.sha256`), and `load()`
 > verifies that digest before deserializing: a truncated or modified artifact
-> raises `TrainingError`. The sidecar detects corruption; it does not make an
-> untrusted file safe. When the sidecar is absent, `load()` skips the check and
-> the artifact stays loadable.
+> raises `TrainingError`. The same applies to every artifact written through
+> the serialization helpers, including the ensemble bundle. The sidecar detects
+> corruption; it does not make an untrusted file safe. When the sidecar is
+> absent, `load()` skips the check and the artifact stays loadable.
 
 **Constructor parameters:**
 
