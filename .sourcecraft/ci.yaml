@@ -470,6 +470,26 @@ workflows:
                 )
                 echo "✅ Engine works with the built contract wheel and legacy public imports"
 
+      - name: mutation-testing
+        cubes:
+          - name: run-mutation-tests
+            script:
+              - |
+                set -e
+                bash scripts/setup_python311.sh
+                python3.11 --version
+                python3.11 -m pip install --upgrade pip
+                python3.11 -m pip install --ignore-installed blinker
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  MUTATION TESTS (mutmut, numerical core)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 scripts/run_mutation_tests.py --max-children 8
+
       # Mandatory security scan of the shipped packages. It runs as its own
       # task so that a failing lint or test task cannot skip it. The full
       # report is printed for visibility; the baseline gate fails the task

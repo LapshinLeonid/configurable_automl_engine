@@ -287,6 +287,15 @@ lint-imports
 pytest --cov=src
 ```
 
+Mutation testing is scoped to the small pure numerical modules
+(`common/bbc_cv.py`, `hpo/target_domain.py`, `preprocessing/outliers.py`).
+The dedicated, behaviour-oriented tests live in `tests/mutation`; the runner
+fails when fewer than 70% of the generated mutants are killed:
+
+```bash
+python scripts/run_mutation_tests.py --max-children 8
+```
+
 Import layers are enforced by import-linter contracts (see
 [architecture.md](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/architecture.md)).
 

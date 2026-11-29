@@ -61,6 +61,7 @@ test = [
     "coverage>=7.10.6",
     "import-linter==2.15",
     "jsonschema>=4.18",
+    "mutmut>=3.9,<4",
     "mypy>=1.13",
     "ruff>=0.6.0",
     "bandit==1.9.4",
@@ -103,6 +104,23 @@ configurable_automl_engine = ["py.typed"]
 line-length = 88
 target-version = "py311"
 extend-exclude = ["src/configurable_automl_engine/_version.py"]
+
+[tool.mutmut]
+source_paths = ["src"]
+only_mutate = [
+    "src/configurable_automl_engine/common/bbc_cv.py",
+    "src/configurable_automl_engine/hpo/target_domain.py",
+    "src/configurable_automl_engine/preprocessing/outliers.py",
+]
+pytest_add_cli_args_test_selection = ["tests/mutation"]
+pytest_add_cli_args = [
+    "-q",
+    "-x",
+    "--no-header",
+    "-p",
+    "no:cacheprovider",
+    "--no-cov",
+]
 
 [tool.ruff.lint]
 extend-select = ["C901", "B904", "B905", "RUF100"]

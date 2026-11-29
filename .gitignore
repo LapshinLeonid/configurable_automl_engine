@@ -140,3 +140,7 @@ plan.json
 
 # Generated benchmark reports (outside-CI acceptance runs)
 benchmarks/full_benchmark_report.json
+
+# Mutation-testing workspace and cache
+mutants/
+.mutmut-cache

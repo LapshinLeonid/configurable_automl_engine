@@ -119,6 +119,33 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # Mutation testing of the small pure numerical modules. The dedicated
+  # tests under tests/mutation are deliberately behaviour-oriented: a high
+  # survivor rate would mean the tests repeat the implementation instead of
+  # checking it. The 70% killed-mutant threshold is enforced by the script.
+  mutation:
+    name: Mutation tests (numerical core)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e configurable-automl-contracts
+          pip install -e ".[all,test]"
+
+      - name: Run mutation tests
+        run: python scripts/run_mutation_tests.py --max-children 4
+
   # Mandatory security scan of the shipped packages. The full report is
   # printed for visibility and the baseline gate fails the job only for new
   # MEDIUM/HIGH findings that are not recorded in .bandit-baseline.json.
