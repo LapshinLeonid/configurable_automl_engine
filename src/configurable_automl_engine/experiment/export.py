@@ -89,8 +89,8 @@ Documented contract:
 
 from __future__ import annotations
 
+import contextlib
 import json
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -457,12 +457,17 @@ def export_experiment(result: ExperimentResult, directory: str | Path) -> Path:
     return destination
 
 
+def _atomic_replace(source: Path, target: Path) -> None:
+    """Rename ``source`` over ``target`` atomically on one filesystem."""
+    source.replace(target)
+
+
 def _swap_into_place(temp_dir: Path, destination: Path) -> None:
     """Move the finished ``temp_dir`` bundle into ``destination``.
 
     The destination directory itself stays (it may hold unrelated
     files); the bundle files replace the previous ones. Each file move
-    is an ``os.replace`` (atomic on the same filesystem). The swap runs
+    is an atomic rename (on the same filesystem). The swap runs
     in two phases so a failure can never damage the previous bundle:
 
     * the backup phase moves every existing destination file that the
@@ -509,7 +514,7 @@ def _swap_into_place(temp_dir: Path, destination: Path) -> None:
             target = destination / entry.name
             if target.exists():
                 backup = target.with_name(f".{target.name}.export-backup")
-                os.replace(target, backup)
+                _atomic_replace(target, backup)
                 backups[target] = backup
     except BaseException:
         _restore_backups(backups, moved, temp_dir, destination)
@@ -519,7 +524,7 @@ def _swap_into_place(temp_dir: Path, destination: Path) -> None:
     try:
         for entry in sorted(temp_dir.iterdir()):
             target = destination / entry.name
-            os.replace(entry, target)
+            _atomic_replace(entry, target)
             moved.append(target)
     except BaseException:
         _restore_backups(backups, moved, temp_dir, destination)
@@ -531,10 +536,8 @@ def _swap_into_place(temp_dir: Path, destination: Path) -> None:
     # backup is an inert hidden file, not a bundle-file swallower (the
     # real-name file is the fresh export).
     for backup in backups.values():
-        try:
+        with contextlib.suppress(OSError):
             backup.unlink(missing_ok=True)
-        except OSError:
-            pass
     shutil.rmtree(temp_dir, ignore_errors=True)
 
 
@@ -589,7 +592,7 @@ def _restore_backups(
             if target.exists():
                 target.unlink()
             try:
-                os.replace(backup, target)
+                _atomic_replace(backup, target)
             except OSError:
                 # The atomic rename is impossible (an I/O error, a
                 # cross-device edge): copy the content back and remove

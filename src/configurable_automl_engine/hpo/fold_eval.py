@@ -184,10 +184,8 @@ def _final_pooled_estimate(
                 "raised on the pooled vector)",
             )
             for yt, yp in fold_pairs:
-                try:
+                with contextlib.suppress(ValueError):
                     fold_scores.append(pooled_scorer_value(scorer, yt, yp))
-                except ValueError:
-                    pass
             return float(np.mean(fold_scores)) if fold_scores else float("nan")
     warn_pooled_fallback_once(
         algo_name=algo_name or "unknown",

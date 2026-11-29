@@ -31,7 +31,7 @@ per config section; this module re-exports its names, so the import path
 from __future__ import annotations
 
 # The names outside ``__all__`` that callers import from this module are
-# re-exported too (marked ``noqa: F401``).
+# re-exported with explicit ``X as X`` aliases.
 from configurable_automl_engine.common.definitions import ValidationStrategy
 from configurable_automl_engine.feature_selection import (
     FeatureSelectionCfg,
@@ -39,15 +39,15 @@ from configurable_automl_engine.feature_selection import (
     FeatureSelectionMode,
 )
 from configurable_automl_engine.hpo.default_spaces import (
-    SearchSpaceEntry,  # noqa: F401
+    SearchSpaceEntry as SearchSpaceEntry,
 )
 from configurable_automl_engine.training_engine.config.algorithms import (
-    ERR_REMOVED_PLUGIN_KEY,  # noqa: F401
-    REMOVED_ALGORITHM_KEYS,  # noqa: F401
+    ERR_REMOVED_PLUGIN_KEY as ERR_REMOVED_PLUGIN_KEY,
+    REMOVED_ALGORITHM_KEYS as REMOVED_ALGORITHM_KEYS,
     AlgoCfg,
-    AlgorithmsConfig,  # noqa: F401
-    OversamplingAlgorithm,  # noqa: F401
-    OversamplingCfg,  # noqa: F401
+    AlgorithmsConfig as AlgorithmsConfig,
+    OversamplingAlgorithm as OversamplingAlgorithm,
+    OversamplingCfg as OversamplingCfg,
 )
 from configurable_automl_engine.training_engine.config.complexity_guard import (
     ComplexityGuardCfg,
@@ -61,18 +61,18 @@ from configurable_automl_engine.training_engine.config.ensemble import (
 from configurable_automl_engine.training_engine.config.general import (
     AUTO_HOLDOUT_FRACTION as AUTO_HOLDOUT_FRACTION,
     AUTO_HOLDOUT_MIN_ROWS as AUTO_HOLDOUT_MIN_ROWS,
-    ComparisonMetric,  # noqa: F401
-    DatetimePolicy,  # noqa: F401
-    GeneralCfg,  # noqa: F401
-    InfPolicy,  # noqa: F401
+    ComparisonMetric as ComparisonMetric,
+    DatetimePolicy as DatetimePolicy,
+    GeneralCfg as GeneralCfg,
+    InfPolicy as InfPolicy,
 )
 from configurable_automl_engine.training_engine.config.phases import (
-    DEFAULT_PHASE_N_TRIALS,  # noqa: F401
-    ERR_REMOVED_REFINE_WINNER,  # noqa: F401
+    DEFAULT_PHASE_N_TRIALS as DEFAULT_PHASE_N_TRIALS,
+    ERR_REMOVED_REFINE_WINNER as ERR_REMOVED_REFINE_WINNER,
     HPOPhaseAction,
     HPOPhaseCfg,
-    PruningCfg,  # noqa: F401
-    PruningStrategy,  # noqa: F401
+    PruningCfg as PruningCfg,
+    PruningStrategy as PruningStrategy,
     SelectOutput,
     SelectStrategy,
 )
@@ -81,7 +81,7 @@ from configurable_automl_engine.training_engine.config.root import (
     read_config,
 )
 from configurable_automl_engine.training_engine.config.sanity_gate import (
-    ERR_REMOVED_SANITY_GATE_MODE,  # noqa: F401
+    ERR_REMOVED_SANITY_GATE_MODE as ERR_REMOVED_SANITY_GATE_MODE,
     CorridorMode,
     GeneralizationGapMode,
     SanityGateCfg,

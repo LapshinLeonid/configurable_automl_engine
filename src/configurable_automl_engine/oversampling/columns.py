@@ -218,7 +218,7 @@ def _restore_dtypes(
                 df[col] = df[col].astype(dtype)
 
             # 2. If it is an object (strings) — return the object type
-            elif dtype is object or isinstance(dtype, np.dtype) and dtype.kind == "O":
+            elif dtype is object or (isinstance(dtype, np.dtype) and dtype.kind == "O"):
                 # If noise was added and the column became numeric,
                 # then do NOT roll back to object
                 if add_noise and is_numeric_dtype(df[col]):

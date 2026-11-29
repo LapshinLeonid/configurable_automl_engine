@@ -74,7 +74,9 @@ from configurable_automl_engine.feature_selection import (
 )
 
 # Re-exported: the documented import path of the isotonic data adapter.
-from configurable_automl_engine.isotonic import IsotonicDataTransformer  # noqa: F401
+from configurable_automl_engine.isotonic import (
+    IsotonicDataTransformer as IsotonicDataTransformer,
+)
 from configurable_automl_engine.preprocessing import validate_target_for_transform
 from configurable_automl_engine.preprocessing_presets import (
     PreprocessingOverride,

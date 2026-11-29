@@ -420,8 +420,7 @@ class MLflowReporter(Reporter[ReporterArtifact | None]):
         # the MLflow entity-key limit even with every segment clamped
         # (see _clamp_key).
         phase_params = [(_clamp_key(key), value) for key, value in phase_params]
-        for param_key, param_value in winner_params.items():
-            params[param_key] = param_value
+        params.update(winner_params)
         for param_key, param_value in phase_params:
             # The winner's parameters are already logged un-prefixed
             # (the winner is the experiment outcome); a per-phase

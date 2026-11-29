@@ -764,10 +764,7 @@ def _walk_alias_scope(
             else:
                 local.pop(parameter.arg, None)
             _clear_index_aliases(parameter.arg, local)
-        for parameter_name, resolved in (
-            (function_arguments or {}).get(statement.name, {}).items()
-        ):
-            local[parameter_name] = resolved
+        local.update((function_arguments or {}).get(statement.name, {}))
         walk(statement.body, local)
         declared = {
             name
@@ -4785,9 +4782,9 @@ def _merge_class_maps(
 ) -> dict[str, str]:
     merged = dict(base)
     for branch in branches:
-        for key, value in branch.items():
-            if value is not None:
-                merged[key] = value
+        merged.update(
+            {key: value for key, value in branch.items() if value is not None}
+        )
     return merged
 
 
@@ -7692,7 +7689,7 @@ class _ElementAnalysis:
                 containers.setdefault(prefix, {})[inner[:-1]] = value
         return _ElementScope(
             containers=containers,
-            container_sources={name: "class" for name in containers},
+            container_sources=dict.fromkeys(containers, "class"),
             is_class_scope=True,
         )
 
@@ -9222,29 +9219,33 @@ def scan_contract_package_data(
     declared = package_data.get("automl_contracts", [])
     if not isinstance(declared, list):
         declared = []
-    for required in ("py.typed", "schemas/*.json"):
-        if required not in declared:
-            violations.append(
-                Violation(
-                    "package-data",
-                    pyproject,
-                    1,
-                    f"package data must include {required!r}",
-                )
-            )
-    for required_path in (
-        contract_root / "src" / "automl_contracts" / "py.typed",
-        contract_root / "src" / "automl_contracts" / "schemas" / "config.schema.json",
-    ):
-        if not required_path.is_file():
-            violations.append(
-                Violation(
-                    "package-data",
-                    required_path,
-                    1,
-                    "required contract package data is missing",
-                )
-            )
+    violations.extend(
+        Violation(
+            "package-data",
+            pyproject,
+            1,
+            f"package data must include {required!r}",
+        )
+        for required in ("py.typed", "schemas/*.json")
+        if required not in declared
+    )
+    violations.extend(
+        Violation(
+            "package-data",
+            required_path,
+            1,
+            "required contract package data is missing",
+        )
+        for required_path in (
+            contract_root / "src" / "automl_contracts" / "py.typed",
+            contract_root
+            / "src"
+            / "automl_contracts"
+            / "schemas"
+            / "config.schema.json",
+        )
+        if not required_path.is_file()
+    )
     return violations
 
 
@@ -9311,29 +9312,30 @@ def inspect_contract_wheel(
                     f"contract wheel contains non-contract Python module {name!r}",
                 )
             )
-    for required in (
-        "automl_contracts/__init__.py",
-        "automl_contracts/py.typed",
-        "automl_contracts/schemas/config.schema.json",
-    ):
-        if required not in names:
-            violations.append(
-                Violation(
-                    "artifact-content",
-                    wheel,
-                    1,
-                    f"contract wheel is missing {required!r}",
-                )
-            )
+    violations.extend(
+        Violation(
+            "artifact-content",
+            wheel,
+            1,
+            f"contract wheel is missing {required!r}",
+        )
+        for required in (
+            "automl_contracts/__init__.py",
+            "automl_contracts/py.typed",
+            "automl_contracts/schemas/config.schema.json",
+        )
+        if required not in names
+    )
     metadata_name = _find_member(names, ".dist-info/METADATA")
     if metadata_name is None:
-        return violations + [
+        return [
+            *violations,
             Violation(
                 "artifact-metadata",
                 wheel,
                 1,
                 "contract wheel has no .dist-info/METADATA",
-            )
+            ),
         ]
     with zipfile.ZipFile(wheel) as archive:
         metadata = archive.read(metadata_name).decode("utf-8")
@@ -9381,39 +9383,40 @@ def inspect_contract_sdist(
     violations: list[Violation] = []
     with tarfile.open(sdist, "r:*") as archive:
         names = archive.getnames()
-    for name in names:
-        if ENGINE_MODULE in name:
-            violations.append(
-                Violation(
-                    "artifact-content",
-                    sdist,
-                    1,
-                    f"contract sdist contains engine file {name!r}",
-                )
-            )
-    for required in (
-        "src/automl_contracts/__init__.py",
-        "src/automl_contracts/py.typed",
-        "src/automl_contracts/schemas/config.schema.json",
-    ):
-        if not any(name.endswith(required) for name in names):
-            violations.append(
-                Violation(
-                    "artifact-content",
-                    sdist,
-                    1,
-                    f"contract sdist is missing {required!r}",
-                )
-            )
+    violations.extend(
+        Violation(
+            "artifact-content",
+            sdist,
+            1,
+            f"contract sdist contains engine file {name!r}",
+        )
+        for name in names
+        if ENGINE_MODULE in name
+    )
+    violations.extend(
+        Violation(
+            "artifact-content",
+            sdist,
+            1,
+            f"contract sdist is missing {required!r}",
+        )
+        for required in (
+            "src/automl_contracts/__init__.py",
+            "src/automl_contracts/py.typed",
+            "src/automl_contracts/schemas/config.schema.json",
+        )
+        if not any(name.endswith(required) for name in names)
+    )
     pyproject = next((name for name in names if name.endswith("/pyproject.toml")), None)
     if pyproject is None:
-        return violations + [
+        return [
+            *violations,
             Violation(
                 "artifact-metadata",
                 sdist,
                 1,
                 "contract sdist has no pyproject.toml",
-            )
+            ),
         ]
     if expected_version is not None:
         with tarfile.open(sdist, "r:*") as archive:
@@ -9442,28 +9445,28 @@ def inspect_engine_artifacts(
     violations: list[Violation] = []
     if wheel is not None:
         with zipfile.ZipFile(wheel) as archive:
-            for name in archive.namelist():
-                if "automl_contracts" in name:
-                    violations.append(
-                        Violation(
-                            "artifact-separation",
-                            wheel,
-                            1,
-                            f"engine wheel contains contract file {name!r}",
-                        )
-                    )
+            violations.extend(
+                Violation(
+                    "artifact-separation",
+                    wheel,
+                    1,
+                    f"engine wheel contains contract file {name!r}",
+                )
+                for name in archive.namelist()
+                if "automl_contracts" in name
+            )
     if sdist is not None:
         with tarfile.open(sdist, "r:*") as archive:
-            for name in archive.getnames():
-                if "automl_contracts" in name:
-                    violations.append(
-                        Violation(
-                            "artifact-separation",
-                            sdist,
-                            1,
-                            f"engine sdist contains contract file {name!r}",
-                        )
-                    )
+            violations.extend(
+                Violation(
+                    "artifact-separation",
+                    sdist,
+                    1,
+                    f"engine sdist contains contract file {name!r}",
+                )
+                for name in archive.getnames()
+                if "automl_contracts" in name
+            )
     return violations
 
 

@@ -312,7 +312,7 @@ def test_n1_no_write_permission_no_partial_artifacts(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace",
+        "configurable_automl_engine.experiment.export._atomic_replace",
         _failing_swap_replace,
     )
     with pytest.raises(PermissionError):
@@ -357,7 +357,7 @@ def test_n1b_mid_swap_failure_restores_previous_bundle(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace",
+        "configurable_automl_engine.experiment.export._atomic_replace",
         _failing_move,
     )
     with pytest.raises(OSError, match="Input/output error"):
@@ -409,7 +409,7 @@ def test_n1c_mid_swap_restore_failure_no_backup_leftovers(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace",
+        "configurable_automl_engine.experiment.export._atomic_replace",
         _failing_replace,
     )
     with pytest.raises(OSError):
@@ -451,7 +451,7 @@ def test_n1d_backup_phase_failure_restores_previous_bundle(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace",
+        "configurable_automl_engine.experiment.export._atomic_replace",
         _failing_backup,
     )
     with pytest.raises(OSError, match="Input/output error"):
@@ -709,7 +709,7 @@ def test_n4_restore_step_failures_do_not_abort_the_rest(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace", _combined_replace
+        "configurable_automl_engine.experiment.export._atomic_replace", _combined_replace
     )
     monkeypatch.setattr(Path, "unlink", _failing_unlink)
     with pytest.raises(OSError):
@@ -853,7 +853,7 @@ def test_n6_restore_rename_failure_recorded_then_raised(
             raise OSError(5, "rename failed")
         return real_replace(src, dst, **kwargs)
 
-    monkeypatch.setattr(export_module.os, "replace", _failing_replace)
+    monkeypatch.setattr(export_module, "_atomic_replace", _failing_replace)
     # The fallback completes the restore, so the restore itself does not
     # re-raise (the original swap error propagates separately, in the
     # caller's except block).
@@ -904,7 +904,7 @@ def test_n6b_restore_copy_fallback_failure_is_raised(
             raise OSError(5, "copy failed")
         return real_copy2(src, dst, **kwargs)
 
-    monkeypatch.setattr(export_module.os, "replace", _failing_replace)
+    monkeypatch.setattr(export_module, "_atomic_replace", _failing_replace)
     monkeypatch.setattr(export_module.shutil, "copy2", _failing_copy2)
     with pytest.raises(OSError, match="copy failed"):
         _restore_backups(
@@ -1191,7 +1191,7 @@ def test_b4e_mid_swap_failure_with_ensemble_keeps_old_bundle(
         return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(
-        "configurable_automl_engine.experiment.export.os.replace",
+        "configurable_automl_engine.experiment.export._atomic_replace",
         _failing_move,
     )
     with pytest.raises(OSError, match="Input/output error"):

@@ -149,7 +149,7 @@ def _validate_data(
     ok_types = (np.ndarray, pd.DataFrame)
     if not isinstance(X, ok_types):
         raise InvalidDataError("X must be a numpy.ndarray or pandas.DataFrame")
-    if not isinstance(y, ok_types + (pd.Series,)):
+    if not isinstance(y, (*ok_types, pd.Series)):
         raise InvalidDataError(
             "y must be a numpy.ndarray, pandas.Series, or pandas.DataFrame"
         )

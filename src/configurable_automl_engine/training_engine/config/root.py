@@ -29,7 +29,7 @@ def read_config(path: str | Path) -> Config:
         pydantic.ValidationError: If the configuration structure is invalid.
         ValueError: If a runtime check fails.
     """
-    with open(path, "r", encoding="utf-8") as file:
+    with Path(path).open(encoding="utf-8") as file:
         data = yaml.safe_load(file) or {}
     return validate_runtime_config(Config.model_validate(data))
 

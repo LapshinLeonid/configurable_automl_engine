@@ -489,14 +489,16 @@ class MarkdownReporter(Reporter[ReporterArtifact]):
             return
         lines.append("| Rank | Algorithm | Score | Trials | Phase |")
         lines.append("|-----:|:----------|------:|-------:|:------|")
-        for entry in leaderboard:
-            lines.append(
+        lines.extend(
+            (
                 f"| {entry.rank} "
                 f"| {_escape_cell(entry.algorithm)} "
                 f"| {_format_score(entry.score)} "
                 f"| {entry.trials} "
                 f"| {_escape_cell(entry.phase)} |"
             )
+            for entry in leaderboard
+        )
         lines.append("")
 
     def _render_sanity_gate(self, lines: list[str], result: ExperimentResult) -> None:

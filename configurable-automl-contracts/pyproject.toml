@@ -49,7 +49,16 @@ line-length = 88
 target-version = "py311"
 
 [tool.ruff.lint]
-extend-select = ["C901", "B904", "B905", "RUF100"]
+extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "SIM", "UP"]
+# Typographic characters (multiplication signs, en dashes, Greek letters) in
+# docstrings, strings, and comments are intentional.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Public ``str``-mixin enums keep their historical ``str()``/``format()``
+# representation for JSON and pickle compatibility. ``StrEnum`` would return
+# the bare value instead.
+"src/automl_contracts/**" = ["UP042"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 15

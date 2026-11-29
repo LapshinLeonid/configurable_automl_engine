@@ -513,8 +513,8 @@ def test_disk_persistence_manager_cleanup_exception(caplog):
     # 2. Simulate an error when deleting
     # Set up log capture at the WARNING level
     with caplog.at_level(logging.WARNING):
-        # Patch os.remove so that it raises PermissionError when called
-        with patch("os.remove", side_effect=OSError("Access Denied")):
+        # Patch Path.unlink so that it raises PermissionError when called
+        with patch("pathlib.Path.unlink", side_effect=OSError("Access Denied")):
             # Call cleanup. It must not be interrupted by an exception (it is caught inside)
             manager.cleanup()
 
@@ -2273,8 +2273,8 @@ if __name__ == "__main__":
 def test_shm_backing_path_uses_dev_shm(monkeypatch):
     """The check targets /dev/shm when it exists (Linux layout)."""
     monkeypatch.setattr(
-        "configurable_automl_engine.common.shared_frame.os.path.exists",
-        lambda path: path == "/dev/shm",
+        "pathlib.Path.exists",
+        lambda self: str(self) == "/dev/shm",
     )
     assert shared_frame._shm_backing_path() == "/dev/shm"
 
@@ -2282,8 +2282,8 @@ def test_shm_backing_path_uses_dev_shm(monkeypatch):
 def test_shm_backing_path_missing_dev_shm_returns_none(monkeypatch):
     """No /dev/shm (e.g. a minimal container without the mount) → None."""
     monkeypatch.setattr(
-        "configurable_automl_engine.common.shared_frame.os.path.exists",
-        lambda path: False,
+        "pathlib.Path.exists",
+        lambda self: False,
     )
     assert shared_frame._shm_backing_path() is None
 

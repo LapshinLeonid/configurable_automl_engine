@@ -159,8 +159,8 @@ class JSONReporter(Reporter[ReporterArtifact]):
             ) as temp:
                 temp_path = temp.name  # registered before any write
                 temp.write(text)
-            os.chmod(temp_path, destination_mode)
-            os.replace(temp_path, self._path)
+            Path(temp_path).chmod(destination_mode)
+            Path(temp_path).replace(self._path)
             temp_path = None
         finally:
             if temp_path is not None:

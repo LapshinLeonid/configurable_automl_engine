@@ -113,7 +113,7 @@ def save_artifact(obj: object, path: str | Path, fmt: SerializationFormat) -> No
     if fmt == SerializationFormat.joblib:
         joblib.dump(obj, path)
     else:
-        with open(path, "wb") as f:
+        with path.open("wb") as f:
             pickle.dump(obj, f)
     write_artifact_checksum(path)
 
@@ -144,11 +144,10 @@ def load_artifact(path: str | Path, fmt: SerializationFormat) -> object:
 
     if fmt == SerializationFormat.joblib:
         return cast(object, joblib.load(path))
-    else:
-        with open(path, "rb") as f:
-            # Artifacts are trusted input; load_artifact verified the sidecar
-            # digest above.
-            return cast(object, pickle.load(f))  # nosec B301
+    with path.open("rb") as f:
+        # Artifacts are trusted input; load_artifact verified the sidecar
+        # digest above.
+        return cast(object, pickle.load(f))  # nosec B301
 
 
 def artifact_checksum_path(path: str | Path) -> Path:
@@ -174,7 +173,7 @@ def compute_sha256(path: str | Path) -> str:
         The SHA-256 digest as a 64-character hexadecimal string.
     """
     digest = hashlib.sha256()
-    with open(path, "rb") as f:
+    with Path(path).open("rb") as f:
         for chunk in iter(lambda: f.read(_HASH_CHUNK_SIZE), b""):
             digest.update(chunk)
     return digest.hexdigest()

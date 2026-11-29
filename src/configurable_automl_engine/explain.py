@@ -785,7 +785,7 @@ def _aggregate_shap_to_original(
     is reported with a WARNING when it is non-negligible).
     """
     original = trainer.feature_names or []
-    totals: dict[str, float] = {col: 0.0 for col in original}
+    totals: dict[str, float] = dict.fromkeys(original, 0.0)
     unmapped_mass = 0.0
     for pos, name in enumerate(feature_names):
         contribution = float(np.mean(np.abs(matrix[:, pos])))

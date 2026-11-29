@@ -10,8 +10,10 @@ The process-pool machinery that uses it (``run_parallel``) lives in
 ``configurable_automl_engine.training_engine.thread_pool``.
 """
 
+import contextlib
 import os
 from multiprocessing import shared_memory
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
@@ -131,7 +133,7 @@ def _shm_backing_path() -> str | None:
     # A mock /dev/shm in tests is a regular directory: still a valid target
     # for the check. The path is the fixed mount point of POSIX shared
     # memory, not a user-writable temporary directory.
-    if os.path.exists("/dev/shm"):  # nosec B108
+    if Path("/dev/shm").exists():  # nosec B108
         return "/dev/shm"  # nosec B108
     return None
 
@@ -274,10 +276,8 @@ class SharedDataFrame:
                 # strictly after the segment was created.
                 if self.shm is not None:
                     self.shm.close()
-                    try:
+                    with contextlib.suppress(FileNotFoundError, OSError):
                         self.shm.unlink()
-                    except (FileNotFoundError, OSError):
-                        pass
                 raise
             self.shape = data.shape
             self.dtype = data.dtype
@@ -311,14 +311,14 @@ class SharedDataFrame:
         """
         if isinstance(X, pd.DataFrame):
             return X.shape[1], X.columns.tolist()
-        elif isinstance(X, SharedDataFrame):
+        if isinstance(X, SharedDataFrame):
             shape = getattr(X, "shape", X.shared_array.shape)
             n_cols = shape[1] if len(shape) > 1 else 1
             cols = (
                 X.columns if X.columns is not None else [str(i) for i in range(n_cols)]
             )
             return n_cols, cols
-        elif isinstance(X, np.ndarray):
+        if isinstance(X, np.ndarray):
             n_cols = X.shape[1] if X.ndim > 1 else 1
             return n_cols, list(range(n_cols))
         return 0, []
@@ -450,10 +450,8 @@ class SharedDataFrame:
         """
 
         if self._owner and hasattr(self, "shm"):
-            try:
+            with contextlib.suppress(FileNotFoundError, OSError):
                 self.shm.unlink()
-            except (FileNotFoundError, OSError):
-                pass  # Already removed
 
     def get_view(self, columns: list[str] | None = None) -> pd.DataFrame:
         """

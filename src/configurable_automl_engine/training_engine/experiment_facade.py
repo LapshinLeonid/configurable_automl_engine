@@ -779,10 +779,7 @@ def _default_report_chain(
         tuple[str, Path]: The rendered Markdown text and the written JSON
             path (the JSON reporter's artifact).
     """
-    if result.model_path:
-        json_dir = Path(result.model_path).parent
-    else:
-        json_dir = Path.cwd()
+    json_dir = Path(result.model_path).parent if result.model_path else Path.cwd()
     json_path = json_dir / DEFAULT_REPORT_JSON_NAME
     markdown_text = str(MarkdownReporter().report(result))
     JSONReporter(json_path).report(result)

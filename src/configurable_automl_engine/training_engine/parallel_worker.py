@@ -91,10 +91,8 @@ class _StartSignal:
     def unlink(self) -> None:
         """Remove the segment from the OS (only once, by the owner)."""
         if self._owner:
-            try:
+            with contextlib.suppress(FileNotFoundError, OSError):
                 self._shm.unlink()
-            except (FileNotFoundError, OSError):
-                pass
         self._owner = False
 
 

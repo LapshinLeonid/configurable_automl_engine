@@ -338,17 +338,16 @@ class Leaderboard:
         """
         if not self.entries:
             return EMPTY_LEADERBOARD_MESSAGE
-        rows: list[list[str]] = []
-        for entry in self.entries:
-            rows.append(
-                [
-                    str(entry.rank),
-                    _truncate(entry.algorithm, max_cell_width),
-                    _format_score(entry.score),
-                    str(entry.trials),
-                    _truncate(entry.phase, max_cell_width),
-                ]
-            )
+        rows: list[list[str]] = [
+            [
+                str(entry.rank),
+                _truncate(entry.algorithm, max_cell_width),
+                _format_score(entry.score),
+                str(entry.trials),
+                _truncate(entry.phase, max_cell_width),
+            ]
+            for entry in self.entries
+        ]
         widths = [
             max(visual_width(header_col), *(visual_width(row[i]) for row in rows))
             for i, header_col in enumerate(_COLUMNS)

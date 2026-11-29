@@ -2842,16 +2842,16 @@ def _verify_step_violations(
             )
         )
         return violations
-    for command in install_commands:
-        for marker in install_markers:
-            if marker not in command:
-                violations.append(
-                    Violation(
-                        path,
-                        1,
-                        f"install command in step {name!r} has no {marker!r}",
-                    )
-                )
+    violations.extend(
+        Violation(
+            path,
+            1,
+            f"install command in step {name!r} has no {marker!r}",
+        )
+        for command in install_commands
+        for marker in install_markers
+        if marker not in command
+    )
     return violations
 
 
@@ -3020,11 +3020,11 @@ def check_github_publish(text: str, path: Path = GITHUB_PUBLISH) -> list[Violati
             )
             continue
         clean = _uncommented(by_name[name])
-        for marker in GITHUB_STEP_MARKERS[name]:
-            if marker not in clean:
-                violations.append(
-                    Violation(path, 1, f"step {name!r} has no {marker!r}")
-                )
+        violations.extend(
+            Violation(path, 1, f"step {name!r} has no {marker!r}")
+            for marker in GITHUB_STEP_MARKERS[name]
+            if marker not in clean
+        )
     violations.extend(
         _order_violation(path, GITHUB_STEPS, actual_order, "GitHub release job")
     )
@@ -3056,13 +3056,15 @@ def check_github_ci(text: str, path: Path = GITHUB_CI) -> list[Violation]:
         violations.append(
             Violation(path, 1, "GitHub CI is not triggered on pull requests")
         )
-    for marker in (
-        "python scripts/check_release_configuration.py",
-        '"$GITHUB_WORKSPACE/scripts/smoke_engine_install.py"',
-        "/tmp/contracts-venv/bin/python scripts/smoke_contract_install.py",
-    ):
-        if marker not in clean:
-            violations.append(Violation(path, 1, f"GitHub CI has no {marker!r}"))
+    violations.extend(
+        Violation(path, 1, f"GitHub CI has no {marker!r}")
+        for marker in (
+            "python scripts/check_release_configuration.py",
+            '"$GITHUB_WORKSPACE/scripts/smoke_engine_install.py"',
+            "/tmp/contracts-venv/bin/python scripts/smoke_contract_install.py",
+        )
+        if marker not in clean
+    )
     return violations
 
 
@@ -3509,40 +3511,42 @@ def check_scripts(root: Path = REPO_ROOT) -> list[Violation]:
         "guard": root / "scripts" / "check_release_configuration.py",
         "python": root / PYTHON_SETUP_SCRIPT,
     }
-    for path in scripts.values():
-        if not path.is_file():
-            violations.append(Violation(path, 1, "release helper script is missing"))
+    violations.extend(
+        Violation(path, 1, "release helper script is missing")
+        for path in scripts.values()
+        if not path.is_file()
+    )
     release = scripts["release"]
     if not release.is_file():
         return violations
     release_text = release.read_text(encoding="utf-8")
-    for marker in (
-        "SOURCECRAFT_PYPI_REGISTRY_ID",
-        "PYPI_REGISTRY_PAT",
-        "legacy",
-        "simple",
-        "twine",
-        "already exists",
-        "--no-deps",
-    ):
-        if marker not in release_text:
-            violations.append(
-                Violation(release, 1, f"release helper has no {marker!r}")
-            )
+    violations.extend(
+        Violation(release, 1, f"release helper has no {marker!r}")
+        for marker in (
+            "SOURCECRAFT_PYPI_REGISTRY_ID",
+            "PYPI_REGISTRY_PAT",
+            "legacy",
+            "simple",
+            "twine",
+            "already exists",
+            "--no-deps",
+        )
+        if marker not in release_text
+    )
     violations.extend(_check_uploader(release, release_text))
     python_setup = scripts["python"]
     if python_setup.is_file():
         python_setup_text = python_setup.read_text(encoding="utf-8")
-        for marker in (
-            "Acquire::Retries",
-            "add-apt-repository -y ppa:deadsnakes/ppa",
-            "PYTHON311_SETUP_RETRY",
-            "PYTHON311_SETUP_FAILED",
-        ):
-            if marker not in python_setup_text:
-                violations.append(
-                    Violation(python_setup, 1, f"Python setup script has no {marker!r}")
-                )
+        violations.extend(
+            Violation(python_setup, 1, f"Python setup script has no {marker!r}")
+            for marker in (
+                "Acquire::Retries",
+                "add-apt-repository -y ppa:deadsnakes/ppa",
+                "PYTHON311_SETUP_RETRY",
+                "PYTHON311_SETUP_FAILED",
+            )
+            if marker not in python_setup_text
+        )
     for path in scripts.values():
         if path.is_file():
             violations.extend(

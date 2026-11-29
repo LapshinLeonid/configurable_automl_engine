@@ -148,7 +148,7 @@ def validate_ensemble_score(score: object) -> float:
         # top-K validators, where a ValueError surfaces as a clear
         # "invalid member score" message instead of an unrelated
         # "error converting" text.
-        raise ValueError(  # noqa: TRY004
+        raise ValueError(
             f"Ensemble member score must be a real number, got "
             f"{type(score).__name__}: {score!r}"
         )
@@ -265,7 +265,7 @@ def compute_weights(
     validated = {name: validate_ensemble_score(score) for name, score in scores.items()}
     if method == "equal":
         uniform = 1.0 / len(validated)
-        return {name: uniform for name in validated}
+        return dict.fromkeys(validated, uniform)
     resolved = _resolve_direction(direction)
     if resolved is MetricDirection.minimize:
         # Inverse weighting on the natural error values: the best (smallest)
@@ -286,7 +286,7 @@ def compute_weights(
             RuntimeWarning,
             stacklevel=2,
         )
-        return _normalize({name: 1.0 for name in validated})
+        return _normalize(dict.fromkeys(validated, 1.0))
     return _normalize(proportional)
 
 

@@ -204,7 +204,7 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
         # ValueError is deliberate: the module contract promises ValueError
         # for every invalid parameter, including non-numeric ones.
         if isinstance(value, bool) or not isinstance(value, Real):
-            raise ValueError(  # noqa: TRY004
+            raise ValueError(
                 f"Winsorizer: {name} must be a real number, "
                 f"got {value!r} of type {type(value).__name__}."
             )
@@ -403,8 +403,8 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
         """
         lo_tail = self.lower_quantile
         hi_tail = 1.0 - self.upper_quantile
-        too_small = (0.0 < lo_tail and lo_tail * n_rows < 1.0) or (
-            0.0 < hi_tail and hi_tail * n_rows < 1.0
+        too_small = (lo_tail > 0.0 and lo_tail * n_rows < 1.0) or (
+            hi_tail > 0.0 and hi_tail * n_rows < 1.0
         )
         if not too_small:
             return
@@ -461,7 +461,7 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
                 # bool is a subclass of int: excluded explicitly. ValueError
                 # is deliberate (the module contract: ValueError for every
                 # invalid parameter), matching _validate_real_param.
-                raise ValueError(  # noqa: TRY004
+                raise ValueError(
                     f"Winsorizer: exclude entries must be column names or "
                     f"positions, got {entry!r} of type bool."
                 )
@@ -481,7 +481,7 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
                     )
                 mask[entry] = True
             else:
-                raise ValueError(  # noqa: TRY004
+                raise ValueError(
                     f"Winsorizer: exclude entries must be column names or "
                     f"positions, got {entry!r} of type "
                     f"{type(entry).__name__}."
@@ -546,10 +546,7 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
         """
         # A value is counted when it differs from its clipped version and is
         # not NaN (NaN passes through unchanged).
-        counts = cast(
-            IntArray, np.sum((X != clipped) & ~np.isnan(X), axis=0).astype(int)
-        )
-        return counts
+        return cast(IntArray, np.sum((clipped != X) & ~np.isnan(X), axis=0).astype(int))
 
     def get_last_clip_counts(self, X: object) -> dict[str, int]:
         """Per-column number of values that ``transform`` clips for ``X``.

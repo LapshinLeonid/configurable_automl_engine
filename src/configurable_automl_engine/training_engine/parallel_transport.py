@@ -22,6 +22,7 @@ import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from types import TracebackType
 from typing import Self, TypeAlias
 
@@ -65,7 +66,7 @@ class DiskPersistenceManager:
         # The path is the fixed mount point of POSIX shared memory, not a
         # user-writable temporary directory.
         self.tmp_dir: str | None = None
-        if use_shm and os.path.exists("/dev/shm"):  # nosec B108
+        if use_shm and Path("/dev/shm").exists():  # nosec B108
             self.tmp_dir = "/dev/shm"  # nosec B108
         self.created_files: list[str] = []
 
@@ -151,8 +152,9 @@ class DiskPersistenceManager:
         """
         for path in self.created_files:
             try:
-                if os.path.exists(path):
-                    os.remove(path)
+                path_obj = Path(path)
+                if path_obj.exists():
+                    path_obj.unlink()
             except (OSError, FileNotFoundError) as e:
                 logger.warning(f"Failed to delete temp file {path}: {e}")
 
@@ -317,7 +319,7 @@ class PayloadTransport:
         # A file that could not be removed stays registered (the warning is
         # already logged) so a later close() retries it.
         self._persistence.created_files = [
-            p for p in self._persistence.created_files if os.path.exists(p)
+            p for p in self._persistence.created_files if Path(p).exists()
         ]
 
     def _plain(

@@ -148,7 +148,7 @@ def resolved_n_repeats(n_repeats: int | None, method: ValidationStrategy | str) 
         # A wrong type is reported as a config-validation ValueError (the
         # same policy as ``trainer_params._validate_validation_strategy``),
         # not a TypeError: the value reaches here from user configuration.
-        raise ValueError(f"n_repeats must be a positive integer, got {n_repeats!r}")  # noqa: TRY004
+        raise ValueError(f"n_repeats must be a positive integer, got {n_repeats!r}")
     if n_repeats < 1:
         raise ValueError(f"n_repeats must be >= 1, got {n_repeats!r}")
     if n_repeats > 1 and norm_val_method(method) == "loo":

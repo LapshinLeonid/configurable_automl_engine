@@ -131,7 +131,7 @@ def test_tag_and_distribution_version_mismatch_is_rejected(
 ) -> None:
     pyproject = write_pyproject(tmp_path, "0.1.0")
     with pytest.raises(
-        release.ReleaseError, match="does not match|publication is not allowed"
+        release.ReleaseError, match=r"does not match|publication is not allowed"
     ):
         release.verify_release_tag("contracts-v0.2.0", pyproject)
 
