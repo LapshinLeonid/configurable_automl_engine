@@ -37,6 +37,9 @@ jobs:
       - name: Check formatting with Ruff
         run: ruff format --check src/ configurable-automl-contracts/src/
 
+      - name: Check function size budget
+        run: python scripts/check_function_size.py
+
       # Import layers: training_engine -> hpo/tuner/trainer -> building
       # blocks -> common (contracts in pyproject.toml, no allowlist).
       - name: Check import layers

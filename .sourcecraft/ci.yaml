@@ -384,7 +384,16 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m ruff check src/ configurable-automl-contracts/src/
                 python3.11 -m ruff format --check src/ configurable-automl-contracts/src/
+                python3.11 -m ruff check scripts/check_function_size.py
+                python3.11 -m ruff format --check scripts/check_function_size.py
                 echo "✅ Ruff: no issues found"
+              - |
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  1a. FUNCTION SIZE BUDGET"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 scripts/check_function_size.py
+                echo "✅ Function size budget: no violations found"
               - |
                 echo ""
                 echo "═══════════════════════════════════════════════════════════════"
@@ -401,6 +410,7 @@ workflows:
                 echo "  3. TYPE CHECK (Mypy)"
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m mypy src --install-types --non-interactive
+                python3.11 -m mypy scripts/check_function_size.py
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
 

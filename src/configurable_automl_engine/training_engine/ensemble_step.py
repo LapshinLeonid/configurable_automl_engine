@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -245,37 +246,20 @@ def _build_winner_comparison(
     )
 
 
-def build_ensemble_from_context(
-    *,
-    cfg: Config,
-    prepared: PreparedData,
-    ctx: PhaseContext,
-) -> tuple[EnsembleModel, JSONDict] | None:
-    """Build the weighted-average ensemble of the top-K leaderboard models.
+@dataclass(frozen=True)
+class _EnsembleSelection:
+    """The selected members, their scores and the resolved weights."""
 
-    The step is best-effort: any failure (a member failed to retrain, no
-    trained models, an invalid score) is logged as a WARNING and the run
-    continues without the ensemble section — the ensemble is an
-    experimental additional output and must never mask the winner result.
+    selected: list[str]
+    user_scores: dict[str, float]
+    weights: dict[str, float]
+    n_repeats: int
 
-    Args:
-        cfg: The resolved root config (``Config``); the
-            ``general.ensemble`` section drives the size and the weight
-            method.
-        prepared: The prepared data and resolved settings. Without a
-            reserved outer hold-out, ``X``/``y`` are both the comparison
-            and the final-training data; with a hold-out, the members are
-            evaluated on the train part for the winner comparison and
-            refit on all rows for the ensemble artifact.
-        ctx: The final phase context (the leaderboard snapshot, the
-            terminal winner).
 
-    Returns:
-        tuple[EnsembleModel, JSONDict] | None: The built ensemble
-            and its report section (without the artifact path — the
-            caller saves the model and adds it), or ``None`` when the
-            ensemble could not be built (the failure is logged).
-    """
+def _select_ensemble_members(
+    cfg: Config, prepared: PreparedData, ctx: PhaseContext
+) -> _EnsembleSelection | None:
+    """Resolve the top-K members and their weights (``None`` on failure)."""
     ensemble_cfg = cfg.general.ensemble
     try:
         n_repeats = resolved_n_repeats(
@@ -293,9 +277,6 @@ def build_ensemble_from_context(
         ensemble_cfg.weight_method,
         selected,
     )
-
-    # Weights from the validation scores (direction-aware; the selected
-    # names are guaranteed to be in user_scores).
     try:
         weights = compute_weights(
             {name: user_scores[name] for name in selected},
@@ -305,29 +286,29 @@ def build_ensemble_from_context(
     except (ValueError, RuntimeError) as err:
         _LOG.warning("Ensemble step skipped: %s", err)
         return None
+    return _EnsembleSelection(
+        selected=selected,
+        user_scores=user_scores,
+        weights=weights,
+        n_repeats=n_repeats,
+    )
 
-    # Retrain every member on 100% of the data (the shared finalist assembly
-    # point; a member that fails to retrain is fatal for the ensemble — a
-    # silently degraded ensemble is not allowed — and the whole step degrades
-    # to "no ensemble" with a warning). With a reserved outer hold-out the
-    # final predictors are refit on all rows, while a separate evaluation fit
-    # on the train part supplies OOF vectors aligned to ``prepared.y`` for the
-    # winner-vs-ensemble comparison (the winner trainer is also aligned to the
-    # train part). Without a hold-out both roles share one fit.
-    full_X, full_y, has_holdout = _full_training_data(prepared)
-    if has_holdout:
-        _LOG.info(
-            "Ensemble: reserved outer hold-out detected; members are evaluated "
-            "on the train part (%d rows) and refit on ALL data (%d rows) for "
-            "the ensemble artifact.",
-            len(prepared.X),
-            len(full_X),
-        )
+
+def _train_ensemble_members(
+    cfg: Config,
+    prepared: PreparedData,
+    ctx: PhaseContext,
+    selection: _EnsembleSelection,
+    full_X: DataFrame,
+    full_y: Series,
+    has_holdout: bool,
+) -> tuple[dict[str, ModelTrainer], dict[str, ModelTrainer], dict[str, float]] | None:
+    """Retrain every selected member on the full (or train-part) data."""
     algos = _algorithms_as_dict(cfg.algorithms)
     predictors: dict[str, ModelTrainer] = {}
     evaluation_predictors: dict[str, ModelTrainer] = {}
     scores: dict[str, float] = {}
-    for name in selected:
+    for name in selection.selected:
         if name not in ctx.leaderboard_snapshot:
             _LOG.warning("Ensemble member %s has no leaderboard record", name)
             return None
@@ -381,19 +362,28 @@ def build_ensemble_from_context(
             return None
         predictors[name] = trainer
         evaluation_predictors[name] = evaluation_trainer
-        scores[name] = user_scores[name]
+        scores[name] = selection.user_scores[name]
+    return predictors, evaluation_predictors, scores
 
+
+def _build_ensemble_model(
+    prepared: PreparedData,
+    selection: _EnsembleSelection,
+    scores: dict[str, float],
+    predictors: dict[str, ModelTrainer],
+) -> EnsembleModel | None:
+    """Assemble the weighted-average ensemble model (``None`` on failure)."""
     members = [
         EnsembleMember(
             name=name,
             score=scores[name],
-            weight=weights[name],
+            weight=selection.weights[name],
             rank=idx,
         )
-        for idx, name in enumerate(selected, start=1)
+        for idx, name in enumerate(selection.selected, start=1)
     ]
     try:
-        ensemble = EnsembleModel(
+        return EnsembleModel(
             metric_user=prepared.metric_user,
             metric_direction=user_direction(prepared.metric_user),
             members=members,
@@ -402,15 +392,79 @@ def build_ensemble_from_context(
     except (ValueError, TypeError) as err:
         _LOG.warning("Ensemble step skipped: %s", err)
         return None
+
+
+def build_ensemble_from_context(
+    *,
+    cfg: Config,
+    prepared: PreparedData,
+    ctx: PhaseContext,
+) -> tuple[EnsembleModel, JSONDict] | None:
+    """Build the weighted-average ensemble of the top-K leaderboard models.
+
+    The step is best-effort: any failure (a member failed to retrain, no
+    trained models, an invalid score) is logged as a WARNING and the run
+    continues without the ensemble section — the ensemble is an
+    experimental additional output and must never mask the winner result.
+
+    Args:
+        cfg: The resolved root config (``Config``); the
+            ``general.ensemble`` section drives the size and the weight
+            method.
+        prepared: The prepared data and resolved settings. Without a
+            reserved outer hold-out, ``X``/``y`` are both the comparison
+            and the final-training data; with a hold-out, the members are
+            evaluated on the train part for the winner comparison and
+            refit on all rows for the ensemble artifact.
+        ctx: The final phase context (the leaderboard snapshot, the
+            terminal winner).
+
+    Returns:
+        tuple[EnsembleModel, JSONDict] | None: The built ensemble
+            and its report section (without the artifact path — the
+            caller saves the model and adds it), or ``None`` when the
+            ensemble could not be built (the failure is logged).
+    """
+    ensemble_cfg = cfg.general.ensemble
+    selection = _select_ensemble_members(cfg, prepared, ctx)
+    if selection is None:
+        return None
+
+    # Retrain every member on 100% of the data (the shared finalist assembly
+    # point; a member that fails to retrain is fatal for the ensemble — a
+    # silently degraded ensemble is not allowed — and the whole step degrades
+    # to "no ensemble" with a warning). With a reserved outer hold-out the
+    # final predictors are refit on all rows, while a separate evaluation fit
+    # on the train part supplies OOF vectors aligned to ``prepared.y`` for the
+    # winner-vs-ensemble comparison (the winner trainer is also aligned to the
+    # train part). Without a hold-out both roles share one fit.
+    full_X, full_y, has_holdout = _full_training_data(prepared)
+    if has_holdout:
+        _LOG.info(
+            "Ensemble: reserved outer hold-out detected; members are evaluated "
+            "on the train part (%d rows) and refit on ALL data (%d rows) for "
+            "the ensemble artifact.",
+            len(prepared.X),
+            len(full_X),
+        )
+    trained = _train_ensemble_members(
+        cfg, prepared, ctx, selection, full_X, full_y, has_holdout
+    )
+    if trained is None:
+        return None
+    predictors, evaluation_predictors, scores = trained
+    ensemble = _build_ensemble_model(prepared, selection, scores, predictors)
+    if ensemble is None:
+        return None
     try:
         comparison = _build_winner_comparison(
             prepared=prepared,
-            selected=selected,
+            selected=selection.selected,
             predictors=evaluation_predictors,
-            weights=weights,
+            weights=selection.weights,
             winner_algo=ctx.winner_algo,
             winner_trainer=ctx.pre_trained_trainer,
-            n_repeats=n_repeats,
+            n_repeats=selection.n_repeats,
             split_aggregation=cfg.general.split_aggregation,
         )
     except Exception as err:  # noqa: BLE001 — the comparison is best-effort

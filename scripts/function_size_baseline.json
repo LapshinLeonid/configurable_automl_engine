@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "src/configurable_automl_engine/hpo/runner.py::_OptimizeRunner.run": 111,
+    "src/configurable_automl_engine/hpo/runner.py::_OptimizeRunner.select_best_trial": 105,
+    "src/configurable_automl_engine/hpo/runner.py::plan_validation": 115,
+    "src/configurable_automl_engine/trainer.py::ModelTrainer.fit": 112,
+    "src/configurable_automl_engine/trainer_quick.py::run_train_model": 106
+  }
+}

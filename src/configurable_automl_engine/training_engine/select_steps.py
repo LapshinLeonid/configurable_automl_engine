@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -44,6 +45,9 @@ from .state import (
     RobustWinnerResult,
     SelectOutcome,
 )
+
+if TYPE_CHECKING:
+    from configurable_automl_engine.trainer import ModelTrainer
 
 _LOG = logging.getLogger(__name__)
 
@@ -414,19 +418,9 @@ def _select_sanity_gate(
     # 2. Train the finalists on 100% of the data (exactly once; a repeated
     # select after HPO phases trains them anew).
     gate_started = time.monotonic()
-    candidates = _train_finalists(
-        pool, ctx.working_set, cfg, prepared, cfg.general.random_state
+    candidates, full_fit_trainers = _train_sanity_finalists(
+        phase, cfg, prepared, ctx, pool
     )
-    if not candidates:
-        raise RuntimeError(
-            f"No finalist could be trained on the full dataset in select "
-            f"phase '{phase.name}' (pool: {pool})."
-        )
-    full_fit_trainers = {
-        name: cand.trainer
-        for name, cand in candidates.items()
-        if cand.trainer is not None
-    }
 
     # 3-4. Audit and ranking by RMSE_oof (active mode).
     result = select_robust_winner(
@@ -444,16 +438,7 @@ def _select_sanity_gate(
     )
 
     ranked = _rank_sanity_candidates(result, candidates)
-    winner_audit = result.audit[result.winner_algo]
-    _LOG.info(
-        "[sanity_gate] Winner %s audit summary: diversity_ratio=%s, "
-        "unique_ratio=%s, dead_features_count=%s, generalization_gap=%s",
-        result.winner_algo,
-        _fmt_audit_value(winner_audit.diversity_ratio),
-        _fmt_audit_value(winner_audit.unique_ratio),
-        winner_audit.dead_features_count,
-        _fmt_audit_value(winner_audit.generalization_gap),
-    )
+    _log_winner_audit(result)
     n_repeats = max((audit.n_repeats for audit in result.audit.values()), default=1)
     section = _sanity_gate_section(
         result,
@@ -464,7 +449,68 @@ def _select_sanity_gate(
         candidates=candidates,
     )
 
-    # Output form: replace the working set.
+    return _build_sanity_gate_outcome(
+        phase,
+        ctx,
+        result=result,
+        full_fit_trainers=full_fit_trainers,
+        section=section,
+        disqualified=disqualified,
+        disqualified_this_step=disqualified_this_step,
+        ranked=ranked,
+    )
+
+
+def _train_sanity_finalists(
+    phase: HPOPhaseCfg,
+    cfg: Config,
+    prepared: PreparedData,
+    ctx: PhaseContext,
+    pool: list[str],
+) -> tuple[dict[str, FinalistCandidate], dict[str, ModelTrainer]]:
+    """Train the finalists on 100% of the data and index their trainers."""
+    candidates = _train_finalists(
+        pool, ctx.working_set, cfg, prepared, cfg.general.random_state
+    )
+    if not candidates:
+        raise RuntimeError(
+            f"No finalist could be trained on the full dataset in select "
+            f"phase '{phase.name}' (pool: {pool})."
+        )
+    full_fit_trainers = {
+        name: cand.trainer
+        for name, cand in candidates.items()
+        if cand.trainer is not None
+    }
+    return candidates, full_fit_trainers
+
+
+def _log_winner_audit(result: RobustWinnerResult) -> None:
+    """Log the audit summary of the selected winner."""
+    winner_audit = result.audit[result.winner_algo]
+    _LOG.info(
+        "[sanity_gate] Winner %s audit summary: diversity_ratio=%s, "
+        "unique_ratio=%s, dead_features_count=%s, generalization_gap=%s",
+        result.winner_algo,
+        _fmt_audit_value(winner_audit.diversity_ratio),
+        _fmt_audit_value(winner_audit.unique_ratio),
+        winner_audit.dead_features_count,
+        _fmt_audit_value(winner_audit.generalization_gap),
+    )
+
+
+def _build_sanity_gate_outcome(
+    phase: HPOPhaseCfg,
+    ctx: PhaseContext,
+    *,
+    result: RobustWinnerResult,
+    full_fit_trainers: Mapping[str, ModelTrainer],
+    section: dict[str, object],
+    disqualified: dict[str, str],
+    disqualified_this_step: set[str],
+    ranked: list[str],
+) -> SelectOutcome:
+    """Resolve the output form and build the new pipeline state."""
     if phase.output == "winner":
         winner_algo = result.winner_algo
         if winner_algo not in full_fit_trainers:

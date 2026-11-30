@@ -284,12 +284,8 @@ def select_robust_winner(
 
     pool_order = list(candidate_models)
 
-    def _cv_winner() -> str:
-        """Plain ranking: best raw CV score, ties — pool order."""
-        return max(pool_order, key=lambda n: candidate_models[n].cv_score)
-
     if mode == "off":
-        winner = _cv_winner()
+        winner = _cv_winner(pool_order, candidate_models)
         return RobustWinnerResult(
             winner_algo=winner,
             mode=mode,
@@ -300,81 +296,14 @@ def select_robust_winner(
     if mode not in ("off", "active"):
         raise ValueError(f"mode must be 'off' or 'active'; got {mode!r}")
 
-    # Audit each finalist: diversity/unique on the OOF vector, circuit D on the
-    # full-fit predictions. The total audit phase time is limited by the
-    # audit_time_budget_seconds budget (0 — no limit).
-    audits: dict[str, SanityCheckResult] = {}
-    audit_started = time.monotonic()
-
-    def _audit_budget_exhausted() -> bool:
-        return (
-            audit_time_budget_seconds > 0
-            and time.monotonic() - audit_started >= audit_time_budget_seconds
-        )
-
-    for name in pool_order:
-        cand = candidate_models[name]
-        if not cand.has_valid_oof:
-            reasons = [
-                (
-                    "Sanity Gate: no valid OOF repeats "
-                    "(every per-repeat RMSE_oof is non-finite)"
-                )
-            ]
-            _LOG.warning(
-                "[sanity_gate] candidate %s has no valid OOF repeats; "
-                "rejecting without auditing",
-                name,
-            )
-            audits[name] = SanityCheckResult(
-                is_valid=False,
-                reasons=reasons,
-                reason_circuits=(None,),
-                severity=2,
-                n_repeats=max(cand.n_repeats, len(cand.y_pred_oof_by_repeat or [])),
-                n_valid_repeats=0,
-            )
-            continue
-        if _audit_budget_exhausted():
-            _LOG.warning(
-                "[sanity_gate] audit time budget (%.3fs) exceeded; "
-                "skipping audit of candidate %s",
-                audit_time_budget_seconds,
-                name,
-            )
-            audits[name] = SanityCheckResult(
-                is_valid=False,
-                reasons=[_audit_budget_skip_reason(audit_time_budget_seconds)],
-                reason_circuits=(None,),
-                severity=0,
-                n_repeats=max(cand.n_repeats, len(cand.y_pred_oof_by_repeat or [])),
-                n_valid_repeats=0,
-            )
-            continue
-        try:
-            audit = sanity_gate.check(
-                y=y,
-                y_pred_oof=cand.y_pred_oof,
-                y_pred_full=cand.y_pred_full,
-                X=X,
-                model=cand.model,
-                candidate_name=name,
-                y_pred_oof_by_repeat=cand.y_pred_oof_by_repeat,
-            )
-            # The section reports the trainer repeat count for every candidate;
-            # n_valid_repeats keeps the count actually aggregated by the audit,
-            # so a single surviving repeat is not reported as a median.
-            audits[name] = replace(audit, n_repeats=cand.n_repeats)
-        except Exception as err:  # noqa: BLE001 — audit failure = disqualification
-            _LOG.warning("Sanity audit failed for candidate %s: %s", name, err)
-            audits[name] = SanityCheckResult(
-                is_valid=False,
-                reasons=[f"Sanity audit failed: {err}"],
-                reason_circuits=(None,),
-                severity=4,
-                n_repeats=max(cand.n_repeats, len(cand.y_pred_oof_by_repeat or [])),
-                n_valid_repeats=0,
-            )
+    audits = _audit_pool(
+        pool_order,
+        candidate_models,
+        X,
+        y,
+        sanity_gate,
+        audit_time_budget_seconds,
+    )
 
     disqualified = {
         name: list(audits[name].reasons) for name in pool_order if audits[name].reasons
@@ -414,3 +343,91 @@ def select_robust_winner(
         fallback_used=all_failed,
         winner_rmse_oof=candidate_models[winner].rmse_oof,
     )
+
+
+def _cv_winner(
+    pool_order: list[str], candidate_models: Mapping[str, FinalistCandidate]
+) -> str:
+    """Plain ranking: best raw CV score, ties — pool order."""
+    return max(pool_order, key=lambda n: candidate_models[n].cv_score)
+
+
+def _audit_pool(
+    pool_order: list[str],
+    candidate_models: Mapping[str, FinalistCandidate],
+    X: pd.DataFrame,
+    y: Series,
+    sanity_gate: ModelSanityGate,
+    audit_time_budget_seconds: float,
+) -> dict[str, SanityCheckResult]:
+    """Audit every finalist, honouring the total audit time budget."""
+    audits: dict[str, SanityCheckResult] = {}
+    audit_started = time.monotonic()
+
+    def _audit_budget_exhausted() -> bool:
+        return (
+            audit_time_budget_seconds > 0
+            and time.monotonic() - audit_started >= audit_time_budget_seconds
+        )
+
+    for name in pool_order:
+        cand = candidate_models[name]
+        repeats = max(cand.n_repeats, len(cand.y_pred_oof_by_repeat or []))
+        if not cand.has_valid_oof:
+            _LOG.warning(
+                "[sanity_gate] candidate %s has no valid OOF repeats; "
+                "rejecting without auditing",
+                name,
+            )
+            audits[name] = SanityCheckResult(
+                is_valid=False,
+                reasons=[
+                    (
+                        "Sanity Gate: no valid OOF repeats "
+                        "(every per-repeat RMSE_oof is non-finite)"
+                    )
+                ],
+                reason_circuits=(None,),
+                severity=2,
+                n_repeats=repeats,
+                n_valid_repeats=0,
+            )
+            continue
+        if _audit_budget_exhausted():
+            _LOG.warning(
+                "[sanity_gate] audit time budget (%.3fs) exceeded; "
+                "skipping audit of candidate %s",
+                audit_time_budget_seconds,
+                name,
+            )
+            audits[name] = SanityCheckResult(
+                is_valid=False,
+                reasons=[_audit_budget_skip_reason(audit_time_budget_seconds)],
+                reason_circuits=(None,),
+                severity=0,
+                n_repeats=repeats,
+                n_valid_repeats=0,
+            )
+            continue
+        try:
+            audit = sanity_gate.check(
+                y=y,
+                y_pred_oof=cand.y_pred_oof,
+                y_pred_full=cand.y_pred_full,
+                X=X,
+                model=cand.model,
+                candidate_name=name,
+                y_pred_oof_by_repeat=cand.y_pred_oof_by_repeat,
+            )
+            audits[name] = replace(audit, n_repeats=cand.n_repeats)
+        except Exception as err:  # noqa: BLE001 — audit failure = disqualification
+            _LOG.warning("Sanity audit failed for candidate %s: %s", name, err)
+            audits[name] = SanityCheckResult(
+                is_valid=False,
+                reasons=[f"Sanity audit failed: {err}"],
+                reason_circuits=(None,),
+                severity=4,
+                n_repeats=repeats,
+                n_valid_repeats=0,
+            )
+    return audits

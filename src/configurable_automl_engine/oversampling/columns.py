@@ -212,48 +212,42 @@ def _restore_dtypes(
         if col not in df.columns:
             continue
         try:
-            # 1. If it is a category — restore it strictly
-            #  (important for memory and logic)
+            # 1. A category is restored strictly (categories and order).
             if isinstance(dtype, pd.CategoricalDtype):
                 df[col] = df[col].astype(dtype)
-
-            # 2. If it is an object (strings) — return the object type
-            elif dtype is object or (isinstance(dtype, np.dtype) and dtype.kind == "O"):
-                # If noise was added and the column became numeric,
-                # then do NOT roll back to object
-                if add_noise and is_numeric_dtype(df[col]):
-                    pass
-                else:
+            # 2. An object column stays object, unless noise made it numeric.
+            elif _is_object_dtype(dtype):
+                if not (add_noise and is_numeric_dtype(df[col])):
                     df[col] = df[col].astype(object)
-
-            # 3. If it is an integer:
+            # 3. An integer column keeps its dtype only without noise.
             elif np.issubdtype(dtype, np.integer):
-                # If noise was added, we MUST NOT return int, or precision is lost
                 if not add_noise:
-                    # Use pd.to_numeric for safety
-                    # and cast to the original int type
                     converted = pd.to_numeric(df[col], errors="coerce")
                     df[col] = (
                         converted.astype(dtype)
                         if not converted.isna().any()
                         else converted
                     )
+                elif dtype == np.int64:
+                    df[col] = df[col].astype(np.float64)
                 else:
-                    # PRECISION CHOICE: int64 -> float64, otherwise float32
-                    if dtype == np.int64:
-                        df[col] = df[col].astype(np.float64)
-                    else:
-                        df[col] = df[col].astype(np.float32)
-            # 4. If the original type is a floating point (float32 or float64):
-            elif np.issubdtype(dtype, np.floating):
-                # Preserve the original type
-                # (if it was float64 -> float64, if float32 -> float32)
+                    df[col] = df[col].astype(np.float32)
+            # 4. A floating point column keeps its original precision; any
+            # other type is cast only when there are no missing values.
+            elif _should_cast_original(
+                df[col], floating=np.issubdtype(dtype, np.floating)
+            ):
                 df[col] = df[col].astype(dtype)
-
-            # 5. Otherwise (float, etc.) try to return the original type
-            else:
-                if not pd.Series(df[col]).isna().any():
-                    df[col] = df[col].astype(dtype)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to restore type for column {col}: {e}")
     return df
+
+
+def _is_object_dtype(dtype: object) -> bool:
+    """Whether ``dtype`` denotes the Python object dtype."""
+    return dtype is object or (isinstance(dtype, np.dtype) and dtype.kind == "O")
+
+
+def _should_cast_original(column: Series, *, floating: bool) -> bool:
+    """Whether the original dtype is restored for this column."""
+    return floating or not pd.Series(column).isna().any()

@@ -675,25 +675,81 @@ def persist_artifact(
     """
     model_path = Path(model_path_override or cfg.general.path_to_model)
     winner_cfg = _algorithms_as_dict(cfg.algorithms)[winner_algo]
+    full_X, full_y = _full_training_data(prepared)
+    trainer = _fit_or_reuse_trainer(
+        cfg=cfg,
+        prepared=prepared,
+        winner_algo=winner_algo,
+        winner_cfg=winner_cfg,
+        full_X=full_X,
+        full_y=full_y,
+        final_params=final_params,
+        model_path=model_path,
+        pre_trained_trainer=pre_trained_trainer,
+    )
 
-    # Reserved outer hold-out (general.holdout_fraction): the final model is
-    # refit on ALL data (train + hold-out) so that the production artifact
-    # does not silently lose the reserved fraction. The hold-out rows are
-    # concatenated back in the deterministic order produced by
-    # ``prepare_dataset`` (train part first, then the hold-out part).
-    full_X = prepared.X
-    full_y = prepared.y
-    if prepared.holdout_X is not None and prepared.holdout_y is not None:
-        full_X = pd.concat([prepared.X, prepared.holdout_X], axis=0)
-        full_y = pd.concat([prepared.y, prepared.holdout_y], axis=0)
-        _LOG.info(
-            "Refitting the final model on ALL data (%d train + %d hold-out rows); "
-            "the hold-out score remains an honest estimate of the winner on "
-            "the reserved rows.",
-            len(prepared.X),
-            len(prepared.holdout_X),
-        )
+    result = _base_result(
+        cfg=cfg,
+        prepared=prepared,
+        winner_algo=winner_algo,
+        final_score=final_score,
+        final_params=final_params,
+        model_path=model_path,
+    )
+    oof_score_std = _attach_oof_score(result, prepared, trainer, full_y)
+    _attach_report_metadata(
+        result,
+        cfg=cfg,
+        trainer=trainer,
+        n_trials_evaluated=n_trials_evaluated,
+        disqualified_algorithms=disqualified_algorithms,
+        sanity_gate_sections=sanity_gate_sections,
+        complexity_guard_sections=complexity_guard_sections,
+    )
+    _add_repeat_statistics(
+        result, trainer, winner_repeat_scores, oof_score_std=oof_score_std
+    )
+    _attach_honest_estimates(
+        result,
+        cfg=cfg,
+        prepared=prepared,
+        winner_algo=winner_algo,
+        winner_cfg=winner_cfg,
+        final_params=final_params,
+        oof_pool=oof_pool,
+    )
+    return result
 
+
+def _full_training_data(prepared: PreparedData) -> tuple[Frame, Series]:
+    """Return the final-training data (train part plus reserved hold-out)."""
+    if prepared.holdout_X is None or prepared.holdout_y is None:
+        return prepared.X, prepared.y
+    full_X = pd.concat([prepared.X, prepared.holdout_X], axis=0)
+    full_y = pd.concat([prepared.y, prepared.holdout_y], axis=0)
+    _LOG.info(
+        "Refitting the final model on ALL data (%d train + %d hold-out rows); "
+        "the hold-out score remains an honest estimate of the winner on "
+        "the reserved rows.",
+        len(prepared.X),
+        len(prepared.holdout_X),
+    )
+    return full_X, full_y
+
+
+def _fit_or_reuse_trainer(
+    *,
+    cfg: Config,
+    prepared: PreparedData,
+    winner_algo: str,
+    winner_cfg: AlgoCfg,
+    full_X: Frame,
+    full_y: Target,
+    final_params: Params,
+    model_path: Path,
+    pre_trained_trainer: ModelTrainer | None,
+) -> ModelTrainer:
+    """Reuse the pre-trained finalist or fit and save the final model."""
     try:
         if pre_trained_trainer is not None and prepared.holdout_X is None:
             trainer = pre_trained_trainer
@@ -701,10 +757,6 @@ def persist_artifact(
             model_path.parent.mkdir(parents=True, exist_ok=True)
             trainer.save(model_path)
         else:
-            # When a hold-out is configured, the pre-trained finalist (trained
-            # on the train part only) is NOT reused: the artifact must be
-            # refit on all data, so the winner is retrained with its best
-            # parameters via the standard fit-and-save path.
             trainer = _fit_and_save(
                 winner_algo,
                 winner_cfg,
@@ -725,89 +777,86 @@ def persist_artifact(
     except Exception as e:
         _LOG.error(f"Failed to save final model: {e}")
         raise
+    return trainer
 
-    result: TrainResult = {
+
+def _base_result(
+    *,
+    cfg: Config,
+    prepared: PreparedData,
+    winner_algo: str,
+    final_score: float,
+    final_params: Params,
+    model_path: Path,
+) -> TrainResult:
+    """Build the mandatory part of the training results."""
+    return {
         "algorithm": winner_algo,
-        # Consistent user semantics: score always reflects the natural metric
-        # value (positive RMSE/MAE, plain R²), and metric is the user-facing
-        # comparison metric name from the configuration. The raw (inverted for
-        # neg_*-scorers) value remains an internal optimizer detail and never
-        # reaches the user.
         "score": to_user_value(prepared.metric_user, final_score),
         "metric": prepared.metric_user,
         "params": final_params,
         "model_path": str(model_path),
-        # The engine seed of the run, recorded in the report so that a
-        # reproducible rerun is possible (None — the run was not reproducible).
         "random_state": cfg.general.random_state,
     }
-    # The comparison metric on the FINAL pipeline's pooled OOF predictions.
-    # The trainer's OOF channel uses the same validation method/splits as HPO,
-    # so this value is NOT independent of model selection: like ``score`` it
-    # is optimistic (without an outer hold-out on k_fold/loo it equals the
-    # best-trial score for pooled metrics). The honest estimate is
-    # ``holdout_score``. Omitted when no valid OOF pair exists. With a
-    # reserved outer hold-out the OOF vector is aligned to the FULL data
-    # (train + hold-out), so the target is the concatenated vector.
+
+
+def _attach_oof_score(
+    result: TrainResult,
+    prepared: PreparedData,
+    trainer: ModelTrainer,
+    full_y: Series,
+) -> float | None:
+    """Attach the pooled OOF estimate and return its spread."""
     oof_score, oof_score_std = _oof_score_with_std_in_user_metric(
         prepared.metric_user, trainer, full_y
     )
     if oof_score is not None:
         result["oof_score"] = oof_score
-    # Honest evaluation count of the winner's HPO phase: reported next to the
-    # best-trial score as the denominator of the "best of N" maximum. Omitted
-    # when the count is unknown (None or 0).
+    return oof_score_std
+
+
+def _attach_report_metadata(
+    result: TrainResult,
+    *,
+    cfg: Config,
+    trainer: ModelTrainer,
+    n_trials_evaluated: int | None,
+    disqualified_algorithms: dict[str, str],
+    sanity_gate_sections: dict[str, JSONDict] | None,
+    complexity_guard_sections: JSONDict | None,
+) -> None:
+    """Attach the optional report sections (counts, audits, extra metrics)."""
     if n_trials_evaluated is not None and int(n_trials_evaluated) > 0:
         result["n_trials_evaluated"] = int(n_trials_evaluated)
-    # Circuit breaker diagnostics: which algorithms were disqualified and
-    # why. The key is added only when there are disqualifications. The
-    # sources are mixed deliberately: both HPO failures and Sanity Gate
-    # select-step disqualifications land here; the detailed audit lives in
-    # the ``sanity_gate`` sections.
     if disqualified_algorithms:
         result["disqualified_algorithms"] = dict(disqualified_algorithms)
-    # Report sections of the select steps: the ``sanity_gate`` key is a dict of
-    # "select phase name → section". Added only when there are select steps
-    # with strategy: sanity_gate. Deep-copied: sections contain nested
-    # lists/dicts, and source mutations must not affect the report.
     if sanity_gate_sections:
         result["sanity_gate"] = copy.deepcopy(sanity_gate_sections)
-    # Report section of the adaptive complexity guard: the key is added only
-    # when the guard produced at least one record (the "before → after"
-    # parameter table with reasons). Deep-copied so that source mutations do
-    # not affect the report.
     if complexity_guard_sections:
         result["complexity_guard"] = copy.deepcopy(complexity_guard_sections)
-    # Additional informational metrics of the final model. The key is added
-    # only when metrics are present (after deduplication and exclusion of the
-    # main comparison metric).
     if cfg.general.additional_metrics:
         result["additional_metrics"] = dict(trainer.additional_scores)
-    # Repeated-validation statistics: the aggregate keys above stay scalar
-    # (their existing meaning), the spread travels next to them only when the
-    # run actually scored more than one split.
-    _add_repeat_statistics(
-        result, trainer, winner_repeat_scores, oof_score_std=oof_score_std
-    )
-    # Reserved outer hold-out (general.holdout_fraction): the honest estimate
-    # of the WINNER on the rows that were split off before HPO and never
-    # participated in model selection. The hold-out model is trained with the
-    # winner's best parameters on the train part of the outer split; the final
-    # artifact is trained on ALL data, so the hold-out score is a true
-    # out-of-sample estimate of the chosen pipeline configuration. The key is
-    # added only when the hold-out is configured.
+
+
+def _attach_honest_estimates(
+    result: TrainResult,
+    *,
+    cfg: Config,
+    prepared: PreparedData,
+    winner_algo: str,
+    winner_cfg: AlgoCfg,
+    final_params: Params,
+    oof_pool: list[Array] | None,
+) -> None:
+    """Attach the hold-out and BBC-CV honest estimates when available."""
     if prepared.holdout_X is not None and prepared.holdout_y is not None:
-        holdout_score = _compute_holdout_score(
+        result["holdout_score"] = _compute_holdout_score(
             cfg=cfg,
             winner_cfg=winner_cfg,
             prepared=prepared,
             winner_algo=winner_algo,
             final_params=final_params,
         )
-        result["holdout_score"] = holdout_score
-    # BBC-CV: the honest estimate when no outer hold-out is reserved. It
-    # corrects the best-of-N bias of ``score`` using the OOF predictions of
-    # every evaluated configuration, without retraining.
     if oof_pool and prepared.holdout_X is None:
         bbc_score = _bbc_score_in_user_metric(
             prepared.metric_user,
@@ -819,7 +868,6 @@ def persist_artifact(
         )
         if bbc_score is not None:
             result["bbc_score"] = bbc_score
-    return result
 
 
 def _bbc_score_in_user_metric(

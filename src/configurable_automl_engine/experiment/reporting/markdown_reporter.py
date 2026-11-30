@@ -529,93 +529,108 @@ class MarkdownReporter(Reporter[ReporterArtifact]):
         for phase_name, raw_section in sections.items():
             if not isinstance(raw_section, dict):
                 continue
-            if _has_aggregated_audit(raw_section):
-                lines.append(
-                    "Circuit values are aggregated over the repeated splits: "
-                    "the diversity/unique ratios and the generalization gap "
-                    "are medians of the per-repeat values. A spread is shown "
-                    "when the audit recorded one."
+            self._render_gate_section(lines, str(phase_name), raw_section)
+
+    def _render_gate_section(
+        self,
+        lines: list[str],
+        phase_name: str,
+        raw_section: dict[str, object],
+    ) -> None:
+        """Render one Sanity Gate phase section."""
+        if _has_aggregated_audit(raw_section):
+            lines.append(
+                "Circuit values are aggregated over the repeated splits: "
+                "the diversity/unique ratios and the generalization gap "
+                "are medians of the per-repeat values. A spread is shown "
+                "when the audit recorded one."
+            )
+        else:
+            lines.append(
+                "Circuit values are taken from one representative OOF "
+                "repeat and are not aggregated over repeats."
+            )
+        if _has_rmse_spread(raw_section):
+            lines.append(
+                "The winner's `RMSE_oof` is aggregated over the repeats; "
+                "its spread is shown where recorded."
+            )
+        lines.append("")
+        lines.append(f"### Phase {_escape_inline(phase_name)}")
+        lines.append("")
+        pool = raw_section.get("pool")
+        if isinstance(pool, (list, tuple)):
+            rendered_pool = ", ".join(_escape_inline(name) for name in pool)
+            lines.append(f"- Pool: {rendered_pool}")
+        winner_rmse = raw_section.get("winner_rmse_oof")
+        winner_std = raw_section.get("winner_rmse_oof_std")
+        if winner_rmse is not None or winner_std is not None:
+            lines.append(
+                "- Winner RMSE_oof: "
+                f"**{_format_value_with_std(winner_rmse, winner_std)}**"
+            )
+        if "fallback_used" in raw_section:
+            fallback = bool(raw_section.get("fallback_used"))
+            lines.append(f"- Fallback used: {'yes' if fallback else 'no'}")
+        overhead = raw_section.get("overhead_seconds")
+        if overhead is not None:
+            lines.append(f"- Overhead: {_format_seconds(overhead)}")
+        self._render_gate_aggregates(lines, raw_section)
+        audit = raw_section.get("audit")
+        if isinstance(audit, dict) and audit:
+            self._render_gate_audit(lines, audit)
+        lines.append("")
+
+    def _render_gate_aggregates(
+        self, lines: list[str], raw_section: dict[str, object]
+    ) -> None:
+        """Render the aggregated circuit statistics of one gate section."""
+        section_aggregates = (
+            (
+                "Diversity ratio",
+                _pick(
+                    raw_section,
+                    "diversity_ratio",
+                    "diversity_ratio_median",
+                    "diversity_ratio_mean",
+                ),
+                _pick(raw_section, "diversity_ratio_std", "diversity_std"),
+            ),
+            (
+                "Unique ratio",
+                _pick(
+                    raw_section,
+                    "unique_ratio",
+                    "unique_ratio_median",
+                    "unique_ratio_mean",
+                ),
+                _pick(raw_section, "unique_ratio_std", "unique_std"),
+            ),
+            (
+                "Generalization gap (median)",
+                _pick(
+                    raw_section,
+                    "generalization_gap",
+                    "generalization_gap_median",
+                    "gap_median",
+                ),
+                _pick(raw_section, "generalization_gap_std", "gap_std"),
+            ),
+        )
+        for aggregate_name, aggregate_value, aggregate_std in section_aggregates:
+            if aggregate_value is None and aggregate_std is None:
+                continue
+            if aggregate_name.startswith("Generalization gap"):
+                rendered_aggregate = _format_gap(
+                    aggregate_value,
+                    aggregate_std,
+                    raw_section.get("generalization_gap_infinite"),
                 )
             else:
-                lines.append(
-                    "Circuit values are taken from one representative OOF "
-                    "repeat and are not aggregated over repeats."
+                rendered_aggregate = _format_value_with_std(
+                    aggregate_value, aggregate_std
                 )
-            if _has_rmse_spread(raw_section):
-                lines.append(
-                    "The winner's `RMSE_oof` is aggregated over the repeats; "
-                    "its spread is shown where recorded."
-                )
-            lines.append("")
-            lines.append(f"### Phase {_escape_inline(phase_name)}")
-            lines.append("")
-            pool = raw_section.get("pool")
-            if isinstance(pool, (list, tuple)):
-                rendered_pool = ", ".join(_escape_inline(name) for name in pool)
-                lines.append(f"- Pool: {rendered_pool}")
-            winner_rmse = raw_section.get("winner_rmse_oof")
-            winner_std = raw_section.get("winner_rmse_oof_std")
-            if winner_rmse is not None or winner_std is not None:
-                lines.append(
-                    "- Winner RMSE_oof: "
-                    f"**{_format_value_with_std(winner_rmse, winner_std)}**"
-                )
-            if "fallback_used" in raw_section:
-                fallback = bool(raw_section.get("fallback_used"))
-                lines.append(f"- Fallback used: {'yes' if fallback else 'no'}")
-            overhead = raw_section.get("overhead_seconds")
-            if overhead is not None:
-                lines.append(f"- Overhead: {_format_seconds(overhead)}")
-            section_aggregates = (
-                (
-                    "Diversity ratio",
-                    _pick(
-                        raw_section,
-                        "diversity_ratio",
-                        "diversity_ratio_median",
-                        "diversity_ratio_mean",
-                    ),
-                    _pick(raw_section, "diversity_ratio_std", "diversity_std"),
-                ),
-                (
-                    "Unique ratio",
-                    _pick(
-                        raw_section,
-                        "unique_ratio",
-                        "unique_ratio_median",
-                        "unique_ratio_mean",
-                    ),
-                    _pick(raw_section, "unique_ratio_std", "unique_std"),
-                ),
-                (
-                    "Generalization gap (median)",
-                    _pick(
-                        raw_section,
-                        "generalization_gap",
-                        "generalization_gap_median",
-                        "gap_median",
-                    ),
-                    _pick(raw_section, "generalization_gap_std", "gap_std"),
-                ),
-            )
-            for aggregate_name, aggregate_value, aggregate_std in section_aggregates:
-                if aggregate_value is None and aggregate_std is None:
-                    continue
-                if aggregate_name.startswith("Generalization gap"):
-                    rendered_aggregate = _format_gap(
-                        aggregate_value,
-                        aggregate_std,
-                        raw_section.get("generalization_gap_infinite"),
-                    )
-                else:
-                    rendered_aggregate = _format_value_with_std(
-                        aggregate_value, aggregate_std
-                    )
-                lines.append(f"- {aggregate_name}: **{rendered_aggregate}**")
-            audit = raw_section.get("audit")
-            if isinstance(audit, dict) and audit:
-                self._render_gate_audit(lines, audit)
-            lines.append("")
+            lines.append(f"- {aggregate_name}: **{rendered_aggregate}**")
 
     def _render_gate_audit(self, lines: list[str], audit: Mapping[str, object]) -> None:
         """Render the per-candidate audit table of one gate section."""

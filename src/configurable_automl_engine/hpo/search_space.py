@@ -674,13 +674,7 @@ def _natural_domain_bounds(
         # A row/feature sampling fraction: (0, 1].
         high = 1.0
     elif param == "min_samples_leaf":
-        if dist_type == "float" and float(entry.low) < 1.0 and float(entry.high) <= 1.0:
-            # A fraction of the sample size: (0, 1].
-            high = 1.0
-        else:
-            # An absolute row count: at least 1 and at most n.
-            low = 1.0
-            high = float(max(1, int(n_samples_eff)))
+        low, high = _min_samples_leaf_bounds(entry, n_samples_eff)
     elif param == "min_samples_split":
         low = 2.0
         high = float(max(2, int(n_samples_eff)))
@@ -688,13 +682,7 @@ def _natural_domain_bounds(
         low = 1.0
         high = float(max(1, int(n_samples_eff) - 1))
     elif param == "max_features":
-        if dist_type == "float":
-            # A fraction of the features: (0, 1].
-            high = 1.0
-        else:
-            # An absolute feature count.
-            low = 1.0
-            high = float(max(1, int(n_features_eff)))
+        low, high = _max_features_bounds(dist_type, n_features_eff)
     elif param == "l1_ratio":
         low = 0.0
         high = 1.0
@@ -717,6 +705,32 @@ def _natural_domain_bounds(
         low = 0.0
         high = float(max(0, isotonic_max_feature_index))
     return low, high
+
+
+def _min_samples_leaf_bounds(
+    entry: SearchSpaceEntry, n_samples_eff: int
+) -> tuple[float | None, float | None]:
+    """Natural bounds of ``min_samples_leaf`` (fraction or absolute count)."""
+    if (
+        entry.dist_type == "float"
+        and float(entry.low) < 1.0
+        and float(entry.high) <= 1.0
+    ):
+        # A fraction of the sample size: (0, 1].
+        return None, 1.0
+    # An absolute row count: at least 1 and at most n.
+    return 1.0, float(max(1, int(n_samples_eff)))
+
+
+def _max_features_bounds(
+    dist_type: str, n_features_eff: int
+) -> tuple[float | None, float | None]:
+    """Natural bounds of ``max_features`` (fraction or absolute count)."""
+    if dist_type == "float":
+        # A fraction of the features: (0, 1].
+        return None, 1.0
+    # An absolute feature count.
+    return 1.0, float(max(1, int(n_features_eff)))
 
 
 def _is_guard_boundary(

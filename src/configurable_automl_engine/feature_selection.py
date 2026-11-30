@@ -206,22 +206,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
                 ``percentile``/``min_features``/``variance_threshold``/
                 ``n_estimators`` are invalid.
         """
-        if self.method not in _VALID_METHODS:
-            raise ValueError(
-                f"Unknown method: {self.method!r}. Expected one of {_VALID_METHODS}."
-            )
-        if self.method in _TARGET_METHODS and y is None:
-            raise ValueError(f"Method {self.method!r} requires y during fit().")
-        if self.min_features < 1:
-            raise ValueError(f"min_features must be >= 1, got {self.min_features}.")
-        if not 0.0 < self.percentile <= 100.0:
-            raise ValueError(f"percentile must be in (0, 100], got {self.percentile}.")
-        if self.variance_threshold < 0.0:
-            raise ValueError(
-                f"variance_threshold must be >= 0.0, got {self.variance_threshold}."
-            )
-        if self.n_estimators < 1:
-            raise ValueError(f"n_estimators must be >= 1, got {self.n_estimators}.")
+        self._validate_params(y)
 
         if y is None:
             X_arr = check_array(X, accept_sparse=True, dtype="numeric")
@@ -230,12 +215,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
             X_arr, y_arr = check_X_y(X, y, accept_sparse=True, dtype="numeric")
 
         self.n_features_in_ = X_arr.shape[1]
-        columns = getattr(X, "columns", None)
-        if columns is not None:
-            self.feature_names_in_ = np.asarray(list(columns), dtype=object)
-        elif hasattr(self, "feature_names_in_"):
-            # Drop stale names when re-fitting on column-less input.
-            del self.feature_names_in_
+        self._record_feature_names(X)
 
         n_features = X_arr.shape[1]
 
@@ -264,6 +244,38 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         self.support_ = support
         self.n_selected_ = k_selected
         return self
+
+    def _validate_params(self, y: Target | None) -> None:
+        """Validate the constructor parameters and the target requirement.
+
+        Raises:
+            ValueError: If a parameter is out of bounds or ``y`` is missing
+                for a target-based method.
+        """
+        if self.method not in _VALID_METHODS:
+            raise ValueError(
+                f"Unknown method: {self.method!r}. Expected one of {_VALID_METHODS}."
+            )
+        if self.method in _TARGET_METHODS and y is None:
+            raise ValueError(f"Method {self.method!r} requires y during fit().")
+        if self.min_features < 1:
+            raise ValueError(f"min_features must be >= 1, got {self.min_features}.")
+        if not 0.0 < self.percentile <= 100.0:
+            raise ValueError(f"percentile must be in (0, 100], got {self.percentile}.")
+        if self.variance_threshold < 0.0:
+            raise ValueError(
+                f"variance_threshold must be >= 0.0, got {self.variance_threshold}."
+            )
+        if self.n_estimators < 1:
+            raise ValueError(f"n_estimators must be >= 1, got {self.n_estimators}.")
+
+    def _record_feature_names(self, X: Frame | SparseMatrix) -> None:
+        """Record the input column names, dropping stale ones on refit."""
+        columns = getattr(X, "columns", None)
+        if columns is not None:
+            self.feature_names_in_ = np.asarray(list(columns), dtype=object)
+        elif hasattr(self, "feature_names_in_"):
+            del self.feature_names_in_
 
     def _fit_variance(
         self, X_arr: Array | SparseMatrix, n_features: int

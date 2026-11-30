@@ -11,7 +11,7 @@ them from growing back:
 - explicit ``typing.cast`` calls stay within ``MAX_CASTS`` in total and
   ``MAX_CASTS_PER_MODULE`` per module, so repeated narrowing is pushed into
   the shared helpers instead of spreading through the call sites;
-- ruff ``C901`` is enabled with ``max-complexity = 15`` and the package
+- ruff ``C901`` is enabled with ``max-complexity = 12`` and the package
   has no ``# noqa: C901`` exception (``ALLOWED_C901_NOQA`` is empty).
 """
 
@@ -244,11 +244,11 @@ def test_total_cast_limit() -> None:
 
 
 def test_ruff_complexity_limit_is_configured() -> None:
-    """ruff C901 is enabled with max-complexity = 15."""
+    """ruff C901 is enabled with max-complexity = 12."""
     config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     lint = config["tool"]["ruff"]["lint"]
     assert "C901" in lint.get("select", []) + lint.get("extend-select", [])
-    assert lint["mccabe"]["max-complexity"] == 15
+    assert lint["mccabe"]["max-complexity"] == 12
 
 
 def test_no_c901_noqa_markers() -> None:

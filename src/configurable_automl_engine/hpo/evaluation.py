@@ -12,6 +12,7 @@ import ``hpo.runner`` or ``configurable_automl_engine.tuner``.
 from __future__ import annotations
 
 import logging as _logging
+from dataclasses import dataclass
 from typing import TypedDict, cast
 
 import numpy as np
@@ -42,7 +43,6 @@ from .fold_eval import (
     _fit_predict_fold,
     _running_pooled_value,
     _warn_failed_fold,
-    _warn_invalid_fold_predictions,
 )
 from .plans import TrialScore, ValidationPlan
 from .repeats import (
@@ -67,6 +67,19 @@ class _RepeatOptions(TypedDict, total=False):
     split_aggregation: str
     scores_out: list[float]
     mask_out: list[bool]
+
+
+@dataclass(frozen=True)
+class _PooledFoldState:
+    """Accumulated state of the pooled cross-validation fold loop."""
+
+    fold_scores: list[float]
+    fold_pairs: list[tuple[Array, Array]]
+    pooled_y: Array
+    pooled_pred: Array
+    poolable: bool
+    n_folds_total: int
+    n_failed_folds: int
 
 
 class _FoldOptions(_RepeatOptions, total=False):
@@ -272,14 +285,68 @@ def _evaluate_with_intermediate_reports(
             scores_out=scores_out,
             mask_out=mask_out,
         )
+    (
+        fold_scores,
+        pooled_y_buf,
+        pooled_pred_buf,
+        n_folds_total,
+        n_failed_folds,
+    ) = _run_intermediate_folds(
+        trial,
+        estimator,
+        X,
+        y,
+        method=method,
+        n_folds=n_folds,
+        test_size=test_size,
+        random_state=random_state,
+        scorer=scorer,
+        pool_metric=pool_metric,
+        step_offset=step_offset,
+        oof_out=oof_out,
+    )
+    return _final_intermediate_estimate(
+        scorer,
+        fold_scores,
+        pooled_y_buf,
+        pooled_pred_buf,
+        pool_metric=pool_metric,
+        n_folds_total=n_folds_total,
+        n_failed_folds=n_failed_folds,
+        algo_name=algo_name,
+        phase_name=phase_name,
+    )
+
+
+def _run_intermediate_folds(
+    trial: Trial,
+    estimator: Estimator,
+    X: Frame,
+    y: Target,
+    *,
+    method: str,
+    n_folds: int,
+    test_size: float,
+    random_state: int | None,
+    scorer: Scorer,
+    pool_metric: bool,
+    step_offset: int,
+    oof_out: Array | None,
+) -> tuple[list[float], Array, Array, int, int]:
+    """Evaluate every fold, publishing intermediate results and pruning.
+
+    Returns:
+        tuple[list[float], Array, Array, int, int]: The per-fold scores (for
+            additive metrics), the pooled target and prediction buffers, the
+            total fold count, and the number of failed folds.
+
+    Raises:
+        optuna.TrialPruned: If the pruner stops the trial.
+    """
     fold_scores: list[float] = []
-    # Non-additive metrics (RMSE, MSE, R², nRMSE, ...) are pooled over the
-    # rows covered by the folds processed so far; the running pooled value is
-    # published as the intermediate result. The OOF rows are accumulated in
-    # pre-allocated full-size buffers (filled by positional indices) and
-    # pooled via ``pooled_scorer_value``, whose non-finite masking drops the
-    # not-yet-covered rows — no repeated array concatenation (O(n²) copies
-    # with the naive approach, O(k·n) here).
+    # Non-additive metrics are pooled over the rows covered so far; the OOF
+    # rows are accumulated in pre-allocated full-size buffers (no repeated
+    # array concatenation — O(k·n) instead of O(n²) copies).
     n_rows = len(X)
     pooled_y_buf = np.full(n_rows, np.nan, dtype=float)
     pooled_pred_buf = np.full(n_rows, np.nan, dtype=float)
@@ -319,11 +386,8 @@ def _evaluate_with_intermediate_reports(
                 pooled_pred_buf,
                 fold_scores,
             )
-            # Optuna pruners cannot compare NaN intermediate values (they
-            # produce RuntimeWarnings and incorrect decisions), so a
-            # non-finite pooled value (e.g. LOO+R² on the first single-row
-            # step) is not published — the step is skipped until the
-            # accumulated rows admit a finite estimate.
+            # Optuna pruners cannot compare NaN intermediate values, so a
+            # non-finite pooled value is not published.
             if np.isfinite(running_value):
                 trial.report(running_value, step=step_offset + fold_idx)
         else:
@@ -331,7 +395,7 @@ def _evaluate_with_intermediate_reports(
                 fold_scores.append(float(scorer(fold_estimator, X_te, y_te)))
             except (MemoryError, RuntimeError, InvalidDataError):
                 raise
-            except Exception as err:  # noqa: BLE001 — per-fold scoring, same cross_val_score(error_score=nan) semantics
+            except Exception as err:  # noqa: BLE001 — per-fold scoring, NaN semantics
                 n_failed_folds += 1
                 _warn_failed_fold(fold_idx, err, "score")
                 continue
@@ -344,17 +408,7 @@ def _evaluate_with_intermediate_reports(
                 fold_idx,
             )
             raise optuna.TrialPruned()
-    return _final_intermediate_estimate(
-        scorer,
-        fold_scores,
-        pooled_y_buf,
-        pooled_pred_buf,
-        pool_metric=pool_metric,
-        n_folds_total=n_folds_total,
-        n_failed_folds=n_failed_folds,
-        algo_name=algo_name,
-        phase_name=phase_name,
-    )
+    return fold_scores, pooled_y_buf, pooled_pred_buf, n_folds_total, n_failed_folds
 
 
 def _evaluate_pooled_cv(
@@ -475,20 +529,49 @@ def _evaluate_pooled_cv(
             scores_out=scores_out,
             mask_out=mask_out,
         )
+    state = _run_pooled_folds(
+        estimator,
+        X,
+        y,
+        method=method,
+        n_folds=n_folds,
+        test_size=test_size,
+        random_state=random_state,
+        scorer=scorer,
+        oof_out=oof_out,
+    )
+    return _final_pooled_estimate(
+        scorer,
+        state.fold_scores,
+        state.fold_pairs,
+        state.pooled_y,
+        state.pooled_pred,
+        poolable=state.poolable,
+        n_folds_total=state.n_folds_total,
+        n_failed_folds=state.n_failed_folds,
+        algo_name=algo_name,
+        phase_name=phase_name,
+    )
+
+
+def _run_pooled_folds(
+    estimator: Estimator,
+    X: Frame,
+    y: Target,
+    *,
+    method: str,
+    n_folds: int,
+    test_size: float,
+    random_state: int | None,
+    scorer: Scorer,
+    oof_out: Array | None,
+) -> _PooledFoldState:
+    """Accumulate the pooled OOF buffers and the per-fold fallback scores."""
     fold_scores: list[float] = []
-    n_rows = len(X)
-    # Whether the scorer exposes a raw metric function: if it does not, the
-    # pooled value is impossible and the per-fold path is taken inside the
-    # SAME loop (no double iteration of the splits).
     poolable = scorer_raw_parts(scorer)[0] is not None
-    # OOF rows are accumulated in pre-allocated full-size buffers (filled by
-    # positional indices); the pooled value is computed over the buffers with
-    # non-finite masking — no repeated array concatenation.
+    n_rows = len(X)
     pooled_y = np.full(n_rows, np.nan, dtype=float)
     pooled_pred = np.full(n_rows, np.nan, dtype=float)
-    # Per-fold (true, pred) pairs are retained so that the per-fold fallback
-    # (used when the pooled value is impossible) can be scored WITHOUT
-    # re-iterating the splits or re-training the folds.
     fold_pairs: list[tuple[Array, Array]] = []
     n_folds_total = 0
     n_failed_folds = 0
@@ -502,52 +585,20 @@ def _evaluate_pooled_cv(
         include_indices=True,
     ):
         n_folds_total += 1
-        # Clone the estimator for every fold (as cross_val_score does) to
-        # avoid state accumulating between folds. A fold whose fit/predict
-        # raises a NON-FATAL exception is PENALIZED: the trial's estimate
-        # becomes NaN, and a warning is logged (the
-        # ``cross_val_score(error_score=np.nan)`` contract: a failed fold
-        # became NaN — the worst possible outcome — and must not abort the
-        # trial, but a model that crashes on part of the folds must not win
-        # over an honest one). Fatal exception types (MemoryError
-        # / RuntimeError / InvalidDataError) are NOT swallowed here — they
-        # propagate to ``handle_failure`` and keep the circuit breaker active.
-        try:
-            fold_estimator = clone(estimator)
-            fold_estimator.fit(X_tr, y_tr)
-            fold_pred = np.asarray(fold_estimator.predict(X_te)).reshape(-1)
-        except (MemoryError, RuntimeError, InvalidDataError):
-            raise
-        except Exception as err:  # noqa: BLE001 — per-fold failure, cross_val_score(error_score=nan) semantics
+        fitted = _fit_predict_fold(estimator, X_tr, y_tr, X_te, n_folds_total)
+        if fitted is None:
             n_failed_folds += 1
-            _warn_failed_fold(n_folds_total, err, "fit or predict")
             continue
-        # The fold's test rows are rows the model was REQUIRED to predict:
-        # a completed fold with non-finite (NaN/Inf) predictions is a quality
-        # defect of the model (not a coverage gap), so it is penalized exactly
-        # like a fold that raised — its rows stay NaN in the pooled buffers
-        # and the trial estimate becomes NaN (never replaced with zeros).
-        if not np.isfinite(fold_pred.astype(float, copy=False)).all():
-            n_failed_folds += 1
-            _warn_invalid_fold_predictions(
-                n_folds_total,
-                int(np.isfinite(fold_pred.astype(float, copy=False)).sum()),
-                len(fold_pred),
-            )
-            continue
+        fold_estimator, fold_pred = fitted
         if oof_out is not None:
             oof_out[np.asarray(test_idx)] = fold_pred
         fold_true = np.asarray(y_te, dtype=float).reshape(-1)
         if not poolable:
-            # The scorer does not expose a raw metric function: pooling is
-            # impossible, collect the per-fold values as the fallback. A
-            # non-fatal scoring failure is penalized the same way as a fit
-            # failure.
             try:
                 fold_scores.append(float(scorer(fold_estimator, X_te, y_te)))
             except (MemoryError, RuntimeError, InvalidDataError):
                 raise
-            except Exception as err:  # noqa: BLE001 — per-fold scoring, same cross_val_score(error_score=nan) semantics
+            except Exception as err:  # noqa: BLE001 — per-fold scoring, NaN semantics
                 n_failed_folds += 1
                 _warn_failed_fold(n_folds_total, err, "score")
             continue
@@ -555,17 +606,14 @@ def _evaluate_pooled_cv(
         pooled_y[idx] = fold_true
         pooled_pred[idx] = fold_pred
         fold_pairs.append((fold_true, fold_pred))
-    return _final_pooled_estimate(
-        scorer,
-        fold_scores,
-        fold_pairs,
-        pooled_y,
-        pooled_pred,
+    return _PooledFoldState(
+        fold_scores=fold_scores,
+        fold_pairs=fold_pairs,
+        pooled_y=pooled_y,
+        pooled_pred=pooled_pred,
         poolable=poolable,
         n_folds_total=n_folds_total,
         n_failed_folds=n_failed_folds,
-        algo_name=algo_name,
-        phase_name=phase_name,
     )
 
 

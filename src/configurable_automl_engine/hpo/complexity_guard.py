@@ -503,48 +503,6 @@ def apply_complexity_guard(
     # resolved leaf range is readable after the rules.
     computed_entries: dict[str, SearchSpaceEntry] = {}
 
-    def _run_rules(
-        params: Iterable[str],
-        leaf_min: float,
-    ) -> None:
-        for param, rule in rules:
-            if param not in params:
-                continue
-            entry = result.get(param)
-            if not isinstance(entry, SearchSpaceEntry):
-                continue
-            applied, record = _apply_rule_to_entry(
-                entry,
-                rule,
-                param=param,
-                n=n,
-                p=p,
-                leaf_min=leaf_min,
-                user_key=param in user_keys,
-                cfg=cfg,
-            )
-            if record is None:
-                continue
-            computed_entries[param] = applied
-            record.update(
-                {
-                    "algo": algo,
-                    "param": param,
-                    "level": rule.level,
-                    "size_mode": size_mode,
-                    "n": n,
-                    "p": p,
-                    "p_size": p_size if p_size is not None else p,
-                    "leaf_min": leaf_min,
-                    "reason": rule.reason,
-                    "user_range_policy": cfg.user_range_policy,
-                    "applied": record["applied"] and cfg.mode == "apply",
-                }
-            )
-            logs.append(record)
-            if cfg.mode == "apply" and record.get("applied"):
-                result[param] = applied
-
     # The leaf-size parameter is processed FIRST: its final range (after the
     # guard rules and ``user_range_policy``) defines ``leaf_min``, which the
     # ``max_depth`` rules use. Resolving it from the final range — not from
@@ -554,7 +512,21 @@ def apply_complexity_guard(
     # must use the resolved leaf_min=2, not the user's 1).
     leaf_param = _leaf_size_param(result, is_boosting)
     if leaf_param:
-        _run_rules({leaf_param}, leaf_min=1.0)
+        _run_guard_rules(
+            result,
+            rules,
+            {leaf_param},
+            leaf_min=1.0,
+            n=n,
+            p=p,
+            p_size=p_size,
+            user_keys=user_keys,
+            cfg=cfg,
+            algo=algo,
+            size_mode=size_mode,
+            logs=logs,
+            computed_entries=computed_entries,
+        )
     raw_leaf_entry = computed_entries.get(leaf_param, result.get(leaf_param))
     leaf_entry = (
         raw_leaf_entry if isinstance(raw_leaf_entry, SearchSpaceEntry) else None
@@ -572,9 +544,76 @@ def apply_complexity_guard(
     for record in logs:
         if record["param"] == leaf_param:
             record["leaf_min"] = leaf_min
-    _run_rules(
+    _run_guard_rules(
+        result,
+        rules,
         {param for param, _ in rules} - {leaf_param},
         leaf_min=leaf_min,
+        n=n,
+        p=p,
+        p_size=p_size,
+        user_keys=user_keys,
+        cfg=cfg,
+        algo=algo,
+        size_mode=size_mode,
+        logs=logs,
+        computed_entries=computed_entries,
     )
 
     return result, logs
+
+
+def _run_guard_rules(
+    result: dict[str, object],
+    rules: Iterable[tuple[str, Rule]],
+    params: Iterable[str],
+    *,
+    leaf_min: float,
+    n: int,
+    p: int,
+    p_size: int | None,
+    user_keys: set[str],
+    cfg: ComplexityGuardConfig,
+    algo: str,
+    size_mode: str,
+    logs: list[dict[str, object]],
+    computed_entries: dict[str, SearchSpaceEntry],
+) -> None:
+    """Apply the guard rules of one pass, recording the would-be changes."""
+    for param, rule in rules:
+        if param not in params:
+            continue
+        entry = result.get(param)
+        if not isinstance(entry, SearchSpaceEntry):
+            continue
+        applied, record = _apply_rule_to_entry(
+            entry,
+            rule,
+            param=param,
+            n=n,
+            p=p,
+            leaf_min=leaf_min,
+            user_key=param in user_keys,
+            cfg=cfg,
+        )
+        if record is None:
+            continue
+        computed_entries[param] = applied
+        record.update(
+            {
+                "algo": algo,
+                "param": param,
+                "level": rule.level,
+                "size_mode": size_mode,
+                "n": n,
+                "p": p,
+                "p_size": p_size if p_size is not None else p,
+                "leaf_min": leaf_min,
+                "reason": rule.reason,
+                "user_range_policy": cfg.user_range_policy,
+                "applied": record["applied"] and cfg.mode == "apply",
+            }
+        )
+        logs.append(record)
+        if cfg.mode == "apply" and record.get("applied"):
+            result[param] = applied

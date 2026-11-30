@@ -145,6 +145,37 @@ def _family_of(algo_name: str, algorithm_families: Mapping[str, str] | None) -> 
     return algorithm_families.get(algo_name, algo_name)
 
 
+@dataclass(frozen=True)
+class _PoolInputs:
+    """The resolved inputs of the finalists pool construction."""
+
+    candidates: dict[str, PhaseResult]
+    user_scores: dict[str, float]
+    direction: str
+    best_name: str
+    best_score: float
+    score_spread: float
+    effective_mode: CorridorMode
+
+
+def _in_corridor(
+    score: float,
+    *,
+    direction: str,
+    mode: CorridorMode,
+    best_score: float,
+    score_spread: float,
+    delta: float,
+) -> bool:
+    """Check whether a candidate falls inside the corridor of the given form."""
+    if mode == "additive":
+        limit = delta * score_spread
+        return _le_tol(score, best_score + limit) and _ge_tol(score, best_score - limit)
+    if direction == "minimize":
+        return _le_tol(score, best_score * (1.0 + delta))
+    return _ge_tol(score, best_score * (1.0 - delta))
+
+
 def select_finalists(
     results: dict[str, PhaseResult],
     *,
@@ -224,12 +255,34 @@ def select_finalists(
         corridor_mode=corridor_mode,
         family_diversity_multiplier=family_diversity_multiplier,
     )
+    inputs = _prepare_pool_inputs(
+        results, metric_user, disqualified, corridor_mode=corridor_mode
+    )
+    base_members, effective_mode = _select_base_members(inputs, corridor_delta)
+    return _assemble_pool(
+        inputs,
+        base_members=base_members,
+        effective_mode=effective_mode,
+        top_k_candidates=top_k_candidates,
+        corridor_delta=corridor_delta,
+        family_diversity_multiplier=family_diversity_multiplier,
+        enforce_family_diversity=enforce_family_diversity,
+        algorithm_families=algorithm_families,
+        allowed_families=allowed_families,
+    )
 
-    # Circuit breaker: disqualified algorithms never enter the pool.
-    # The iterable is materialized BEFORE the dict-comprehension: a generator
-    # passed as ``disqualified`` would otherwise be consumed by ``set(...)`` on
-    # the first comprehension iteration, letting disqualified algorithms "leak"
-    # into the pool.
+
+def _prepare_pool_inputs(
+    results: dict[str, PhaseResult],
+    metric_user: str,
+    disqualified: Iterable[str],
+    *,
+    corridor_mode: CorridorMode,
+) -> _PoolInputs:
+    """Convert scores to user semantics and resolve the corridor leader."""
+    # Circuit breaker: disqualified algorithms never enter the pool. The
+    # iterable is materialized BEFORE the dict-comprehension: a generator
+    # passed as ``disqualified`` would otherwise be consumed by ``set(...)``.
     disqualified_set = set(disqualified)
     candidates = {
         name: value for name, value in results.items() if name not in disqualified_set
@@ -239,89 +292,100 @@ def select_finalists(
             "Cannot build a finalists pool: no valid results after removing "
             "disqualified algorithms"
         )
-
-    # User semantics: raw scores are converted into natural values, and the
-    # direction is taken from user_direction (for errors this is "minimize",
-    # even though the optimizer maximizes their inversions).
     user_scores = {
         name: to_user_value(metric_user, cand.score)
         for name, cand in candidates.items()
     }
     direction = user_direction(metric_user)
-
-    # Leader by user semantics; ties go to the first in insertion order (the
-    # same tie-break as in select_winner).
     if direction == "minimize":
         best_name = min(user_scores, key=lambda n: user_scores[n])
     else:
         best_name = max(user_scores, key=lambda n: user_scores[n])
     best_score = user_scores[best_name]
-
-    # Score spread over valid candidates — computed once (for the additive
-    # corridor form) rather than inside _in_corridor for each candidate (O(n²)).
     score_spread = max(user_scores.values()) - min(user_scores.values())
-
     effective_mode = _effective_corridor_mode(corridor_mode, metric_user, best_score)
+    return _PoolInputs(
+        candidates=candidates,
+        user_scores=user_scores,
+        direction=direction,
+        best_name=best_name,
+        best_score=best_score,
+        score_spread=score_spread,
+        effective_mode=effective_mode,
+    )
 
-    def _in_corridor(name: str, mode: CorridorMode, delta: float) -> bool:
-        """Check whether a candidate falls inside the corridor of the given form
-        and width.
 
-        Boundary equality counts as inclusion (documented tie-break); the small
-        relative tolerance ``_CORRIDOR_EPS`` neutralizes floating point
-        artifacts.
-        """
-        score = user_scores[name]
-        if mode == "additive":
-            limit = delta * score_spread
-            return _le_tol(score, best_score + limit) and _ge_tol(
-                score, best_score - limit
-            )
-        if direction == "minimize":
-            return _le_tol(score, best_score * (1.0 + delta))
-        return _ge_tol(score, best_score * (1.0 - delta))
-
+def _select_base_members(
+    inputs: _PoolInputs, corridor_delta: float
+) -> tuple[list[str], CorridorMode]:
+    """Return the candidates inside the corridor and the applied mode."""
     base_members = [
         name
-        for name in candidates
-        if _in_corridor(name, effective_mode, corridor_delta)
-    ]
-    if best_name not in base_members:
-        # The corridor is empty for a max-better metric with a negative best
-        # score (e.g. R² < 0): the multiplicative form excludes the leader
-        # itself (best*(1-δ) > best when best < 0). Switch to the additive
-        # form (documented edge case).
-        _LOG.warning(
-            "Finalists corridor (mode=%s, direction=%s) excludes the leader "
-            "%s (best %s); falling back to the additive corridor form",
-            effective_mode,
-            direction,
-            best_name,
-            best_score,
+        for name in inputs.candidates
+        if _in_corridor(
+            inputs.user_scores[name],
+            direction=inputs.direction,
+            mode=inputs.effective_mode,
+            best_score=inputs.best_score,
+            score_spread=inputs.score_spread,
+            delta=corridor_delta,
         )
-        effective_mode = "additive"
-        base_members = [
-            name
-            for name in candidates
-            if _in_corridor(name, effective_mode, corridor_delta)
-        ]
+    ]
+    if inputs.best_name in base_members:
+        return base_members, inputs.effective_mode
+    # The multiplicative form excludes the leader itself when best < 0
+    # (e.g. R² < 0): switch to the additive form (documented edge case).
+    _LOG.warning(
+        "Finalists corridor (mode=%s, direction=%s) excludes the leader "
+        "%s (best %s); falling back to the additive corridor form",
+        inputs.effective_mode,
+        inputs.direction,
+        inputs.best_name,
+        inputs.best_score,
+    )
+    base_members = [
+        name
+        for name in inputs.candidates
+        if _in_corridor(
+            inputs.user_scores[name],
+            direction=inputs.direction,
+            mode="additive",
+            best_score=inputs.best_score,
+            score_spread=inputs.score_spread,
+            delta=corridor_delta,
+        )
+    ]
+    return base_members, "additive"
 
-    # Deterministic ordering: raw score descending (optimizer semantics, as in
-    # select_winner); ties — insertion order (configuration order). The sort is
-    # stable.
+
+def _assemble_pool(
+    inputs: _PoolInputs,
+    *,
+    base_members: list[str],
+    effective_mode: CorridorMode,
+    top_k_candidates: int,
+    corridor_delta: float,
+    family_diversity_multiplier: float,
+    enforce_family_diversity: bool,
+    algorithm_families: Mapping[str, str] | None,
+    allowed_families: set[str] | None,
+) -> list[str]:
+    """Intersect the corridor with the top-K cap and apply the family top-up."""
+    candidates = inputs.candidates
     ordered = sorted(candidates, key=lambda n: candidates[n].score, reverse=True)
-
-    # Explicit combination (intersection): (candidates inside the corridor) ∩
-    # (first top_k by CV score). No topping up beyond the corridor.
     base_set = set(base_members)
     pool = [name for name in ordered if name in base_set][:top_k_candidates]
 
-    # Optional soft family top-up: if the pool represents exactly one family
-    # AND that family is permitted by the config (allowed_families), add the
-    # best representative of each missing family from the extended corridor
-    # (family_diversity_multiplier × δ), never exceeding top_k_candidates. The
-    # added families are also restricted to allowed_families. Behavior matches
-    # the documentation.
+    def _in_corridor_by_name(name: str, delta: float) -> bool:
+        return _in_corridor(
+            inputs.user_scores[name],
+            direction=inputs.direction,
+            mode=effective_mode,
+            best_score=inputs.best_score,
+            score_spread=inputs.score_spread,
+            delta=delta,
+        )
+
     if enforce_family_diversity and len(pool) < top_k_candidates:
         _family_diversity_topup(
             pool,
@@ -331,11 +395,8 @@ def select_finalists(
             extended_delta=corridor_delta * family_diversity_multiplier,
             algorithm_families=algorithm_families,
             allowed_families=allowed_families,
-            in_corridor=lambda name, delta: _in_corridor(name, effective_mode, delta),
+            in_corridor=_in_corridor_by_name,
         )
-
-    # Final stable ordering: added families are weaker than base pool members,
-    # but the re-sort makes the invariant explicit.
     pool.sort(key=lambda n: candidates[n].score, reverse=True)
     return pool
 

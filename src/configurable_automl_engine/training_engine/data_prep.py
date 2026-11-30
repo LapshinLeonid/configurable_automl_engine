@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -29,7 +30,7 @@ from configurable_automl_engine.common.datetime_features import (
 from configurable_automl_engine.common.definitions import TargetTransform
 from configurable_automl_engine.common.log_setup import setup_logging
 from configurable_automl_engine.common.metrics import to_sklearn_name
-from configurable_automl_engine.common.types import Series
+from configurable_automl_engine.common.types import DataFrame, Series
 from configurable_automl_engine.common.validation_utils import (
     check_target_constant,
     check_target_exists,
@@ -338,6 +339,172 @@ def _fallback_transform_for_full_y(
     return TargetTransform.yeo_johnson
 
 
+@dataclass(frozen=True)
+class _CleanedFeatures:
+    """The cleaned feature matrix, target vector, and datetime expansion."""
+
+    X: DataFrame
+    y: Series
+    datetime_expansion: dict[str, list[str]]
+
+
+@dataclass(frozen=True)
+class _OuterHoldout:
+    """The data after reserving (or not) the outer hold-out."""
+
+    X: DataFrame
+    y: Series
+    holdout_X: DataFrame | None
+    holdout_y: Series | None
+    fraction: float | None
+
+
+def _clean_input_features(
+    cfg: Config, df: pd.DataFrame, target_col: str
+) -> _CleanedFeatures:
+    """Split X/y, run the input diagnostics, and clean uninformative columns.
+
+    Args:
+        cfg: The configuration object.
+        df: The input data.
+        target_col: The target column name.
+
+    Returns:
+        _CleanedFeatures: The cleaned features, the target, and the datetime
+            expansion recorded for inference.
+    """
+    X, y = prepare_X_y(df, target_col)
+    X_raw = X
+    X, generated = validate_features(
+        X,
+        inf_policy=cfg.general.inf_policy,
+        datetime_policy=cfg.general.datetime_policy,
+        drop_id_like_columns=cfg.general.drop_id_like_columns,
+    )
+    datetime_expansion = datetime_expansion_map(X_raw, generated)
+    check_target_constant(y)
+    X = _clean_uninformative_features(X)
+    return _CleanedFeatures(X=X, y=y, datetime_expansion=datetime_expansion)
+
+
+def _resolve_random_state(cfg: Config) -> int | None:
+    """Return the engine seed and warn once when the run is not reproducible."""
+    random_state = cfg.general.random_state
+    if random_state is None:
+        _LOG.warning(
+            "general.random_state=None: the run is NOT reproducible — "
+            "data splits, model seeds and the TPE sampler are not fixed."
+        )
+    return random_state
+
+
+def _reserve_outer_holdout(
+    cfg: Config, X: DataFrame, y: Series, random_state: int | None
+) -> _OuterHoldout:
+    """Reserve the outer hold-out and return the remaining train part.
+
+    Args:
+        cfg: The configuration object.
+        X: The cleaned feature matrix.
+        y: The target vector.
+        random_state: The engine seed (``None`` — a non-reproducible split).
+
+    Returns:
+        _OuterHoldout: The train part, the reserved hold-out (``None`` when
+            no hold-out is reserved) and the resolved fraction.
+
+    Raises:
+        ValueError: If the hold-out split would leave a part empty.
+    """
+    holdout_fraction = _resolve_holdout_fraction(cfg.general.holdout_fraction, len(X))
+    holdout_X: DataFrame | None = None
+    holdout_y: Series | None = None
+    if holdout_fraction is None:
+        return _OuterHoldout(X=X, y=y, holdout_X=None, holdout_y=None, fraction=None)
+    if len(X) < 2:
+        raise ValueError(
+            f"general.holdout_fraction requires at least 2 rows for the "
+            f"outer split; the input has {len(X)} row(s)."
+        )
+    n_hold = int(np.ceil(holdout_fraction * len(X)))
+    if len(X) - n_hold < 1:
+        raise ValueError(
+            f"general.holdout_fraction={holdout_fraction:.6f} leaves an "
+            f"EMPTY training part ({len(X)} row(s) in the input); lower "
+            f"the fraction so that at least 1 row remains for HPO."
+        )
+    X_hold, holdout_X, y_hold, holdout_y = train_test_split(
+        X,
+        y,
+        test_size=holdout_fraction,
+        shuffle=True,
+        random_state=random_state,
+    )
+    _LOG.info(
+        "Reserving outer hold-out: %.1f%% of the rows "
+        "(%d train, %d hold-out); HPO runs on the train part only, the "
+        "final model is trained on all rows.",
+        holdout_fraction * 100.0,
+        len(X_hold),
+        len(holdout_X),
+    )
+    if len(holdout_X) <= 2:
+        _LOG.warning(
+            "Outer hold-out is very small (%d row(s)): the hold-out score "
+            "will have extremely high variance. Increase "
+            "general.holdout_fraction or set it to null.",
+            len(holdout_X),
+        )
+    return _OuterHoldout(
+        X=X_hold,
+        y=y_hold,
+        holdout_X=holdout_X,
+        holdout_y=holdout_y,
+        fraction=holdout_fraction,
+    )
+
+
+def _resolve_validation_settings(
+    cfg: Config, X: DataFrame, random_state: int | None
+) -> tuple[ValidationStrategy, int, float | int]:
+    """Resolve the validation strategy exactly once on the raw X.
+
+    Args:
+        cfg: The configuration object.
+        X: The feature matrix the splits are computed on.
+        random_state: The engine seed.
+
+    Returns:
+        tuple[ValidationStrategy, int, float | int]: The resolved strategy,
+            the number of folds, and the test size.
+
+    Raises:
+        RuntimeError: If ``k_fold`` is resolved without a cross-validator.
+    """
+    val_method_eff, cv_obj, auto_decision = make_cv(
+        n_samples=len(X),
+        val_method=cfg.general.validation_strategy,
+        n_folds=cfg.general.n_folds,
+        random_state=random_state,
+        test_size=0.2,
+        n_features=X.shape[1],
+    )
+    resolved_validation = ValidationStrategy(val_method_eff)
+    if val_method_eff == "k_fold":
+        if cv_obj is None:
+            raise RuntimeError(
+                "k_fold validation requires a configured cross-validator."
+            )
+        resolved_n_folds = int(cv_obj.get_n_splits())
+    else:
+        resolved_n_folds = cfg.general.n_folds
+    if val_method_eff == "train_test_split" and auto_decision is not None:
+        resolved_test_size: float | int = int(auto_decision["test_size"])
+    else:
+        resolved_test_size = 0.2
+    return resolved_validation, resolved_n_folds, resolved_test_size
+
+
 def prepare_dataset(cfg: Config, df: pd.DataFrame, target_col: str) -> PreparedData:
     """Prepare the data and resolve the settings for the HPO phases.
 
@@ -361,172 +528,39 @@ def prepare_dataset(cfg: Config, df: pd.DataFrame, target_col: str) -> PreparedD
     metric_user = cfg.general.comparison_metric
     metric_sklearn = to_sklearn_name(metric_user)
 
-    # Centralized splitting
-    X, y = prepare_X_y(df, target_col)
-
-    # Centralized input-data diagnostics: duplicate columns, ±inf in numeric
-    # features, datetime/timedelta columns and ID-like columns are detected
-    # and (depending on the configured policies) repaired or rejected here —
-    # before the HPO budget is spent on data that would fail with an unclear
-    # error or silently degrade the search.
-    X_raw = X
-    X, generated = validate_features(
-        X,
-        inf_policy=cfg.general.inf_policy,
-        datetime_policy=cfg.general.datetime_policy,
-        drop_id_like_columns=cfg.general.drop_id_like_columns,
-    )
-    # Recorded for inference: the saved trainer only ever sees the expanded
-    # data, so it cannot derive the mapping itself and the artifact must
-    # accept the raw schema it was trained on.
-    datetime_expansion = datetime_expansion_map(X_raw, generated)
-    check_target_constant(y)
-    # Uninformative-feature cleaning at the same point where it runs in
-    # ModelTrainer.fit / hpo.trial_pipeline.plan_preprocessing: fully empty and strictly
-    # constant columns (including datetime-derived components such as
-    # ts_year that are constant on the sample) are removed BEFORE type
-    # detection, so the column lists in PreparedData match the feature set
-    # actually used by HPO and the final fit — no drift between the
-    # detected lists and the cleaned data.
-    X = _clean_uninformative_features(X)
-
-    # The engine seed: drives the data splits (and, through the trainer, the
-    # model seeds). An explicit ``general.random_state=None`` means a
-    # non-reproducible run — the splits are not fixed; the WARNING is logged
-    # here (the pipeline entry point) once per run.
-    random_state = cfg.general.random_state
-    if random_state is None:
-        _LOG.warning(
-            "general.random_state=None: the run is NOT reproducible — "
-            "data splits, model seeds and the TPE sampler are not fixed."
-        )
-
-    # Reserved outer hold-out (general.holdout_fraction): the rows are split
-    # OFF before HPO and are never used for model selection. The honest
-    # estimate on these rows is reported as result["holdout_score"]; the final
-    # model is still trained on ALL data (train + hold-out). The split is
-    # shuffled with the engine seed (general.random_state); a deterministic
-    # stratified split cannot be applied to a continuous target, so a plain
-    # random split is used.
-    holdout_fraction = _resolve_holdout_fraction(cfg.general.holdout_fraction, len(X))
-    holdout_X: pd.DataFrame | None = None
-    holdout_y: Series | None = None
-    if holdout_fraction is not None:
-        if len(X) < 2:
-            raise ValueError(
-                f"general.holdout_fraction requires at least 2 rows for the "
-                f"outer split; the input has {len(X)} row(s)."
-            )
-        # Guard against a degenerate split BEFORE the sklearn call: an extreme
-        # fraction (e.g. 0.999 on a tiny dataset) would otherwise surface as a
-        # raw sklearn ValueError about an empty training set. sklearn computes
-        # n_test = ceil(fraction * n), so n_train = n - ceil(fraction * n).
-        n_hold = int(np.ceil(holdout_fraction * len(X)))
-        if len(X) - n_hold < 1:
-            raise ValueError(
-                f"general.holdout_fraction={holdout_fraction:.6f} leaves an "
-                f"EMPTY training part ({len(X)} row(s) in the input); lower "
-                f"the fraction so that at least 1 row remains for HPO."
-            )
-        X_hold, holdout_X, y_hold, holdout_y = train_test_split(
-            X,
-            y,
-            test_size=holdout_fraction,
-            shuffle=True,
-            random_state=random_state,
-        )
-        X, y = X_hold, y_hold
-        _LOG.info(
-            "Reserving outer hold-out: %.1f%% of the rows "
-            "(%d train, %d hold-out); HPO runs on the train part only, the "
-            "final model is trained on all rows.",
-            holdout_fraction * 100.0,
-            len(X),
-            len(holdout_X),
-        )
-        if len(holdout_X) <= 2:
-            # A degenerate tiny hold-out (1-2 rows) yields an estimate with
-            # extremely high variance: warn explicitly so the user can raise
-            # the fraction (or disable the hold-out) instead of trusting a
-            # noise-level number.
-            _LOG.warning(
-                "Outer hold-out is very small (%d row(s)): the hold-out score "
-                "will have extremely high variance. Increase "
-                "general.holdout_fraction or set it to null.",
-                len(holdout_X),
-            )
+    cleaned = _clean_input_features(cfg, df, target_col)
+    random_state = _resolve_random_state(cfg)
+    holdout = _reserve_outer_holdout(cfg, cleaned.X, cleaned.y, random_state)
+    X, y = holdout.X, holdout.y
 
     # Target-transform resolution ('auto'): AFTER the outer hold-out is split
     # OFF and BEFORE the HPO budget is spent (and before the pre-HPO GLM
     # target-domain guard, which must check the domains against the target
-    # the trials will actually train on). With a reserved hold-out the
-    # decision sample is the TRAIN part of the outer split: the hold-out
-    # must model the unseen data, so its target values must not influence
-    # how the pipeline itself is built — including the choice of the target
-    # transformation (an extreme value that lands in the hold-out must not
-    # flip the skewness decision, e.g. to log1p, for the pipeline that is
-    # later evaluated on that hold-out).
-    #
-    # WITHOUT a reserved hold-out (an explicit holdout_fraction=None, or the
-    # 'auto' decision on small data) the global decision is deliberately NOT
-    # made here: the full y is then the union of the internal CV folds'
-    # train and validation parts, and deciding the transformation on it
-    # would let the validation-fold values influence the choice that the
-    # same rows are later scored with (a leak — the BBC-CV honest estimate
-    # evaluates the whole collected trial pool on those folds). The 'auto'
-    # placeholder stays in the configuration and reaches every trainer,
-    # where each fit (each CV fold's train part included) resolves its own
-    # method from its own y_train via AutoTargetTransformer. The resolved
-    # value (or the placeholder) is written back into cfg.general, so every
-    # later consumer (the HPO spec, the finalists, the artifact trainer,
-    # the run-result assembly) reads a consistent value — with a hold-out
-    # the concrete method, without one the documented 'auto' placeholder.
-    _resolve_auto_target_transform(cfg, y, holdout=holdout_fraction is not None)
+    # the trials will actually train on). Without a hold-out the 'auto'
+    # placeholder is kept and resolved fold-locally by AutoTargetTransformer.
+    _resolve_auto_target_transform(cfg, y, holdout=holdout.fraction is not None)
     # Domain guard of the resolved method against the FULL target (train +
     # hold-out): the final artifact is refit on all data, so a restricted
-    # method (log1p / boxcox) — whether auto-resolved or explicitly
-    # configured — can be violated by an extreme hold-out value — that
-    # would crash the fit AFTER the HPO budget was spent. Downgraded to
-    # yeo-johnson with a WARNING. The 'auto' placeholder passes through
-    # unchanged (nothing has been decided yet; the fold-local resolution
-    # picks a domain-safe method per fit).
-    full_y = pd.concat([y, holdout_y], axis=0) if holdout_y is not None else y
+    # method can be violated by an extreme hold-out value. Downgraded to
+    # yeo-johnson with a WARNING; the 'auto' placeholder passes unchanged.
+    full_y = (
+        pd.concat([y, holdout.holdout_y], axis=0)
+        if holdout.holdout_y is not None
+        else y
+    )
     cfg.general.target_transform = _fallback_transform_for_full_y(
         cfg.general.target_transform, full_y
     )
 
     # Single resolution of the validation strategy: 'auto' is resolved exactly
-    # once on the raw X/y — before the HPO phases. The resolved values (method
-    # + number of folds / hold-out size) are passed both to HPO and to the
-    # final fit, so the model comparison estimate and the final val_score do
-    # not diverge (e.g. auto → train_test_split with an integer test_size from
-    # choose_validation_method, not the fixed 0.2).
-    val_method_eff, cv_obj, auto_decision = make_cv(
-        n_samples=len(X),
-        val_method=cfg.general.validation_strategy,
-        n_folds=cfg.general.n_folds,
-        random_state=random_state,
-        test_size=0.2,
-        n_features=X.shape[1],
-    )
-    resolved_validation = ValidationStrategy(val_method_eff)
-    if val_method_eff == "k_fold":
-        # The fold count is taken from the ready cv_obj: for 'auto'→kfold it
-        # holds the k from the choose_validation_method decision, which may
-        # differ from cfg.general.n_folds.
-        if cv_obj is None:
-            raise RuntimeError(
-                "k_fold validation requires a configured cross-validator."
-            )
-        resolved_n_folds = int(cv_obj.get_n_splits())
-    else:
-        resolved_n_folds = cfg.general.n_folds
-    # For auto → train_test_split, choose_validation_method returns an integer
-    # number of rows; for an explicit strategy — the fixed fraction 0.2.
-    if val_method_eff == "train_test_split" and auto_decision is not None:
-        resolved_test_size: float | int = int(auto_decision["test_size"])
-    else:
-        resolved_test_size = 0.2
+    # once on the raw X/y — before the HPO phases. The resolved values are
+    # passed both to HPO and to the final fit, so the estimates do not
+    # diverge.
+    (
+        resolved_validation,
+        resolved_n_folds,
+        resolved_test_size,
+    ) = _resolve_validation_settings(cfg, X, random_state)
 
     # Detect column types exactly once on the input DataFrame and pass them to
     # the HPO phase. This guarantees the same preprocessing (one-hot) between
@@ -544,8 +578,8 @@ def prepare_dataset(cfg: Config, df: pd.DataFrame, target_col: str) -> PreparedD
         categorical_features=categorical_features,
         numerical_features=numerical_features,
         random_state=random_state,
-        holdout_X=holdout_X,
-        holdout_y=holdout_y,
-        holdout_fraction=holdout_fraction,
-        datetime_expansion=datetime_expansion,
+        holdout_X=holdout.holdout_X,
+        holdout_y=holdout.holdout_y,
+        holdout_fraction=holdout.fraction,
+        datetime_expansion=cleaned.datetime_expansion,
     )

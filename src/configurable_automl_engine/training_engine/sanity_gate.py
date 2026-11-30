@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from automl_contracts.config.sanity_gate import GeneralizationGapMode
 
-from configurable_automl_engine.common.types import Array, Frame, Predictor
+from configurable_automl_engine.common.types import Array, BoolArray, Frame, Predictor
 from configurable_automl_engine.training_engine.sanity_circuits import (
     DeadFeatureSettings,
     check_dead_features,
@@ -373,109 +373,152 @@ class ModelSanityGate:
         valid_pairs = np.isfinite(y_arr) & np.isfinite(single_oof)
 
         if self.check_diversity:
-            if n_repeats > 1 and repeat_vectors is not None:
-                outcome.diversity_ratio, d_reasons, d_warnings = (
-                    check_diversity_repeats(
-                        y_arr,
-                        repeat_vectors,
-                        adaptive=self.adaptive_diversity,
-                        min_prediction_diversity=self.min_prediction_diversity,
-                    )
-                )
-            else:
-                outcome.diversity_ratio, d_reasons, d_warnings = check_diversity(
-                    y_arr,
-                    single_oof,
-                    valid_pairs,
-                    adaptive=self.adaptive_diversity,
-                    min_prediction_diversity=self.min_prediction_diversity,
-                )
+            (
+                outcome.diversity_ratio,
+                d_reasons,
+                d_warnings,
+            ) = self._run_diversity(y_arr, single_oof, valid_pairs, repeat_vectors)
             reasons.extend(d_reasons)
             reason_circuits.extend([Circuit.A] * len(d_reasons))
             soft_warnings.extend(d_warnings)
             diversity_failed = bool(d_reasons)
 
         if self.check_unique:
-            if n_repeats > 1 and repeat_vectors is not None:
-                outcome.unique_ratio, u_reasons, u_warnings = check_unique_repeats(
-                    y_arr,
-                    repeat_vectors,
-                    min_unique_count=self.min_unique_count,
-                    min_unique_ratio=self.min_unique_ratio,
-                )
-            else:
-                outcome.unique_ratio, u_reasons, u_warnings = check_unique(
-                    y_arr,
-                    single_oof,
-                    valid_pairs,
-                    min_unique_count=self.min_unique_count,
-                    min_unique_ratio=self.min_unique_ratio,
-                )
+            outcome.unique_ratio, u_reasons, u_warnings = self._run_unique(
+                y_arr, single_oof, valid_pairs, repeat_vectors
+            )
             reasons.extend(u_reasons)
             reason_circuits.extend([Circuit.B] * len(u_reasons))
             soft_warnings.extend(u_warnings)
 
         if self.check_dead_features:
-            outcome.dead_features_count, c_reasons, c_warnings = check_dead_features(
-                model=model,
-                X=X,
-                y=y_arr,
-                diversity_failed=diversity_failed,
-                settings=self._dead_feature_settings(),
-            )
+            (
+                outcome.dead_features_count,
+                c_reasons,
+                c_warnings,
+            ) = self._run_dead_features(model, X, y_arr, diversity_failed)
             reasons.extend(c_reasons)
             reason_circuits.extend([Circuit.C] * len(c_reasons))
             soft_warnings.extend(c_warnings)
 
         if self.check_generalization_gap:
-            if n_repeats > 1 and repeat_vectors is not None:
-                outcome.generalization_gap, g_reasons, g_warnings = (
-                    check_generalization_gap_repeats(
-                        y_arr,
-                        repeat_vectors,
-                        y_pred_full,
-                        max_generalization_gap=self.max_generalization_gap,
-                    )
-                )
-            else:
-                outcome.generalization_gap, g_reasons, g_warnings = (
-                    check_generalization_gap(
-                        y_arr,
-                        single_oof,
-                        y_pred_full,
-                        max_generalization_gap=self.max_generalization_gap,
-                    )
-                )
+            (
+                outcome.generalization_gap,
+                g_reasons,
+                g_soft_warnings,
+            ) = self._run_generalization_gap(
+                y_arr, single_oof, repeat_vectors, y_pred_full
+            )
             reasons.extend(g_reasons)
             reason_circuits.extend([Circuit.D] * len(g_reasons))
-            # Routing of circuit D violations: warn mode
-            # (default) — soft_warnings (does not disqualify,
-            # including an infinite gap from division by zero); reject mode —
-            # reasons. Reasons in both modes
-            # remain only for contract violations (y_pred_full=None) and
-            # non-computability (no finite pairs). In the repeated path the
-            # target-leakage signal is informational: the median-only decision
-            # must not be overridden by a single repeat's infinite ratio.
-            if self.generalization_gap_mode == "reject":
-                if n_repeats > 1:
-                    rejected = [
-                        warning
-                        for warning in g_warnings
-                        if "possible target leakage" not in warning
-                    ]
-                    reasons.extend(rejected)
-                    reason_circuits.extend([Circuit.D] * len(rejected))
-                    soft_warnings.extend(
-                        warning
-                        for warning in g_warnings
-                        if "possible target leakage" in warning
-                    )
-                else:
-                    reasons.extend(g_warnings)
-                    reason_circuits.extend([Circuit.D] * len(g_warnings))
-            else:
-                soft_warnings.extend(g_warnings)
+            soft_warnings.extend(g_soft_warnings)
         return outcome
+
+    def _run_diversity(
+        self,
+        y_arr: Array,
+        single_oof: Array,
+        valid_pairs: BoolArray,
+        repeat_vectors: list[Array] | None,
+    ) -> tuple[float, list[str], list[str]]:
+        """Run circuit A on the repeat vectors or the single-vector path."""
+        if repeat_vectors is not None and len(repeat_vectors) > 1:
+            return check_diversity_repeats(
+                y_arr,
+                repeat_vectors,
+                adaptive=self.adaptive_diversity,
+                min_prediction_diversity=self.min_prediction_diversity,
+            )
+        return check_diversity(
+            y_arr,
+            single_oof,
+            valid_pairs,
+            adaptive=self.adaptive_diversity,
+            min_prediction_diversity=self.min_prediction_diversity,
+        )
+
+    def _run_unique(
+        self,
+        y_arr: Array,
+        single_oof: Array,
+        valid_pairs: BoolArray,
+        repeat_vectors: list[Array] | None,
+    ) -> tuple[float, list[str], list[str]]:
+        """Run circuit B on the repeat vectors or the single-vector path."""
+        if repeat_vectors is not None and len(repeat_vectors) > 1:
+            return check_unique_repeats(
+                y_arr,
+                repeat_vectors,
+                min_unique_count=self.min_unique_count,
+                min_unique_ratio=self.min_unique_ratio,
+            )
+        return check_unique(
+            y_arr,
+            single_oof,
+            valid_pairs,
+            min_unique_count=self.min_unique_count,
+            min_unique_ratio=self.min_unique_ratio,
+        )
+
+    def _run_dead_features(
+        self,
+        model: Predictor | None,
+        X: Frame | None,
+        y_arr: Array,
+        diversity_failed: bool,
+    ) -> tuple[int, list[str], list[str]]:
+        """Run circuit C with the gate settings."""
+        return check_dead_features(
+            model=model,
+            X=X,
+            y=y_arr,
+            diversity_failed=diversity_failed,
+            settings=self._dead_feature_settings(),
+        )
+
+    def _run_generalization_gap(
+        self,
+        y_arr: Array,
+        single_oof: Array,
+        repeat_vectors: list[Array] | None,
+        y_pred_full: object | None,
+    ) -> tuple[float, list[str], list[str]]:
+        """Run circuit D and route its warnings by the configured mode.
+
+        In ``warn`` mode a violation is a soft warning; in ``reject`` mode it
+        becomes a reason. Contract violations and non-computability are always
+        reasons. In the repeated path the target-leakage signal stays
+        informational (a single repeat must not override the median decision).
+        """
+        if repeat_vectors is not None and len(repeat_vectors) > 1:
+            gap, g_reasons, g_warnings = check_generalization_gap_repeats(
+                y_arr,
+                repeat_vectors,
+                y_pred_full,
+                max_generalization_gap=self.max_generalization_gap,
+            )
+        else:
+            gap, g_reasons, g_warnings = check_generalization_gap(
+                y_arr,
+                single_oof,
+                y_pred_full,
+                max_generalization_gap=self.max_generalization_gap,
+            )
+        if self.generalization_gap_mode != "reject":
+            return gap, g_reasons, g_warnings
+        if repeat_vectors is not None and len(repeat_vectors) > 1:
+            rejected = [
+                warning
+                for warning in g_warnings
+                if "possible target leakage" not in warning
+            ]
+            soft = [
+                warning
+                for warning in g_warnings
+                if "possible target leakage" in warning
+            ]
+            return gap, g_reasons + rejected, soft
+        return gap, g_reasons + g_warnings, []
 
     def _dead_feature_settings(self) -> DeadFeatureSettings:
         """The circuit-C settings of this gate (read at check time)."""
