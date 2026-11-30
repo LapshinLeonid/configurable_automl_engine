@@ -1338,7 +1338,8 @@ Gaussian noise injection is **not a separate algorithm** — it is enabled with 
 
 # Training results
 
-`train_best_model` returns a dict:
+`train_best_model` returns `TrainResult` — a `TypedDict` exported from
+`configurable_automl_engine`; at run time the value is a plain `dict`:
 
 ```python
 {
@@ -1361,6 +1362,7 @@ Gaussian noise injection is **not a separate algorithm** — it is enabled with 
     "sanity_gate": {...},          # Sanity Gate select steps, by step name
     "disqualified_algorithms": {"svr": "reason ..."},
     "complexity_guard": {"parameters": [...]},
+    "ensemble": {...},             # experimental top-K ensemble report
 }
 ```
 
@@ -1382,6 +1384,7 @@ Gaussian noise injection is **not a separate algorithm** — it is enabled with 
 | `sanity_gate` | at least one Sanity Gate select step | Per-step report, see [Sanity Gate report](#sanity-gate-report). |
 | `disqualified_algorithms` | something was disqualified | `{algorithm: reason}` — failures during tuning, a target that does not fit a GLM, or a Sanity Gate rejection. |
 | `complexity_guard` | the guard changed a search range | One "before → after" record per changed parameter, see [Complexity guard](#complexity-guard-configuration-complexity_guard). |
+| `ensemble` | the experimental ensemble step ran | Report section of the top-K ensemble, see [Experimental ensemble](#experimental-ensemble-generalensemble). |
 
 **Which number to trust.** `score` is the best of many trials measured on the
 validation folds, so it is optimistic ("best of N"; `n_trials_evaluated` is
@@ -1672,7 +1675,7 @@ contract replacement.
 
 | Old engine path | Contract replacement | Symbols that stay engine-only |
 |---|---|---|
-| `configurable_automl_engine` | `automl_contracts` (root) | `AutoMLExperiment`, `ModelTrainer`, `train_best_model`, `__version__` |
+| `configurable_automl_engine` | `automl_contracts` (root) | `AutoMLExperiment`, `ModelTrainer`, `TrainResult`, `train_best_model`, `__version__` |
 | `configurable_automl_engine.common.definitions` | `automl_contracts.definitions` or the root | `ALGO_PACKAGE_MAPPING` |
 | `configurable_automl_engine.common.errors` | `automl_contracts.errors` or the root | — |
 | `configurable_automl_engine.training_engine.config_parser` | `automl_contracts`, `automl_contracts.config.*`, `automl_contracts.search_space`, `automl_contracts.feature_selection`; it re-exports `Config`, `GeneralCfg`, `AlgoCfg`, `AlgorithmsConfig`, `OversamplingCfg`, `OversamplingAlgorithm`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, the phase and enum literals, `AUTO_HOLDOUT_*`, `DEFAULT_PHASE_N_TRIALS`, `ERR_*` and `SearchSpaceEntry` | `read_config`, `SanityGateMode` |
@@ -1705,7 +1708,7 @@ contract replacement.
 | `configurable_automl_engine.oversampling` | No contract replacement | `DataOversampler`, `oversample` and the public package names |
 
 These engine APIs keep their old paths and are not part of the contract:
-`read_config`, `train_best_model`, `AutoMLExperiment`, `ModelTrainer`,
+`read_config`, `train_best_model`, `TrainResult`, `AutoMLExperiment`, `ModelTrainer`,
 `train_model`, `optimize`, `create_model`, `FeatureSelector`,
 `DataOversampler`, `DEFAULT_SPACES`, reporters, `ExperimentStore`,
 `export_experiment` and `explain`. The internal `load_config` helper is used by
@@ -1777,7 +1780,10 @@ The main entry point for the AutoML pipeline. Validates data, runs multi-phase h
 | `target` | `str` or `None` | Name of the target column. Defaults to `"target"`. |
 | `model_path_override` | `str`, `Path`, or `None` | Alternative path to save the model. |
 
-**Returns:** `dict[str, Any]` — the winner, its scores and diagnostic reports. See [Training results](#training-results) for every key.
+**Returns:** `TrainResult` — a `TypedDict` with the winner, its scores and
+diagnostic reports; the runtime value is a plain `dict`. The always-present
+keys are required and the run-dependent keys are `NotRequired`. See
+[Training results](#training-results) for every key.
 
 **Raises:** `TypeError` for unsupported config types; pydantic `ValidationError` (a subclass of `ValueError`) for structural config errors; `ValueError` for runtime config checks that need the installed environment (algorithm dependencies, hyperparameter compatibility, custom-metric imports and signatures, process/thread limits) and for unusable data (for example a missing or non-numeric target column); custom-metric runtime checks may raise a `pydantic_core.PydanticCustomError`; `RuntimeError` if no algorithm succeeds. The contract models alone perform only the structural part — see [Contracts package](#contracts-package-configurable-automl-contracts).
 

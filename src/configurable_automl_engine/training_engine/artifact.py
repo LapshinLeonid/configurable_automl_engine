@@ -43,6 +43,7 @@ from configurable_automl_engine.common.types import (
     Scorer,
     Series,
     Target,
+    TrainResult,
 )
 from configurable_automl_engine.preprocessing_presets import (
     merge_preprocessing_overrides,
@@ -292,7 +293,7 @@ def _effective_repeat_count(trainer: ModelTrainer) -> int:
 
 
 def _add_repeat_statistics(
-    result: JSONDict,
+    result: TrainResult,
     trainer: ModelTrainer,
     winner_repeat_scores: tuple[float, ...] | None = None,
     oof_score_std: float | None = None,
@@ -615,7 +616,7 @@ def persist_artifact(
     n_trials_evaluated: int | None = None,
     oof_pool: list[Array] | None = None,
     winner_repeat_scores: tuple[float, ...] | None = None,
-) -> JSONDict:
+) -> TrainResult:
     """Final training of the winner, artifact persistence, and report assembly.
 
     Pipeline step 5. Trains the winning algorithm's model on the full dataset
@@ -666,7 +667,7 @@ def persist_artifact(
             reported winner score.
 
     Returns:
-        JSONDict: A dict with the training results.
+        TrainResult: A dict with the training results.
 
     Raises:
         Exception: The final training/saving error is propagated (logged
@@ -725,7 +726,7 @@ def persist_artifact(
         _LOG.error(f"Failed to save final model: {e}")
         raise
 
-    result: JSONDict = {
+    result: TrainResult = {
         "algorithm": winner_algo,
         # Consistent user semantics: score always reflects the natural metric
         # value (positive RMSE/MAE, plain R²), and metric is the user-facing

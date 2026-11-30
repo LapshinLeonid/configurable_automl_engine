@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover - _version.py absent in a fresh checkout
 
 # Import from the subpackage where the Lazy proxy is configured
 from .common.custom_metrics import CustomMetricSpec
+from .common.types import TrainResult
 from .experiment.result import AlgorithmRun, ExperimentResult
 from .trainer import ModelTrainer
 from .training_engine import train_best_model
@@ -27,6 +28,7 @@ __all__ = [
     "CustomMetricSpec",
     "ExperimentResult",
     "ModelTrainer",
+    "TrainResult",
     "__version__",
     "train_best_model",
 ]

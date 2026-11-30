@@ -43,7 +43,7 @@ from configurable_automl_engine.common.datetime_features import (
     datetime_expansion_columns,
 )
 from configurable_automl_engine.common.metrics import register_custom_metrics
-from configurable_automl_engine.common.types import JSONDict
+from configurable_automl_engine.common.types import TrainResult
 from configurable_automl_engine.oversampling import experimental as _oversampling
 from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
@@ -643,7 +643,7 @@ def train_best_model(
     model_path_override: str | Path | None = None,
     *,
     run_token: uuid.UUID | None = None,
-) -> JSONDict:
+) -> TrainResult:
     """Main interface for training the best model.
 
     Orchestrates the decomposed pipeline (``load_config → prepare_dataset →
@@ -695,7 +695,7 @@ def train_best_model(
             with it for owner recognition. The dict result return
             value is not affected.
     Returns:
-        JSONDict: A dict with the results: the algorithm name, ``score``
+        TrainResult: A dict with the results: the algorithm name, ``score``
             — the metric value in user semantics (positive RMSE/MAE, plain R²;
             for neg_-scorers the value is inverted back), ``metric`` — the
             user-facing comparison metric name, the parameters, and the file
@@ -804,7 +804,7 @@ def _run_after_phases(
     model_path_override: str | Path | None,
     run_finished: _RunFinish,
     run_token: uuid.UUID | None = None,
-) -> JSONDict:
+) -> TrainResult:
     """Finish the run after ``execute_phases``: winner checks, the final
     artifact, and the ``ExperimentResult`` assembly.
 
@@ -902,7 +902,7 @@ def _build_and_attach_ensemble(
     cfg: Config,
     prepared: PreparedData,
     ctx: PhaseContext,
-    result: JSONDict,
+    result: TrainResult,
 ) -> None:
     """Build the experimental ensemble and attach its report to the result.
 

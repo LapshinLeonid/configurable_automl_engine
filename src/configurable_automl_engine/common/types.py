@@ -16,7 +16,16 @@ free of explicit ``Any`` annotations without repeating the same unions.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    NotRequired,
+    Protocol,
+    Self,
+    TypeAlias,
+    TypedDict,
+    runtime_checkable,
+)
 
 import numpy as np
 import pandas as pd
@@ -46,6 +55,7 @@ __all__ = [
     "SparseMatrix",
     "Target",
     "TargetInput",
+    "TrainResult",
 ]
 
 #: A NumPy array with any element type.
@@ -122,6 +132,57 @@ Params: TypeAlias = dict[str, object]
 #: covariant in the value type, so ``dict[str, int]`` and ``dict[str, float]``
 #: are accepted; the engine copies it into a mutable :data:`Params`.
 ParamsInput: TypeAlias = Mapping[str, object]
+
+
+class TrainResult(TypedDict):
+    """The return value of ``train_best_model``.
+
+    At run time this is still a plain ``dict`` (JSON-serializable without a
+    custom encoder); the ``TypedDict`` only adds static typing to the keys and
+    their values. The always-present keys are required; the keys reported only
+    for some runs are marked :data:`~typing.NotRequired`.
+
+    Attributes:
+        algorithm: The winning algorithm name.
+        score: The winner's validation score in the metric's natural form.
+        metric: The user-facing comparison metric name.
+        params: The winner's best hyperparameters.
+        model_path: The path the trained model was saved to.
+        random_state: The engine seed of the run; ``None`` when the run is
+            not reproducible.
+        oof_score: The comparison metric on the final pipeline's pooled
+            out-of-fold predictions (a diagnostic, optimistic estimate).
+        n_repeats: The effective number of repeated validation splits.
+        score_std: The spread of the winner's per-repeat scores.
+        oof_score_std: The spread of the per-repeat ``oof_score`` values.
+        n_trials_evaluated: The number of trials evaluated for the winner.
+        additional_metrics: Informational metrics of the final model.
+        holdout_score: The honest estimate on the reserved hold-out rows.
+        bbc_score: The honest BBC-CV estimate when no hold-out is reserved.
+        sanity_gate: Report sections of the Sanity Gate select steps by name.
+        disqualified_algorithms: Disqualified algorithms mapped to reasons.
+        complexity_guard: Report section of the adaptive complexity guard.
+        ensemble: Report section of the experimental top-K ensemble.
+    """
+
+    algorithm: str
+    score: float
+    metric: str
+    params: Params
+    model_path: str
+    random_state: int | None
+    oof_score: NotRequired[float]
+    n_repeats: NotRequired[int]
+    score_std: NotRequired[float]
+    oof_score_std: NotRequired[float]
+    n_trials_evaluated: NotRequired[int]
+    additional_metrics: NotRequired[dict[str, float]]
+    holdout_score: NotRequired[float]
+    bbc_score: NotRequired[float]
+    sanity_gate: NotRequired[dict[str, JSONDict]]
+    disqualified_algorithms: NotRequired[dict[str, str]]
+    complexity_guard: NotRequired[JSONDict]
+    ensemble: NotRequired[JSONDict]
 
 
 @runtime_checkable
