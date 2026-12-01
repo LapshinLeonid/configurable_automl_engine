@@ -213,7 +213,7 @@ def test_score_trial_pooled_fold_nan_predictions_worst_score():
     would reward a model that fails on most of the validation rows.
     """
     X, y = _data(60, seed=1)
-    validation = _validation(X, y, val_method="k_fold", n_folds=3)
+    validation = _validation(X, y, validation_strategy="k_fold", n_folds=3)
 
     class NaNOnFirstFold(BaseEstimator, RegressorMixin):
         """NaN predictions on every fold whose test rows sit above the
@@ -252,7 +252,7 @@ def test_score_trial_holdout_nan_predictions_raise():
     predictions (a non-fatal ValueError — the trial is pruned by the
     runner's failure contract)."""
     X, y = _data(60, seed=2)
-    validation = _validation(X, y, val_method="train_test_split")
+    validation = _validation(X, y, validation_strategy="train_test_split")
     with pytest.raises(InvalidPredictionError):
         score_trial(
             _ConstRegressor(value=1.0, nan_condition=lambda Xa: Xa[:, 0] > -10),
@@ -273,7 +273,7 @@ def test_score_trial_holdout_partial_nan_predictions_raise():
     a model that fails on 90% of the hold-out rows must not get a good score
     from the 10% it predicted."""
     X, y = _data(60, seed=3)
-    validation = _validation(X, y, val_method="train_test_split")
+    validation = _validation(X, y, validation_strategy="train_test_split")
     # NaN on every second row: a scorer over the finite half would still
     # produce a good estimate — the policy rejects the trial instead.
     with pytest.raises(InvalidPredictionError):
@@ -291,7 +291,7 @@ def test_score_trial_holdout_partial_nan_predictions_raise():
 def test_score_trial_holdout_finite_predictions_pass():
     """Finite hold-out predictions score normally (no false positives)."""
     X, y = _data(60, seed=4)
-    validation = _validation(X, y, val_method="train_test_split")
+    validation = _validation(X, y, validation_strategy="train_test_split")
     result = score_trial(
         _ConstRegressor(value=0.0),
         X,
@@ -361,7 +361,7 @@ def test_holdout_oof_buffer_not_written_on_nan(caplog):
     """With OOF collection the hold-out rows get no NaN entries: the trial
     fails before the buffer is written."""
     X, y = _data(60, seed=6)
-    validation = _validation(X, y, val_method="train_test_split")
+    validation = _validation(X, y, validation_strategy="train_test_split")
     oof = np.full(len(X), np.nan, dtype=float)
     with pytest.raises(InvalidPredictionError):
         _score_holdout(

@@ -113,7 +113,7 @@ def _build_hpo_request(
         metric=spec.metric_sklearn,
         custom_metrics=spec.custom_metrics,
         n_trials=spec.phase.n_trials,
-        val_method=spec.resolved_validation,
+        validation_strategy=spec.resolved_validation,
         n_folds=spec.resolved_n_folds,
         n_repeats=spec.n_repeats,
         split_aggregation=cast(SplitAggregation, spec.split_aggregation),

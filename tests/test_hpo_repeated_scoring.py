@@ -44,7 +44,7 @@ def _plan(**kwargs) -> ValidationPlan:
 
 
 def test_plan_validation_builds_repeat_seeds() -> None:
-    plan = _plan(val_method="k_fold", n_folds=4, n_repeats=3, random_state=7)
+    plan = _plan(validation_strategy="k_fold", n_folds=4, n_repeats=3, random_state=7)
 
     assert plan.n_repeats == 3
     assert plan.repeat_seeds == (7, 8, 9)
@@ -53,7 +53,7 @@ def test_plan_validation_builds_repeat_seeds() -> None:
 
 def test_plan_validation_loo_ignores_repeats(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING):
-        plan = _plan(val_method="loo", n_repeats=3, random_state=7)
+        plan = _plan(validation_strategy="loo", n_repeats=3, random_state=7)
 
     assert plan.n_repeats == 1
     assert plan.repeat_seeds == (7,)
@@ -62,7 +62,7 @@ def test_plan_validation_loo_ignores_repeats(caplog: pytest.LogCaptureFixture) -
 
 def test_plan_validation_rejects_unknown_aggregation() -> None:
     with pytest.raises(ValueError, match="Unknown split_aggregation"):
-        _plan(val_method="k_fold", split_aggregation="sum")
+        _plan(validation_strategy="k_fold", split_aggregation="sum")
 
 
 def test_engine_request_passes_repeat_settings() -> None:
@@ -81,7 +81,7 @@ def test_engine_request_passes_repeat_settings() -> None:
 
 def test_score_trial_keeps_one_oof_vector_per_repeat() -> None:
     X, y = _data()
-    plan = _plan(val_method="k_fold", n_folds=4, n_repeats=3, random_state=11)
+    plan = _plan(validation_strategy="k_fold", n_folds=4, n_repeats=3, random_state=11)
 
     result = score_trial(
         Ridge(),
@@ -107,7 +107,7 @@ def test_score_trial_keeps_one_oof_vector_per_repeat() -> None:
 
 def test_score_trial_is_deterministic_for_repeats() -> None:
     X, y = _data()
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2, random_state=5)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2, random_state=5)
     kwargs = {
         "trial": FixedTrial({}),
         "validation": plan,
@@ -125,7 +125,7 @@ def test_score_trial_is_deterministic_for_repeats() -> None:
 
 
 def test_run_repeat_scores_median_and_mean() -> None:
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=3)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=3)
     values = {0: 0.1, 1: 0.9, 2: 0.5}
 
     common = {
@@ -153,7 +153,7 @@ def test_run_repeat_scores_median_and_mean() -> None:
 def test_non_finite_repeat_is_penalized_not_fatal(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=3)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=3)
     values = {0: 0.8, 1: float("nan"), 2: 0.6}
 
     mask: list[bool] = []
@@ -175,7 +175,7 @@ def test_non_finite_repeat_is_penalized_not_fatal(
 
 
 def test_all_non_finite_repeats_give_worst_score() -> None:
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2)
     value = run_repeat_scores(
         lambda _r, _seed, _oof: float("nan"),
         validation=plan,
@@ -190,7 +190,7 @@ def test_all_non_finite_repeats_give_worst_score() -> None:
 
 
 def test_one_failed_repeat_is_penalized_all_failed_raise() -> None:
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2)
 
     def fail_on_first(repeat_index: int, _seed, _oof) -> float:
         if repeat_index == 0:
@@ -271,7 +271,7 @@ def test_phase_oof_matrix_enforces_budget(monkeypatch: pytest.MonkeyPatch) -> No
 def test_failed_repeat_oof_row_is_dropped_and_bbc_computes() -> None:
     """One failed repeat must not leave an all-NaN OOF row in BBC-CV."""
     X, y = _data(60)
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2, random_state=5)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2, random_state=5)
     real_scorer = get_scorer_object("neg_mean_absolute_error")
     calls = {"n": 0}
 
@@ -311,7 +311,7 @@ def test_failed_repeat_oof_row_is_dropped_and_bbc_computes() -> None:
 
 def test_repeated_holdout_scores_each_repeat() -> None:
     X, y = _data(60)
-    plan = _plan(val_method="train_test_split", n_repeats=3, random_state=11)
+    plan = _plan(validation_strategy="train_test_split", n_repeats=3, random_state=11)
 
     result = score_trial(
         Ridge(),
@@ -334,7 +334,7 @@ def test_repeated_holdout_scores_each_repeat() -> None:
 
 def test_repeated_pooled_path_keeps_all_oof_rows() -> None:
     X, y = _data()
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2, random_state=7)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2, random_state=7)
 
     result = score_trial(
         Ridge(),
@@ -356,7 +356,7 @@ def test_repeated_pooled_path_keeps_all_oof_rows() -> None:
 
 def test_repeated_pruning_path_reports_steps_per_repeat() -> None:
     X, y = _data()
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=2, random_state=9)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2, random_state=9)
     trial = MagicMock()
     trial.should_prune.return_value = False
 
@@ -381,7 +381,7 @@ def test_repeated_pruning_path_reports_steps_per_repeat() -> None:
 
 def test_one_repeat_matches_the_classic_fold_mean() -> None:
     X, y = _data()
-    plan = _plan(val_method="k_fold", n_folds=3, n_repeats=1, random_state=42)
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=1, random_state=42)
     scorer = get_scorer_object("neg_mean_absolute_error")
 
     result = score_trial(
@@ -419,7 +419,7 @@ def test_repeat_diagnostics_reach_trial_user_attrs() -> None:
         X,
         y,
         n_trials=1,
-        val_method="k_fold",
+        validation_strategy="k_fold",
         n_folds=3,
         n_repeats=2,
         random_state=42,

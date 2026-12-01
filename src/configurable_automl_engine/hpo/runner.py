@@ -914,14 +914,14 @@ def plan_validation(X: Frame, y: TargetInput, request: HpoRequest) -> Validation
     n_features = X.shape[1]
     n_samples_eff = get_effective_train_size(
         n_total=n_samples,
-        strategy=request.val_method,
+        strategy=request.validation_strategy,
         n_folds=request.n_folds,
         test_size=request.train_test_split_test_size,
         n_features=n_features,
     )
     method, cv_obj, auto_decision = make_cv(
         n_samples,
-        val_method=request.val_method,
+        val_method=request.validation_strategy,
         n_folds=request.n_folds,
         random_state=request.random_state,
         test_size=request.train_test_split_test_size,
@@ -942,7 +942,7 @@ def plan_validation(X: Frame, y: TargetInput, request: HpoRequest) -> Validation
     # decision is passed to iter_splits so that the test size is not
     # recomputed and cannot diverge between n_samples_eff and the actual
     # split.
-    resolved_via_auto = norm_val_method(request.val_method) == "auto"
+    resolved_via_auto = norm_val_method(request.validation_strategy) == "auto"
     if method == "train_test_split" and resolved_via_auto and auto_decision is not None:
         split_test_size: float | int = int(auto_decision["test_size"])
     else:

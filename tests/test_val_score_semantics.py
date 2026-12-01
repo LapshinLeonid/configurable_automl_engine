@@ -496,7 +496,7 @@ def test_auto_split_test_size_forwarded_to_hpo_and_fit(tmp_path):
     ):
         train_best_model(config=cfg, df=df, target="target")
 
-    assert captured_hpo["request"].val_method.value == "train_test_split"
+    assert captured_hpo["request"].validation_strategy.value == "train_test_split"
     assert captured_hpo["request"].train_test_split_test_size == 15
     save_kwargs = mock_save.call_args.kwargs
     assert save_kwargs["validation_strategy"].value == "train_test_split"

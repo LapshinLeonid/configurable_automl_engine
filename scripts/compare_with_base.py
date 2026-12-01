@@ -470,7 +470,7 @@ def _scenario_optimize(algo: str, pruning: bool, ctx: dict[str, Any]) -> dict[st
         X,
         y,
         metric="rmse",
-        val_method="k_fold",
+        validation_strategy="k_fold",
         n_folds=3,
         n_trials=5,
         random_state=13,

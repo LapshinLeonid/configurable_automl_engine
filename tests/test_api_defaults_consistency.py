@@ -38,7 +38,7 @@ def _param_default(func: object, name: str) -> object:
 
 # (general field, optimize parameter, ModelTrainer parameter)
 SHARED_SETTINGS = [
-    ("validation_strategy", "val_method", "validation_strategy"),
+    ("validation_strategy", "validation_strategy", "validation_strategy"),
     ("n_folds", "n_folds", "n_folds"),
     ("random_state", "random_state", "random_state"),
     ("categorical_encoding", None, "encoding_strategy"),

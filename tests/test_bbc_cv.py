@@ -398,7 +398,7 @@ def test_optimize_collects_one_oof_row_per_completed_trial(
         X,
         y,
         metric=metric,
-        val_method=method,
+        validation_strategy=method,
         n_folds=5,  # 120 rows -> equal folds: the MAE fold mean equals the pooled MAE
         n_trials=6,
         random_state=0,
@@ -428,7 +428,7 @@ def test_optimize_collect_oof_does_not_change_scores(reg_data):
     X, y = reg_data
     kwargs = dict(
         metric="neg_mean_absolute_error",
-        val_method="k_fold",
+        validation_strategy="k_fold",
         n_folds=5,
         n_trials=4,
         random_state=0,

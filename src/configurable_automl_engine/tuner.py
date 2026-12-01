@@ -6,7 +6,7 @@ oversampling (see the ``optimize()`` docstring for the full contract).
 
 This module is the public facade: ``optimize()`` keeps its signature,
 collects its arguments into an ``hpo.request.HpoRequest`` and delegates the
-run to ``hpo.runner.run_optimization``; the exceptions,
+run to ``optimize_request`` / ``hpo.runner.run_optimization``; the exceptions,
 ``OptimizeResult``, its aggregated trial statistics ``TrialStats`` and the
 sentinel constants are re-exported from ``hpo.types``. The implementation
 lives in the ``hpo`` package.
@@ -63,13 +63,58 @@ __all__ = [
     "HPO_WORST_SCORE",
     "WORST_SCORE_THRESHOLD",
     "HPOHistoryError",
+    "HpoRequest",
     "HyperoptError",
     "InvalidAlgorithmError",
     "InvalidDataError",
     "OptimizeResult",
     "TrialStats",
     "optimize",
+    "optimize_request",
 ]
+
+
+# ═════════════════════ PUBLIC: optimize_request() ═══════════════════════════
+def optimize_request(
+    algo_name: str,
+    X: Frame,
+    y: TargetInput,
+    request: HpoRequest,
+) -> OptimizeResult | None:
+    """Run a hyperparameter-optimisation phase from a prepared request.
+
+    This is the object-based public entry point of the tuner. The flat
+    ``optimize`` facade builds an :class:`~configurable_automl_engine.hpo.request.HpoRequest`
+    and calls this function. The canonical defaults live in ``HpoRequest``, so
+    a request passed here is used as-is.
+
+    Args:
+        algo_name: Algorithm name to optimise. It must match
+            ``request.algo_name``.
+        X: Input features.
+        y: Target variable.
+        request: The complete settings of the run (metric, validation,
+            search space, preprocessing, seeds and the output options).
+
+    Returns:
+        OptimizeResult | None: The result of the phase, or ``None`` when no
+            trial of the phase completed successfully.
+
+    Raises:
+        ValueError: If ``algo_name`` and ``request.algo_name`` disagree.
+        HyperoptError: If no search space is defined for the algorithm.
+        InvalidDataError: If ``X`` or ``y`` have an unsupported type, a
+            size mismatch, or fail the input-data validation.
+        InvalidAlgorithmError: After the fatal-failure limit is reached.
+        HPOHistoryError: If transferred trials are incompatible with the
+            current search space.
+    """
+    if request.algo_name != algo_name:
+        raise ValueError(
+            "algo_name does not match request.algo_name: "
+            f"{algo_name!r} != {request.algo_name!r}"
+        )
+    return run_optimization(X, y, request)
 
 
 # ═════════════════════ PUBLIC: optimize() ═══════════════════════════════════
@@ -86,10 +131,7 @@ def optimize(
     data_oversampling_noise_level: float = 0.01,
     metric: str = "r2",
     custom_metrics: Mapping[str, CustomMetricSpec | Mapping[str, object]] | None = None,
-    # accepted alias; ``validation_strategy`` takes precedence
-    val_method: ValidationStrategy | str = "auto",
-    # alias sent by training_engine.component
-    validation_strategy: ValidationStrategy | str | None = None,
+    validation_strategy: ValidationStrategy | str = "auto",
     n_folds: int = 5,
     n_repeats: int = 1,
     split_aggregation: str = "median",
@@ -158,11 +200,9 @@ def optimize(
         custom_metrics: Custom metrics and scorers loaded by a dotted import
             path: name → ``CustomMetricSpec`` or a dict with its fields (the
             ``general.custom_metrics`` entries). ``None`` — none.
-        val_method: Validation method
+        validation_strategy: Validation method
             ('auto', 'k_fold', 'leave_one_out', 'train_test_split').
             Defaults to 'auto', as ``general.validation_strategy``.
-        validation_strategy: Alias for
-            ``val_method`` (takes precedence).
         n_folds: Number of cross-validation folds. Defaults to 5.
         n_repeats: Number of repeats of the validation strategy in the
             multi-split (repeated) mode. ``1`` (default) — a single split;
@@ -395,10 +435,7 @@ def optimize(
         metric=metric,
         custom_metrics=validate_custom_metrics(custom_metrics),
         n_trials=n_trials,
-        # the alias takes precedence
-        val_method=validation_strategy
-        if validation_strategy is not None
-        else val_method,
+        validation_strategy=validation_strategy,
         n_folds=n_folds,
         n_repeats=n_repeats,
         split_aggregation=cast(SplitAggregation, split_aggregation),
@@ -468,4 +505,4 @@ def optimize(
         phase_name=phase_name,
         collect_oof=collect_oof,
     )
-    return run_optimization(X, y, request)
+    return optimize_request(algo_name, X, y, request)

@@ -115,7 +115,7 @@ def test_plan_validation_repairs_without_mutating_input() -> None:
     """Datetime columns are expanded in the plan; the input frame is untouched."""
     X, y = _numeric_frame()
     X["when"] = pd.Timestamp("2021-01-01") + pd.to_timedelta(np.arange(len(X)), "D")
-    request = HpoRequest(algo_name="Ridge", val_method="k_fold", n_folds=3)
+    request = HpoRequest(algo_name="Ridge", validation_strategy="k_fold", n_folds=3)
 
     plan = assert_pure(plan_validation, X, y, request)
 
@@ -567,10 +567,10 @@ def test_plan_pruning() -> None:
 @pytest.mark.parametrize(
     ("metric", "kwargs"),
     [
-        ("neg_root_mean_squared_error", {"val_method": "k_fold", "n_folds": 3}),
-        ("neg_mean_absolute_error", {"val_method": "k_fold", "n_folds": 3}),
-        ("neg_mean_absolute_error", {"val_method": "train_test_split"}),
-        ("r2", {"val_method": "loo"}),
+        ("neg_root_mean_squared_error", {"validation_strategy": "k_fold", "n_folds": 3}),
+        ("neg_mean_absolute_error", {"validation_strategy": "k_fold", "n_folds": 3}),
+        ("neg_mean_absolute_error", {"validation_strategy": "train_test_split"}),
+        ("r2", {"validation_strategy": "loo"}),
     ],
 )
 @pytest.mark.parametrize("collect_oof", [False, True])
@@ -609,7 +609,7 @@ def test_score_trial_is_pure(metric: str, kwargs: dict, collect_oof: bool) -> No
 
 def test_score_trial_non_finite_value_becomes_worst_score() -> None:
     X, y = _numeric_frame(n=24)
-    validation = _validation(X, y, val_method="k_fold", n_folds=3)
+    validation = _validation(X, y, validation_strategy="k_fold", n_folds=3)
 
     def nan_scorer(estimator, X_te, y_te):
         return float("nan")

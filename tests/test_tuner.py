@@ -2465,7 +2465,7 @@ def test_runner_dropped_features_recorded():
     X, y = _tuner_garbage_data()
     request = HpoRequest(
         algo_name='ridge',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         encoding=EncodingSettings(high_cardinality_threshold=None, high_cardinality_encoding=None),
@@ -2501,7 +2501,7 @@ def test_runner_n_features_size_uses_original_columns():
 
     request = HpoRequest(
         algo_name='random_forest',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         encoding=EncodingSettings(encoding='one_hot', high_cardinality_threshold=None, high_cardinality_encoding=None),
@@ -2534,7 +2534,7 @@ def test_runner_n_features_eff_ignores_missing_categories():
 
     request = HpoRequest(
         algo_name='random_forest',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         encoding=EncodingSettings(encoding='one_hot', high_cardinality_threshold=None, high_cardinality_encoding=None),
@@ -2569,7 +2569,7 @@ def test_runner_n_features_eff_respects_high_cardinality_split():
 
     request = HpoRequest(
         algo_name='random_forest',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         encoding=EncodingSettings(encoding='one_hot', high_cardinality_threshold=10),
@@ -2609,7 +2609,7 @@ def test_runner_n_features_size_aligned_without_preprocessor():
 
     request = HpoRequest(
         algo_name='random_forest',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         encoding=EncodingSettings(encoding='one_hot', high_cardinality_threshold=None, high_cardinality_encoding=None),
@@ -2636,7 +2636,7 @@ def test_optimize_external_preprocessor_skips_cleaning():
 
     request = HpoRequest(
         algo_name='ridge',
-        val_method='train_test_split',
+        validation_strategy='train_test_split',
         n_trials=2,
         random_state=0,
         preprocessor=external,

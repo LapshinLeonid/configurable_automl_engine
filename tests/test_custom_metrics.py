@@ -49,7 +49,8 @@ from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.training_engine.config_runtime import (
     validate_runtime_config,
 )
-from configurable_automl_engine.tuner import optimize
+from configurable_automl_engine.hpo.request import HpoRequest
+from configurable_automl_engine.tuner import optimize, optimize_request
 
 from . import custom_metric_fixtures as fx
 
@@ -560,18 +561,33 @@ def test_trainer_registers_custom_metrics_again_in_fit(regression_xy, monkeypatc
 # --------------------------------------------------------------------------- #
 def test_optimize_custom_metric_matches_builtin(regression_xy):
     X, y = regression_xy
-    common = dict(n_trials=4, val_method="k_fold", n_folds=3, random_state=0)
-    builtin = optimize("ridge", X, y, metric="rmse", fit_best_model=False, **common)
-    custom = optimize(
+    common = dict(
+        n_trials=4,
+        validation_strategy="k_fold",
+        n_folds=3,
+        random_state=0,
+        fit_best_model=False,
+    )
+    builtin = optimize_request(
+        "ridge", X, y, HpoRequest(algo_name="ridge", metric="rmse", **common)
+    )
+    custom = optimize_request(
         "ridge",
         X,
         y,
-        metric="cm_o_rmse",
-        custom_metrics={
-            "cm_o_rmse": {"path": f"{FX}:custom_rmse", "greater_is_better": False}
-        },
-        fit_best_model=False,
-        **common,
+        HpoRequest(
+            algo_name="ridge",
+            metric="cm_o_rmse",
+            custom_metrics=validate_custom_metrics(
+                {
+                    "cm_o_rmse": {
+                        "path": f"{FX}:custom_rmse",
+                        "greater_is_better": False,
+                    }
+                }
+            ),
+            **common,
+        ),
     )
     assert custom.score == pytest.approx(builtin.score, rel=1e-12)
     assert custom.params == builtin.params
@@ -580,24 +596,25 @@ def test_optimize_custom_metric_matches_builtin(regression_xy):
 def test_optimize_with_pruning_and_custom_metric(regression_xy):
     X, y = regression_xy
     fx.CALLS["metric"] = 0
-    result = optimize(
-        "ridge",
-        X,
-        y,
+    request = HpoRequest(
+        algo_name="ridge",
         metric="cm_o_count",
-        custom_metrics={
-            "cm_o_count": {
-                "path": f"{FX}:counting_mae",
-                "greater_is_better": False,
-                "additive": True,
+        custom_metrics=validate_custom_metrics(
+            {
+                "cm_o_count": {
+                    "path": f"{FX}:counting_mae",
+                    "greater_is_better": False,
+                    "additive": True,
+                }
             }
-        },
+        ),
         n_trials=4,
-        val_method="k_fold",
+        validation_strategy="k_fold",
         n_folds=3,
         pruning={"enable": True, "strategy": "median", "min_steps": 1},
         fit_best_model=False,
     )
+    result = optimize_request("ridge", X, y, request)
     assert result is not None and result.score < 0
     assert fx.CALLS["metric"] > 0
 

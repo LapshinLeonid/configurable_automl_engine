@@ -440,9 +440,9 @@ def _raw_datetime_frame(n: int = 60) -> tuple[pd.DataFrame, pd.Series]:
 
 
 def _capture_hpo_exclude(monkeypatch, **kwargs: Any) -> list[Any]:
-    """Run a 1-trial ``optimize`` and capture the trial ``winsorizer_exclude``."""
+    """Run a 1-trial optimisation and capture the trial ``winsorizer_exclude``."""
     from configurable_automl_engine.hpo import runner
-    from configurable_automl_engine.tuner import optimize
+    from configurable_automl_engine.tuner import optimize_request
 
     captured: list[Any] = []
     original = runner.plan_preprocessing
@@ -453,17 +453,16 @@ def _capture_hpo_exclude(monkeypatch, **kwargs: Any) -> list[Any]:
 
     monkeypatch.setattr(runner, "plan_preprocessing", _spy)
     X, y = _raw_datetime_frame()
-    optimize(
-        "ridge",
-        X,
-        y,
+    request = HpoRequest(
+        algo_name="ridge",
         n_trials=1,
-        val_method="k_fold",
+        validation_strategy="k_fold",
         n_folds=3,
         fit_best_model=False,
         preprocessing_override={"outliers": "iqr"},
         **kwargs,
     )
+    optimize_request("ridge", X, y, request)
     return captured
 
 

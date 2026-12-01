@@ -94,8 +94,18 @@ def test_train_result_annotations_are_checked_by_mypy(tmp_path: Path) -> None:
     )
 
     assert status != 0
-    assert stdout.count('Revealed type is "str"') == 2
-    assert stdout.count('Revealed type is "float"') == 2
+    # Older mypy releases print fully qualified names ("builtins.str"),
+    # newer ones use the short spelling ("str").
+    assert (
+        stdout.count('Revealed type is "str"')
+        + stdout.count('Revealed type is "builtins.str"')
+        == 2
+    )
+    assert (
+        stdout.count('Revealed type is "float"')
+        + stdout.count('Revealed type is "builtins.float"')
+        == 2
+    )
     assert 'TypedDict "TrainResult" has no key "does_not_exist"' in stdout
 
 

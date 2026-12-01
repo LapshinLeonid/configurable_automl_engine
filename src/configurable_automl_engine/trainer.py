@@ -105,11 +105,12 @@ from .trainer_scoring import StepsFactory, score_on_validation_splits
 from .trainer_state import (
     FeatureSelectionResult,
     PreparedFeatures,
+    TrainerSettings,
     TrainerViewMixin,
     ValidationScores,
 )
 
-__all__ = ["ModelTrainer", "TrainingError", "train_model"]
+__all__ = ["ModelTrainer", "TrainerSettings", "TrainingError", "train_model"]
 
 
 class ModelTrainer(TrainerViewMixin):
@@ -337,12 +338,10 @@ class ModelTrainer(TrainerViewMixin):
                 ``'auto'`` placeholder above (direct callers keep the strict
                 contract).
         """
-        self.logger = logging.getLogger(__name__)
-        self.lock = threading.RLock()
         # The constructor arguments are validated immediately (invalid values
         # are rejected before expensive training) and kept as one frozen
         # settings object.
-        self.settings = _build_settings(
+        settings = _build_settings(
             algorithm=algorithm,
             hyperparams=hyperparams,
             metric=metric,
@@ -385,6 +384,43 @@ class ModelTrainer(TrainerViewMixin):
             split_aggregation=split_aggregation,
             allow_auto_target_transform=_allow_auto_target_transform,
         )
+        self._init_from_settings(settings)
+
+    @classmethod
+    def from_settings(cls, settings: TrainerSettings) -> ModelTrainer:
+        """Build a trainer from an already validated settings object.
+
+        This is the preferred constructor when the caller has a
+        :class:`~configurable_automl_engine.trainer_state.TrainerSettings`
+        (for example one built by ``trainer_params.build_trainer_settings``
+        or restored from a run configuration). The settings are used as-is:
+        no defaults are filled in and no validation is repeated, so the
+        values have exactly one source.
+
+        Args:
+            settings: The validated trainer settings.
+
+        Returns:
+            ModelTrainer: A trainer whose mutable fit state is empty.
+
+        Raises:
+            TrainingError: If ``settings`` is not a ``TrainerSettings``
+                instance.
+        """
+        if not isinstance(settings, TrainerSettings):
+            raise TrainingError(
+                "settings must be a TrainerSettings instance, got "
+                f"{type(settings).__name__}"
+            )
+        trainer = cls.__new__(cls)
+        trainer._init_from_settings(settings)
+        return trainer
+
+    def _init_from_settings(self, settings: TrainerSettings) -> None:
+        """Install validated settings and reset the fit state."""
+        self.logger = logging.getLogger(__name__)
+        self.lock = threading.RLock()
+        self.settings = settings
         register_custom_metrics(self.settings.custom_metrics)
         # ── State populated by fit() (results of the pure steps) ──
         self.pipeline: Pipeline | None = None

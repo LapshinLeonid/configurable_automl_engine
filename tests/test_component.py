@@ -747,7 +747,7 @@ def test_build_hpo_request_forwards_the_phase_settings():
     assert request.n_trials == 3
     # The resolved validation: the hold-out size (an integer number of rows
     # after 'auto') is the same in HPO and in the final fit.
-    assert request.val_method == ValidationStrategy.train_test_split
+    assert request.validation_strategy == ValidationStrategy.train_test_split
     assert request.train_test_split_test_size == 15
     assert request.n_folds == 4
     # The fixed data-split seed and the per-phase sampler seed.

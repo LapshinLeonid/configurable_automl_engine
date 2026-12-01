@@ -1801,96 +1801,98 @@ experiment_result = get_last_experiment_result()  # the ExperimentResult of the 
 
 ---
 
+## `optimize_request(algo_name, X, y, request)`
+
+`from configurable_automl_engine import optimize_request` (also available as `from configurable_automl_engine.tuner import optimize_request`).
+
+Runs one hyperparameter-optimisation phase from a prepared `HpoRequest`. This is the preferred object-based entry point: every setting of the run lives in one frozen object, so there is no flat argument wall. `HpoRequest` declares the canonical defaults; the flat `optimize` facade mirrors them in its own signature and passes them through unchanged.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `algo_name` | `str` | Algorithm name (e.g., `"random_forest"`). Must equal `request.algo_name`; a mismatch raises `ValueError`. |
+| `X` | `np.ndarray` or `pd.DataFrame` | Feature matrix. |
+| `y` | `np.ndarray`, `pd.Series`, or `pd.DataFrame` | Target vector. |
+| `request` | `HpoRequest` | The complete settings of the run (see below). |
+
+**`HpoRequest` fields** (`from configurable_automl_engine import HpoRequest`). The frozen dataclass is the single source of the defaults.
+
+| Field | Type | Default | Meaning |
+|-------|------|---------|---------|
+| `algo_name` | `str` | — | Algorithm name. |
+| `metric` | `str` | `"r2"` | Metric to maximize; may name a custom metric. |
+| `custom_metrics` | `dict[str, CustomMetricSpec]` | `{}` | Custom metric declarations. |
+| `n_trials` | `int` | `50` | Number of Optuna trials. |
+| `validation_strategy` | `ValidationStrategy` or `str` | `"auto"` | Validation strategy (`"auto"`, `"train_test_split"`, `"k_fold"`, `"loo"`), same values and default as `general.validation_strategy`. |
+| `n_folds` | `int` | `5` | Number of CV folds. |
+| `n_repeats` | `int` | `1` | Repeated-split count; per-repeat scores are combined by `split_aggregation`. |
+| `split_aggregation` | `str` | `"median"` | Per-repeat score aggregation (`"median"` or `"mean"`). |
+| `train_test_split_test_size` | `float` | `0.2` | Hold-out size for `"train_test_split"`. |
+| `random_state` | `int` or `None` | `42` | Seed of the data splits, the preprocessor and the model. |
+| `sampler_seed` | `int` or `None` | `None` | TPE sampler seed; `None` falls back to `random_state`. |
+| `space_overrides` | `Mapping[str, object]` or `None` | `None` | Search-space overrides keyed by algorithm name (callable or dict). |
+| `user_hyperparameter_keys` | `list[str]` or `None` | `None` | Parameters set explicitly by the user for the complexity guard. |
+| `limit_hyperparameters` | `bool` | `False` | Search only the parameters of `space_overrides`. |
+| `complexity_guard` | `ComplexityGuardConfig` | `ComplexityGuardConfig()` | Adaptive complexity-guard settings. |
+| `initial_params` | `dict[str, object]` or `None` | `None` | First enqueued trial (monotonicity anchor). |
+| `previous_trials` | `list[FrozenTrial]` or `None` | `None` | TPE history transferred from the previous phase. |
+| `preprocessor` | `TransformerMixin` or `None` | `None` | Ready preprocessor; takes precedence over the column lists. |
+| `categorical_features`, `numerical_features` | `list[str]` or `None` | `None` | Column lists used to build the preprocessor. |
+| `encoding` | `EncodingSettings` | `EncodingSettings()` | Categorical encoding and high-cardinality mode. |
+| `preprocessing_override` | `PreprocessingOverride` or `Mapping` or `None` | `None` | Explicit per-algorithm preprocessing preset override. |
+| `preprocessing_default` | `PreprocessingOverride` or `Mapping` or `None` | `None` | Run-level preprocessing preset override; per field it yields to `preprocessing_override`. |
+| `winsorizer_exclude` | `list[str]` or `None` | `None` | Numerical columns excluded from winsorization. |
+| `target_transform` | `TargetTransform` | `TargetTransform.none` | Target transformation applied inside the `model` step. |
+| `target_transform_skew_threshold` | `float` or `None` | `None` | `|skew(y)|` threshold for the `"auto"` target-transform decision. |
+| `feature_selection_cfg` | `FeatureSelectionCfg` or `Mapping` or `None` | `None` | Feature selection settings. |
+| `oversampling` | `OversamplingSettings` | `OversamplingSettings()` | Oversampling settings. |
+| `pruning` | `Mapping[str, object]` or `None` | `None` | Early-stopping settings. |
+| `policies` | `InputPolicies` | `InputPolicies()` | Input-data diagnostics (`inf_policy`, `datetime_policy`, `drop_id_like_columns`). |
+| `fit_best_model` | `bool` | `True` | Train the final model on all data after the search. |
+| `phase_name` | `str` or `None` | `None` | Pipeline phase name used in log messages. |
+| `collect_oof` | `bool` | `False` | Keep the out-of-fold predictions of every completed trial. |
+
+The grouped settings (`EncodingSettings`, `OversamplingSettings`, `InputPolicies`) are defined in `common.settings`; their fields and defaults are the same ones the config exposes.
+
+**Example:**
+
+```python
+from configurable_automl_engine import HpoRequest, optimize_request
+
+request = HpoRequest(
+    algo_name="random_forest",
+    metric="r2",
+    validation_strategy="k_fold",
+    n_folds=5,
+    n_trials=30,
+)
+result = optimize_request("random_forest", X, y, request)
+```
+
+**Returns:** `OptimizeResult` when the phase produced a valid result, otherwise `None` (no trial of the phase completed). See the `optimize()` facade below for the result fields, which are identical.
+
+**Raises:** `ValueError` when `algo_name` and `request.algo_name` disagree; `HyperoptError` when the algorithm has no search space; `InvalidDataError` when `X` / `y` have an unsupported type, a size mismatch, or fail the input-data validation; `HPOHistoryError` when transferred trials are incompatible with the current space; `InvalidAlgorithmError` after repeated fatal trial failures.
+
+---
+
 ## `optimize(algo_name, X, y, ...)`
 
 `from configurable_automl_engine.tuner import optimize`. All parameters after `y` are keyword-only.
 
-Runs hyperparameter optimization for a single algorithm using Optuna.
-
-Every parameter that has a counterpart in the `general` config section has the same default as that config key, so a direct call and a config run with the same settings behave identically.
-
-**Parameters:**
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `algo_name` | `str` | — | Algorithm name (e.g., `"random_forest"`). |
-| `X` | `np.ndarray` or `pd.DataFrame` | — | Feature matrix. |
-| `y` | `np.ndarray`, `pd.Series`, or `pd.DataFrame` | — | Target vector. |
-| `data_oversampling` | `bool` | `False` | Enable oversampling. |
-| `data_oversampling_multiplier` | `float` | `1.0` | Oversampling multiplier. |
-| `data_oversampling_algorithm` | `str` | `"random"` | Oversampling algorithm (`"random"`, `"smote"`, `"adasyn"`). |
-| `data_oversampling_target_bins` | `int` | `8` | Number of quantile bins for the regression oversampling strategy (minimum 2). |
-| `data_oversampling_add_noise` | `bool` | `False` | Add Gaussian noise to the numeric features of the oversampled data. |
-| `data_oversampling_noise_level` | `float` | `0.01` | Noise intensity relative to the column standard deviation (must be > 0). |
-| `metric` | `str` | `"r2"` | Metric to maximize. |
-| `custom_metrics` | `Mapping[str, CustomMetricSpec \| dict]` or `None` | `None` | Custom metrics that `metric` may name; same fields and rules as [`general.custom_metrics`](#custom-metrics-custom_metrics). An invalid entry raises `ValueError` (a pydantic `PydanticCustomError`). |
-| `val_method` | `ValidationStrategy` or `str` | `"auto"` | Validation method (accepted alias; `validation_strategy` takes precedence), same default as `general.validation_strategy`. |
-| `validation_strategy` | `ValidationStrategy`, `str` or `None` | `None` | Validation method (`"train_test_split"`, `"k_fold"`, `"loo"`, `"auto"`); takes precedence over `val_method`. `None` — `val_method` is used. |
-| `train_test_split_test_size` | `float` | `0.2` | Test set size when using `train_test_split` validation. Ignored when using `"auto"`. |
-| `n_folds` | `int` | `5` | Number of CV folds. |
-| `n_repeats` | `int` | `1` | Number of repeats of the validation strategy in the multi-split (repeated) mode. `1` — a single split; `R > 1` — the base strategy is re-drawn `R` times with the deterministic seeds `random_state + r`, and the per-repeat trial scores are combined by `split_aggregation`. With `"loo"` (explicit or resolved from `"auto"`) any `R > 1` is ignored with a WARNING. |
-| `split_aggregation` | `str` | `"median"` | How the per-repeat trial scores are combined: `"median"` (robust to a "lucky" split) or `"mean"`. A non-finite score of one repeat is penalized with the worst-score sentinel and a WARNING; only when every repeat fails the trial is pruned. |
-| `n_trials` | `int` | `50` | Number of Optuna trials. |
-| `random_state` | `int` or `None` | `42` | Random seed of the data splits and the preprocessor (CV folds, `train_test_split`, pruning folds, hashing / target-encoding cross-fit). |
-| `sampler_seed` | `int` or `None` | `None` | Seed of the TPE sampler, separated from `random_state`: each HPO phase may use a different `sampler_seed` (e.g. `random_state + step number`) while the data splits stay fixed. `None` — the sampler falls back to `random_state`. |
-| `space_overrides` | `dict[str, Callable \| dict]` or `None` | `None` | Search space overrides keyed by the algorithm name. `None` (or no entry for `algo_name`) — the algorithm's default space (`DEFAULT_SPACES`), the same one a config run without `hyperparameters` searches. A value is one of three forms: a callable `space_fn(trial) -> dict` (used as is); a dict of `SearchSpaceEntry` objects; or a dict of shorthand lists as in the config (`[low, high]`, `[low, high, "int"\|"float"\|"float_log"]`, `[options, "categorical"]`; an untyped range is re-typed against the parameter type like in the config). A dict is merged over `DEFAULT_SPACES` (a partial override searches the listed ranges plus every other default range); with `limit_hyperparameters=True` only the listed parameters are searched. Dict spaces go through the same clipping and complexity guard as a config run. An algorithm without a default space needs an override. |
-| `initial_params` | `dict[str, Any]` or `None` | `None` | Hyperparameters from the previous HPO phase, enqueued as the first trial (`enqueue_trial`) — the "monotonicity anchor" between phases. |
-| `previous_trials` | `list[optuna.trial.FrozenTrial]` or `None` | `None` | Trials of the previous HPO phase to be transferred into the new study via `study.add_trials` (the TPE history warm-start). Transferred BEFORE `enqueue_trial`/`optimize`; they feed the TPE sampler but never count as the current phase's own trials. Empty list — no-op. Trials whose distributions are incompatible with the current search space raise `HPOHistoryError` (fail fast). |
-| `preprocessing_override` | `dict` or `PreprocessingOverride` or `None` | `None` | Explicit override of the preprocessing preset. Partial (`{"scaling": "none"}`, `{"scaling": {"type": "robust", "quantile_range": [10, 90]}}`, `{"outliers": "quantile"}`) or full overrides are supported; takes priority over automatic class-based selection. Supported fields: `imputation_strategy`, `scaling`, `outliers` (a string shorthand `"none"\|"quantile"\|"iqr"` or an object `{method: quantile, lower_quantile: ..., upper_quantile: ...}` / `{method: iqr, iqr_multiplier: ...}`). |
-| `winsorizer_exclude` | `list[str]` or `None` | `None` | Numerical columns that are never clipped when `outliers` winsorization is enabled (they get `(-inf, +inf)` bounds). `None` (default) — the datetime-derived component columns of `X` (from `datetime_policy: "expand"`) are excluded automatically, exactly as in `ModelTrainer`/`train_best_model`, so tuning and the final fit use the same preprocessing; `[]` — nothing is excluded. Names that are not numerical features are ignored (DEBUG line); names missing from `X` raise `ValueError`. The excluded columns are named once in an INFO line; they never trigger the WARNING about constant/all-NaN columns. |
-| `pruning` | `dict[str, Any]` or `None` | `None` | Early-stopping settings: `{"enable": bool, "strategy": "median"\|"hyperband", "min_steps": int, "n_startup_trials": int, "reduction_factor": int}`. When `None` or `enable: false`, trials run to completion (identical to previous behavior). |
-| `feature_selection_cfg` | `FeatureSelectionCfg`, `dict`, or `None` | `None` | Feature selection config (method, percentile, `min_features`, etc.). `None` means `FeatureSelectionCfg()` (`mode='disabled'`). In `'always'` mode every trial pipeline (and the final model) contains the `feature_selector` step; in `'disabled'` it never does; in `'auto'` Optuna decides per trial via the `use_feature_selection` categorical (recorded in `best_params`). For `isotonic_regression` the flag is forcibly turned off. |
-| `complexity_guard_cfg` | `ComplexityGuardConfig`, `dict`, or `None` | `None` | Settings of the adaptive complexity guard for tree/boosting search spaces (from `general.complexity_guard`). `None` — the defaults of `general.complexity_guard` (mode `apply`); `{"mode": "off"}` disables the guard. When enabled, the dict-based search spaces of trees/boostings are tightened depending on `n` (effective training-fold rows) and the feature counts: the size mode uses the original column count (`p_size`, a categorical column counts as 1), the `max_features`/`colsample_bytree` rules use `p` (features after preprocessing). |
-| `user_hyperparameter_keys` | `list[str]` or `None` | `None` | Names of parameters set explicitly by the user (`algo.hyperparameters`); the guard intersects its ranges with these user ranges and applies `user_range_policy` on an empty intersection. `None` — the keys of the dict `space_overrides` entry of the algorithm. |
-| `preprocessor` | `ColumnTransformer` or `None` | `None` | A ready feature preprocessor; takes precedence over `categorical_features` / `numerical_features`. |
-| `categorical_features`, `numerical_features` | `list[str]` or `None` | `None` | Column lists used to build the preprocessor when `preprocessor` is not passed. |
-| `encoding` | `str` or `None` | `None` (= `"one_hot"`) | Categorical encoding, same values as `general.categorical_encoding`. |
-| `high_cardinality_threshold`, `high_cardinality_encoding` | `int`/`str` or `None` | `50`, `"frequency"` | High-cardinality mode, same as the `general` options of the same name (on by default). Set both to `None` to disable it. |
-| `hashing_n_components`, `target_encoding_smoothing`, `target_encoding_fallback` | | `16`, `20.0`, `None` | Same as the `general` options of the same name. |
-| `limit_hyperparameters` | `bool` | `False` | Search ONLY the parameters in `space_overrides` (see `limit_hyperparameters` in the [algorithms section](#algorithms-section)). |
-| `inf_policy` | `str` | `"as_missing"` | Same as `general.inf_policy`: `"as_missing"` turns infinite values in numeric features into missing values, `"error"` rejects the data. |
-| `datetime_policy` | `str` | `"expand"` | Same as `general.datetime_policy`. |
-| `drop_id_like_columns` | `bool` | `False` | Same as `general.drop_id_like_columns`. |
-| `target_transform` | `TargetTransform` or `str` | `"none"` | Transformation of the target `y` inside the `model` step of every trial pipeline and of the final best model: `"none"`, `"log1p"`, `"boxcox"`, `"yeo-johnson"` (same values and domain requirements as `general.target_transform`). The transformation is applied identically in the HPO trials and in the full-data fit, so the selected hyperparameters match the returned model; a domain violation raises `ValueError` ONCE before the first trial. The `"auto"` value follows the engine's no-hold-out contract: the pipelines resolve the concrete method fold-locally (see [The `auto` mode](#target-transformation)); with a reserved hold-out the engine passes the resolved method instead — for a standalone run an explicit method is the recommended contract. |
-| `collect_oof` | `bool` | `False` | Keep the out-of-fold predictions of every completed trial in `OptimizeResult.oof_predictions` (the input of `bbc_score`); costs `n_trials × n_repeats × len(X)` floats (one OOF vector per repeat, stacked along the configuration axis for BBC-CV; the `BBC_MAX_OOF_CELLS` budget is enforced). |
-| `phase_name` | `str` or `None` | `None` | Step name used in log messages. |
-| `fit_best_model` | `bool` | `True` | Whether to train the final model on all provided data after the search. Set to `False` when only the best parameters and score are needed (e.g., the training engine's HPO phases — the final model is trained by its own trainer): the redundant full-data fit is skipped and the `model` field of the result is `None`. |
+Convenience facade: it takes the run settings as flat keyword arguments, builds an `HpoRequest`, and delegates to `optimize_request`. The preferred, stable entry point is `optimize_request` with an explicit `HpoRequest`; the facade exists for short direct calls. The keyword names and their semantics are exactly the `HpoRequest` fields listed above (the `data_oversampling*` keywords fill `oversampling`, and the high-cardinality / hashing / target-encoding keywords fill `encoding`). The canonical defaults are declared on `HpoRequest`; the facade signature mirrors them, so a direct call and an equivalent `HpoRequest` behave identically.
 
 **Example:**
 
 ```python
 from configurable_automl_engine.tuner import optimize
 
-# The default search space of the algorithm (DEFAULT_SPACES), as in a config
-# run without `hyperparameters`.
-result = optimize("random_forest", X, y, n_trials=30)
-
-# A partial override: `max_depth` is searched in 2–5, every other default
-# range of random_forest is searched too (merged with DEFAULT_SPACES).
-result = optimize(
-    "random_forest",
-    X,
-    y,
-    n_trials=30,
-    space_overrides={"random_forest": {"max_depth": [2, 5]}},
-)
-
-# Only `max_depth` is searched; the other parameters keep the estimator defaults.
-result = optimize(
-    "random_forest",
-    X,
-    y,
-    n_trials=30,
-    space_overrides={"random_forest": {"max_depth": [2, 5]}},
-    limit_hyperparameters=True,
-)
+result = optimize("random_forest", X, y, validation_strategy="k_fold", n_trials=30)
 ```
 
-**Returns:** `OptimizeResult` (a dataclass with `model`, `params`, `score`, `trials`, `complexity_guard`, `n_trials_evaluated`, `oof_predictions` — an `(n_trials × n_repeats, n_rows)` array when `collect_oof=True` (one row per repeat of every completed trial), otherwise `None` — and `trial_stats`) when the phase produced a valid result; `None` when **no trial of the current phase succeeded** (e.g., `n_trials=0`, or every trial is pruned via a non-fatal error). `model` is `None` when `fit_best_model=False` (the full-data fit is skipped); otherwise it is the trained model with the best parameters. `trials` always contains ONLY the current phase's own Optuna trials (transferred `previous_trials` are excluded), so the caller can warm-start the next phase without duplicating computations. `complexity_guard` is the list of the adaptive complexity guard records for the phase (`None` when the guard is disabled or produced no records). `n_trials_evaluated` is the number of trials actually evaluated by the phase (own COMPLETED trials; transferred history never counts) — the honest denominator of the best-trial `score` (the "best of N" maximum). `trial_stats` is the aggregated statistics of the phase's own trials — a `TrialStats` dataclass with the state counters `n_trials` (requested and run by the phase, including an enqueued `initial_params` trial), `n_completed`, `n_pruned`, `n_failed` and `duration_seconds` (the wall-clock duration of the optimization loop, `None` when not measured); all counters are plain Python `int` (Optuna/numpy scalars are normalized), and the counters aggregate ONLY the phase's own trials (transferred history never counts — symmetric with `n_trials_evaluated`). The state counters are also logged on every run (and on the `None` failure path), so a "no valid result" outcome is always explainable from the logs. `None` is the explicit failure signal — the orchestrator (`train_best_model`) then excludes the algorithm from candidates instead of treating the `HPO_WORST_SCORE` sentinel (`-3.4028235e38`) as a valid result; transferred history never masks a total failure of the current phase. The sentinel itself is returned as `score` only when trials complete but all produce a non-finite metric.
+**Returns:** `OptimizeResult` (a dataclass with `model`, `params`, `score`, `trials`, `complexity_guard`, `n_trials_evaluated`, `oof_predictions` and `trial_stats`) when the phase produced a valid result; `None` when **no trial of the current phase succeeded**. `model` is `None` when `fit_best_model=False`; otherwise it is the trained model with the best parameters. `trials` contains only the current phase's own Optuna trials (transferred `previous_trials` are excluded). `n_trials_evaluated` counts the phase's own completed trials. `trial_stats` is a `TrialStats` dataclass with the counters `n_trials`, `n_completed`, `n_pruned`, `n_failed` and `duration_seconds`, aggregated over the phase's own trials. In `'auto'` feature-selection mode `params` additionally contains the service key `use_feature_selection`, which is preserved between phases and consumed by the final fit; it is never passed to the model constructor. The worst-score sentinel is returned as `score` only when trials complete but all produce a non-finite metric.
 
-In `'auto'` mode `params` additionally contains the service key `use_feature_selection` (`True`/`False`) — the winner's decision about feature selection, which is preserved between multi-phase HPO runs (passed to the next phase via `initial_params`/`enqueue_trial`) and consumed by `train_best_model` for the final fit. The key is absent in `'always'`/`'disabled'` modes and for `isotonic_regression` (feature selection is forcibly turned off there). The key is never passed to the base model constructor.
-
-**Raises:** `ValueError` for invalid `n_trials`; `HyperoptError` when the algorithm has no default search space and no `space_overrides` entry; `HPOHistoryError` when `previous_trials` are incompatible with the current search space (fail fast); `InvalidAlgorithmError` after 5 consecutive fatal failures.
+**Raises:** `ValueError` for invalid `n_trials`; `HyperoptError` when the algorithm has no default search space and no `space_overrides` entry; `HPOHistoryError` when `previous_trials` are incompatible with the current search space; `InvalidAlgorithmError` after 5 consecutive fatal failures.
 
 ---
 
@@ -1922,6 +1924,8 @@ Creates a scikit-learn compatible regressor instance by algorithm name.
 Orchestrator class for training, validation, and serialization of regression models.
 
 Constructor parameters that have a counterpart in the `general` config section have the same default as that config key.
+
+The preferred construction path is `ModelTrainer.from_settings(settings)` with a validated `TrainerSettings` object (see below). The flat constructor remains available for short direct calls; it validates its arguments into the same frozen `TrainerSettings`, so the defaults live in one place.
 
 > ⚠️ **Security — load model artifacts only from trusted sources.** `save()` and
 > `load()` use `pickle` or `joblib`, and deserializing an artifact executes
@@ -1983,6 +1987,7 @@ Constructor parameters that have a counterpart in the `general` config section h
 
 **Key methods:**
 
+* `from_settings(settings)` — class method; build a trainer from an already validated `TrainerSettings`. The settings are used as-is: no defaults are filled in and no validation is repeated. Raises `TrainingError` if `settings` is not a `TrainerSettings`.
 * `fit(X, y)` — Train the model with full preprocessing pipeline. The target is validated like at the engine entry point: a non-numeric or NaN/±inf target, or a constant one, is rejected with `TrainingError`.
 * `predict(X)` — Make predictions on new data. Accepts the raw schema the model was trained on: datetime/timedelta columns expanded at training time (`datetime_policy="expand"`) are expanded the same way first (object-dtype date strings are parsed with `pd.to_datetime`), and extra columns (e.g. dropped ID-like ones) are ignored.
 * `register_datetime_expansion(mapping)` — Record a datetime expansion applied upstream of `fit()` (used by the engine, which expands the data in `prepare_dataset`), so that `predict` re-applies it to raw data.
@@ -2411,7 +2416,7 @@ replacement; nothing is translated silently.
 | `sanity_gate.permutation_max_rows: null` / `permutation_max_features: null` | An integer limit, or `check_permutation_sensitivity: false` to skip the shuffle test. |
 | `sanity_gate.generalization_gap_mode` not set, expecting strict rejection | Set `generalization_gap_mode: "reject"` (the default is now `"warn"`). |
 | Short algorithm aliases in the Python API (`create_model("rf")`, `ModelTrainer(algorithm="knn")`, `optimize("xgboost", ...)`, …) | The full names: `dt` → `decision_tree`, `rf` → `random_forest`, `et` → `extra_trees`, `gb` → `gradient_boosting`, `ab` → `adaboost`, `sgd` → `sgdregressor`, `knn` → `nearest_neighbors_regression`, `gpr` / `gaussianprocessregressor` → `gaussian_process_regression`, `isotonic` → `isotonic_regression`, `ard` → `ardregression`, `xgboost` → `xgboosting`, `ridge_regression` → `ridge`. |
-| Direct Python API relying on the old defaults (`optimize(val_method="k_fold", inf_policy="error", high-cardinality off, complexity guard off)`, `ModelTrainer(validation_strategy="train_test_split", high-cardinality off)`) | The direct API now has the same defaults as the config (`"auto"`, `"as_missing"`, `50` + `"frequency"`, guard `apply`). Pass the old values explicitly: `validation_strategy="k_fold"` / `"train_test_split"`, `inf_policy="error"`, `high_cardinality_threshold=None, high_cardinality_encoding=None`, `complexity_guard_cfg={"mode": "off"}`. |
+| Direct Python API relying on the old defaults (`optimize(validation_strategy="k_fold", inf_policy="error", high-cardinality off, complexity guard off)`, `ModelTrainer(validation_strategy="train_test_split", high-cardinality off)`) | The direct API now has the same defaults as the config (`"auto"`, `"as_missing"`, `50` + `"frequency"`, guard `apply`). Pass the old values explicitly: `validation_strategy="k_fold"` / `"train_test_split"`, `inf_policy="error"`, `high_cardinality_threshold=None, high_cardinality_encoding=None`, `complexity_guard_cfg={"mode": "off"}`. |
 | `create_model(...)` / `ModelTrainer(hyperparams=...)` with hyperparameter names the estimator does not accept | Remove or fix the names: they now raise `ValueError` (as in the config) instead of being dropped silently. |
 | `algorithms.<name>.tuner` / `algorithms.<name>.trainer_module` (removed in 0.5.0) | Delete the keys. Custom tuner/trainer modules are no longer supported: the engine always uses its own HPO and `ModelTrainer`. |
 | A model saved by engine 0.4.x or older (`ModelTrainer.load` raises `TrainingError`: artifact format 1) | Retrain the model with 0.5.0: the saved `ModelTrainer` state changed (artifact format 3). |

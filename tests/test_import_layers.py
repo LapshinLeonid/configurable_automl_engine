@@ -36,6 +36,7 @@ PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 #: module).
 ALLOWED_FUNCTION_IMPORTS = {
     ("training_engine/__init__.py", f"{PACKAGE}.training_engine.component"),
+    ("__init__.py", f"{PACKAGE}.tuner"),
 }
 
 
@@ -209,7 +210,12 @@ def test_no_nested_absolute_package_imports() -> None:
 
 
 def test_function_level_import_check_sees_the_proxy() -> None:
-    """The AST check finds the one allowed lazy import (it is not blind)."""
-    path = PACKAGE_ROOT / "training_engine" / "__init__.py"
-    targets = {target for _, target in _function_level_imports(path)}
-    assert f"{PACKAGE}.training_engine.component" in targets
+    """The AST check finds every allowed lazy import (it is not blind)."""
+    expected = {
+        "training_engine/__init__.py": f"{PACKAGE}.training_engine.component",
+        "__init__.py": f"{PACKAGE}.tuner",
+    }
+    for relative_path, imported in expected.items():
+        path = PACKAGE_ROOT / relative_path
+        targets = {target for _, target in _function_level_imports(path)}
+        assert imported in targets, relative_path

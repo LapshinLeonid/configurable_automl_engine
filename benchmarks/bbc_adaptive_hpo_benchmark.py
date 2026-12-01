@@ -91,7 +91,7 @@ from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score
 from xgboost import XGBRegressor
 
-from configurable_automl_engine import tuner
+from configurable_automl_engine import HpoRequest, optimize_request
 from configurable_automl_engine.common.metrics import bbc_cv_score, get_scorer_object
 
 __all__ = [
@@ -377,12 +377,10 @@ def run_bbc_case(
         X, y = _regression_xy(
             spec.n_samples, spec.n_features, spec.n_informative, spec.noise, seed
         )
-        res = tuner.optimize(
-            spec.algo,
-            X,
-            y,
+        request = HpoRequest(
+            algo_name=spec.algo,
             metric=METRIC,
-            val_method="k_fold",
+            validation_strategy="k_fold",
             n_folds=5,
             n_trials=spec.n_trials,
             random_state=seed,
@@ -390,6 +388,12 @@ def run_bbc_case(
             fit_best_model=False,
             collect_oof=True,
             phase_name=f"bbc_bench_{spec.name}",
+        )
+        res = optimize_request(
+            spec.algo,
+            X,
+            y,
+            request=request,
         )
         completed = [t for t in res.trials if t.state.name == "COMPLETE"]
         best_value = max(float(t.value) for t in completed)

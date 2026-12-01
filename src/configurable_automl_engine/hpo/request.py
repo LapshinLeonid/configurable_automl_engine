@@ -59,9 +59,8 @@ class HpoRequest:
         custom_metrics: The custom metric declarations by name (the run
             registers them in its process before resolving ``metric``).
         n_trials: The number of trials of the run.
-        val_method: The validation method (``'auto'`` is resolved by the
-            run; the ``validation_strategy`` alias of ``optimize()`` is
-            already applied).
+        validation_strategy: The validation strategy (``'auto'`` is resolved
+            by the run).
         n_folds: The number of folds of ``'k_fold'``.
         n_repeats: The number of repeats of the validation strategy in the
             multi-split (repeated) mode (``1`` — a single split).
@@ -121,7 +120,7 @@ class HpoRequest:
     metric: str = "r2"
     custom_metrics: dict[str, CustomMetricSpec] = field(default_factory=dict)
     n_trials: int = 50
-    val_method: ValidationStrategy | str = "auto"
+    validation_strategy: ValidationStrategy | str = "auto"
     n_folds: int = 5
     n_repeats: int = 1
     split_aggregation: SplitAggregation = "median"
