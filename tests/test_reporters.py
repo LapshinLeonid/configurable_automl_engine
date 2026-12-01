@@ -698,8 +698,8 @@ class TestMarkdownExtra:
         assert "<details>" not in report
 
     def test_code_span_with_backticks(self) -> None:
-        from configurable_automl_engine.experiment.reporting.markdown_reporter import (
-            _escape_code_span,
+        from configurable_automl_engine.experiment.reporting.markdown.common import (
+            escape_code_span as _escape_code_span,
         )
 
         assert _escape_code_span("alpha=0.1") == "`alpha=0.1`"

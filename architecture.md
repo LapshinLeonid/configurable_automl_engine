@@ -164,7 +164,18 @@ repeat counts as one split.
 │       │   ├── reporting                   # Reporters: pure consumers of ExperimentResult (no engine, no mlflow imports)
 │       │   │   ├── base.py                # Reporter (generic ABC), CompositeReporter (several reporters in one call)
 │       │   │   ├── json_reporter.py       # JSONReporter: atomic full-snapshot JSON (model_dump, utf-8, overwrite)
-│       │   │   ├── markdown_reporter.py   # MarkdownReporter: metadata, outcome, honest scores, leaderboard, ensemble, stored explain payload, run details
+│       │   │   ├── markdown                # Markdown report sections, one module per section
+│       │   │   │   ├── common.py          # Shared escaping, score/spread/duration formatting and section helpers
+│       │   │   │   ├── config_snapshot.py # Collapsed JSON configuration snapshot
+│       │   │   │   ├── ensemble.py        # Experimental top-K ensemble section
+│       │   │   │   ├── explanations.py    # Stored explain() payload section
+│       │   │   │   ├── failure.py         # Failure message section
+│       │   │   │   ├── header.py          # Report title and run metadata
+│       │   │   │   ├── leaderboard.py     # Ranked-algorithms table
+│       │   │   │   ├── outcome.py         # Outcome, winner and honest scores
+│       │   │   │   ├── run_details.py     # Per-algorithm detail sections
+│       │   │   │   └── sanity_gate.py     # Sanity Gate sections and their multi-split predicates
+│       │   │   ├── markdown_reporter.py   # MarkdownReporter: assembles the section renderers in report order
 │       │   │   └── mlflow_reporter.py     # MLflowReporter (optional extra [mlflow]): the only component that knows about MLflow (lazy guarded import)
 │       │   ├── result.py                   # ExperimentResult / AlgorithmRun: the central serializable result model (incl. the ensemble section and the stored explain payload)
 │       │   └── store.py                    # ExperimentStore: thread-safe run history, JSONL persist, damaged-line skip
