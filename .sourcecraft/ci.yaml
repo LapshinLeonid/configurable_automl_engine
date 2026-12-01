@@ -414,20 +414,37 @@ workflows:
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
 
-          - name: run-tests
+          # The full engine suite needs more than the 1200 second cube limit,
+          # so the root test modules are split into two alphabetical shards.
+          # Both shards use parallel coverage mode; ``coverage-report`` merges
+          # their data files before evaluating the threshold.
+          - name: run-tests-a
             script:
               - |
                 set -e
                 echo ""
                 echo "═══════════════════════════════════════════════════════════════"
-                echo "  4. RUN TESTS AND COVERAGE (Pytest)"
+                echo "  4a. RUN TESTS AND COVERAGE (Pytest, shard A)"
                 echo "═══════════════════════════════════════════════════════════════"
                 # Contract tests, including the network-dependent isolated
                 # installs, run in the contracts-guarantees task instead.
-                # The slow refactor safety net runs in its own cube below so
-                # both test cubes stay under the 1200 second limit.
+                # The slow refactor safety net runs in its own cube below.
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
-                  --ignore=tests/test_refactor_safety_net.py
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore-glob='tests/test_[n-z]*.py' tests
+
+          - name: run-tests-b
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  4b. RUN TESTS AND COVERAGE (Pytest, shard B)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/engine --ignore=tests/mutation \
+                  --ignore-glob='tests/test_[a-m]*.py' tests
 
           - name: run-refactor-safety-net
             script:

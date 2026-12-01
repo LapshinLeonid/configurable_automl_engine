@@ -66,7 +66,16 @@ def test_sourcecraft_ci_combines_parallel_data_before_reporting() -> None:
     cubes = workflow["workflows"]["quality-checks"]["tasks"][0]["cubes"]
     scripts = {cube["name"]: "\n".join(cube["script"]) for cube in cubes}
 
-    assert "coverage run --parallel-mode -m pytest" in scripts["run-tests"]
+    engine_test_cubes = {
+        name: script
+        for name, script in scripts.items()
+        if name == "run-tests" or name.startswith("run-tests-")
+    }
+    assert engine_test_cubes
+    assert all(
+        "coverage run --parallel-mode -m pytest" in script
+        for script in engine_test_cubes.values()
+    )
     assert "coverage run --parallel-mode -m pytest" in scripts["run-refactor-safety-net"]
 
     report = scripts["coverage-report"]
