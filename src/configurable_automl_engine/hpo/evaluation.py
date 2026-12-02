@@ -4,23 +4,23 @@ Scores a trial pipeline with the resolved validation strategy
 (``score_trial``: hold-out, fold-wise with intermediate reports for the
 Optuna pruner, the pooled out-of-fold vector for non-additive metrics, or
 the cross-validated fold mean) and returns the out-of-fold predictions for
-BBC-CV. It also holds the scorer factory and the stratified hold-out split
-helpers. It may import ``hpo.types`` and ``hpo.plans`` only; it must not
-import ``hpo.runner`` or ``configurable_automl_engine.tuner``.
+BBC-CV. It also holds the scorer factory. It may import ``hpo.types`` and
+``hpo.plans`` only; it must not import ``hpo.runner`` or
+``configurable_automl_engine.tuner``.
 """
 
 from __future__ import annotations
 
 import logging as _logging
 from dataclasses import dataclass
-from typing import TypedDict, cast
+from typing import TypedDict
 
 import numpy as np
 import optuna
 from optuna.trial import FrozenTrial, Trial
 from sklearn import model_selection
 from sklearn.base import clone
-from sklearn.model_selection import BaseCrossValidator, train_test_split
+from sklearn.model_selection import BaseCrossValidator
 from sklearn.utils import _safe_indexing
 
 from configurable_automl_engine.common.bbc_cv import BBC_MAX_OOF_CELLS
@@ -96,52 +96,6 @@ def _build_scorer(name: str) -> Scorer:
         return as_scorer(get_scorer_object(name))
     except Exception as err:
         raise HyperoptError(f"Unknown metric name: '{name}'") from err
-
-
-def _can_stratify(y: object) -> bool:
-    """Determine whether stratification is possible for the y vector."""
-    # np.asarray guarantees a plain np.ndarray and np.dtype for mypy (no ExtensionArray/Dtype)
-    arr = np.asarray(y)
-
-    if arr.ndim != 1:
-        return False
-
-    uniq = np.unique(arr)
-    return uniq.size <= 15 and (
-        np.issubdtype(arr.dtype, np.integer) or np.issubdtype(arr.dtype, np.bool_)
-    )
-
-
-def _split_train_test(
-    X: Frame, y: Target, *, test_size: float = 0.2, random_state: int | None = 42
-) -> tuple[Frame, Frame, Target, Target]:
-    """Split data into train and test sets with automatic stratification.
-
-    Args:
-        X: Feature matrix.
-        y: Target vector.
-        test_size: Test set fraction. Defaults to 0.2.
-        random_state: Random number generator seed. Defaults to 42."""
-    strat = y if _can_stratify(y) else None
-    try:
-        return cast(
-            tuple[Frame, Frame, Target, Target],
-            train_test_split(
-                X,
-                y,
-                test_size=test_size,
-                shuffle=True,
-                random_state=random_state,
-                stratify=strat,
-            ),
-        )
-    except ValueError:
-        return cast(
-            tuple[Frame, Frame, Target, Target],
-            train_test_split(
-                X, y, test_size=test_size, shuffle=True, random_state=random_state
-            ),
-        )
 
 
 def _evaluate_with_intermediate_reports(

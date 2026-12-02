@@ -53,9 +53,8 @@ from configurable_automl_engine.validation import RANDOM_STATE
 def _zero_trainer(prepared):
     """A mock trainer without OOF predictions, shaped to the prepared data.
 
-    The mock must be aligned with the data (so ``_oof_score_in_user_metric``
-    can attempt the estimate) and expose the attributes the report assembly
-    touches.
+    The mock must be aligned with the data (so the OOF estimate can be
+    attempted) and expose the attributes the report assembly touches.
     """
     trainer = MagicMock()
     trainer.additional_scores = {}

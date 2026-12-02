@@ -114,10 +114,6 @@ SPARSE_UNSUPPORTED_ALGORITHMS: frozenset[str] = frozenset(
 )
 
 
-#: Supported Gaussian process kernel families for the ``kernel_type``
-#: hyperparameter (the small HPO search space of GPR).
-GPR_KERNEL_TYPES: tuple[str, ...] = ("rbf", "matern", "rational_quadratic")
-
 _DEFAULT_BOUNDS = (1e-3, 1e3)
 
 

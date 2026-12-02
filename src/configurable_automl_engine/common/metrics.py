@@ -248,10 +248,6 @@ def reset_pooled_fallback_warnings() -> None:
         _pooled_fallback_warned.clear()
 
 
-class NRMSEZeroRangeError(ValueError):
-    """Raised when y_true has zero range inside a CV-split."""
-
-
 def _global_nrmse(y_true: Array, y_pred: Array, target_range: float) -> float:
     """Compute the global normalized RMSE
     using a fixed range.

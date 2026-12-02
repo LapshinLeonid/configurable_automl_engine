@@ -37,6 +37,9 @@ jobs:
       - name: Check formatting with Ruff
         run: ruff format --check src/ configurable-automl-contracts/src/
 
+      - name: Check for dead code with Vulture
+        run: vulture src scripts/vulture_whitelist.py --min-confidence 60
+
       - name: Check function size budget
         run: python scripts/check_function_size.py
 

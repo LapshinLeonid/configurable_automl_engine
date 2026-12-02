@@ -15,7 +15,6 @@ from configurable_automl_engine.common.metrics import (
     to_user_value,
     user_direction,
     warn_pooled_fallback_once,
-    NRMSEZeroRangeError,
     _global_nrmse,
     get_global_nrmse_scorer,
 )
@@ -57,7 +56,7 @@ def test_nrmse_normal_case():
 
 
 def test_nrmse_zero_range_coverage():
-    """Covers the Error class and the denom < 1e-6 branch."""
+    """Covers the zero-range branch."""
     y_true = np.array([1, 1, 1])  # Constant target, range = 0
     y_pred = np.array([1, 2, 3])
 
@@ -68,12 +67,6 @@ def test_nrmse_zero_range_coverage():
     # An exact prediction on a constant target is perfect: NRMSE = 0.0,
     # the error-metric counterpart of R² = 1.0 (sklearn force_finite).
     assert nrmse(y_true, np.array([1, 1, 1])) == 0.0
-
-    # Cover the NRMSEZeroRangeError class declaration
-    # Just instantiate it so coverage tools count the line as executed
-    err = NRMSEZeroRangeError("Target range is too small")
-    assert isinstance(err, ValueError)
-    assert str(err) == "Target range is too small"
 
 
 # Test registries and helpers

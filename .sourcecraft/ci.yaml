@@ -397,6 +397,13 @@ workflows:
               - |
                 echo ""
                 echo "═══════════════════════════════════════════════════════════════"
+                echo "  1b. DEAD CODE CHECK (Vulture)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m vulture src scripts/vulture_whitelist.py --min-confidence 60
+                echo "✅ Vulture: no dead code found"
+              - |
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
                 echo "  2. IMPORT LAYERS CHECK (import-linter)"
                 echo "═══════════════════════════════════════════════════════════════"
                 # `lint-imports` is the console script of import-linter; call
@@ -414,11 +421,17 @@ workflows:
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
 
-          # The full engine suite needs more than the 1200 second cube limit,
-          # so the root test modules are split into two alphabetical shards.
-          # Both shards use parallel coverage mode; ``coverage-report`` merges
-          # their data files before evaluating the threshold.
+          # The engine suite does not fit into a single cube (1200 second
+          # limit), so it runs as three shards inside this task. The cubes
+          # share the task workspace and execute one by one in declaration
+          # order (A, then B, then C), which keeps the per-shard coverage
+          # data files in one place for ``coverage-report``. The heavy root
+          # ``tests/test_[n-z]*.py`` modules are split by range: shard B runs
+          # ``n-r`` and shard C runs ``s-z``. Every shard uses coverage's
+          # parallel mode, and ``coverage-report`` waits for all of them
+          # before merging the data files and evaluating the threshold.
           - name: run-tests-a
+            needs: [lint-and-typecheck]
             script:
               - |
                 set -e
@@ -434,6 +447,7 @@ workflows:
                   --ignore-glob='tests/test_[n-z]*.py' tests
 
           - name: run-tests-b
+            needs: [lint-and-typecheck]
             script:
               - |
                 set -e
@@ -444,9 +458,25 @@ workflows:
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
                   --ignore=tests/engine --ignore=tests/mutation \
-                  --ignore-glob='tests/test_[a-m]*.py' tests
+                  --ignore-glob='tests/test_[a-m]*.py' \
+                  --ignore-glob='tests/test_[s-z]*.py' tests
+
+          - name: run-tests-c
+            needs: [lint-and-typecheck]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  4c. RUN TESTS AND COVERAGE (Pytest, shard C)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/engine --ignore=tests/mutation \
+                  --ignore-glob='tests/test_[a-r]*.py' tests
 
           - name: run-refactor-safety-net
+            needs: [lint-and-typecheck]
             script:
               - |
                 set -e
@@ -457,10 +487,11 @@ workflows:
                 python3.11 -m coverage run --parallel-mode -m pytest \
                   tests/test_refactor_safety_net.py
 
-          # The test cubes run in parallel coverage mode: every process writes
-          # its own data file, so they must be merged before the report and
-          # the 90% threshold are evaluated.
+          # Every test cube records coverage in coverage's parallel mode:
+          # each process writes its own data file, so all data files must be
+          # merged before the report and the 90% threshold are evaluated.
           - name: coverage-report
+            needs: [run-tests-a, run-tests-b, run-tests-c, run-refactor-safety-net]
             script:
               - |
                 set -e
@@ -475,6 +506,7 @@ workflows:
           # The engine must work with the contract installed from the built
           # wheel, not only with the editable source checkout.
           - name: engine-contract-integration
+            needs: [coverage-report]
             script:
               - |
                 set -e

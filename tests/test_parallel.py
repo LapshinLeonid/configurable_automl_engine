@@ -49,6 +49,7 @@ from configurable_automl_engine.training_engine.parallel_transport import (
 )
 from configurable_automl_engine.training_engine.parallel_worker import (
     _StartSignal,
+    _mark_worker_start,
     _worker_proxy,
 )
 
@@ -1412,21 +1413,23 @@ def test_run_parallel_processes_completed_results_survive_restart():
 # --- _StartSignal: the side-channel now records the worker PID ---
 
 
-def test_start_signal_records_pid():
+def test_start_signal_records_pid(monkeypatch):
     """The side-channel stores the start timestamp AND the worker PID."""
     sig = _StartSignal()
     try:
         assert sig.read() == -1.0  # not started yet
         assert sig.read_pid() == 0
-        sig.mark_start(123.0)
-        sig.mark_pid(456)
+        monkeypatch.setattr(f"{WORKER_PATH}.time.time", lambda: 123.0)
+        monkeypatch.setattr(f"{WORKER_PATH}.os.getpid", lambda: 456)
+        _mark_worker_start(sig.name)
         assert sig.read() == 123.0
         assert sig.read_pid() == 456
         # The PID lives in an int64 buffer, not a float64 one: values above
         # 2**53 are not exactly representable as float64 and would be
         # rounded.
         big_pid = 2**53 + 1
-        sig.mark_pid(big_pid)
+        monkeypatch.setattr(f"{WORKER_PATH}.os.getpid", lambda: big_pid)
+        _mark_worker_start(sig.name)
         assert sig.read_pid() == big_pid
     finally:
         sig.close()

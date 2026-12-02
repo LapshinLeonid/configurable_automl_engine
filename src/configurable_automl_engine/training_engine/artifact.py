@@ -357,15 +357,6 @@ def _pooled_raw_oof_metric(
         return None
 
 
-def _oof_score_in_user_metric(
-    metric_user: str,
-    trainer: ModelTrainer,
-    y: Series,
-) -> float | None:
-    """Compute the comparison metric on the final pipeline's OOF channel."""
-    return _oof_score_with_std_in_user_metric(metric_user, trainer, y)[0]
-
-
 def _rmse_user_repeat_values(
     metric_user: str, oof_repeat_scores: object
 ) -> list[float]:

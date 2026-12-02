@@ -63,14 +63,6 @@ class _StartSignal:
         self._signal = np.ndarray((1,), dtype=_START_SIGNAL_DTYPE, buffer=self._shm.buf)
         self._signal[0] = (-1.0, 0)  # "not started yet"
 
-    def mark_start(self, value: float) -> None:
-        """Record the timestamp of the task's actual start."""
-        self._signal[0]["start"] = value
-
-    def mark_pid(self, pid: int) -> None:
-        """Record the PID of the worker process executing the task."""
-        self._signal[0]["pid"] = pid
-
     def read(self) -> float:
         """Return the start timestamp (``-1.0`` — the task has not started yet)."""
         return float(self._signal[0]["start"])

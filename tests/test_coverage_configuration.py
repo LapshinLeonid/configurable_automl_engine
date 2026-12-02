@@ -71,12 +71,20 @@ def test_sourcecraft_ci_combines_parallel_data_before_reporting() -> None:
         for name, script in scripts.items()
         if name == "run-tests" or name.startswith("run-tests-")
     }
-    assert engine_test_cubes
+    assert set(engine_test_cubes) == {
+        "run-tests-a",
+        "run-tests-b",
+        "run-tests-c",
+    }
     assert all(
         "coverage run --parallel-mode -m pytest" in script
         for script in engine_test_cubes.values()
     )
     assert "coverage run --parallel-mode -m pytest" in scripts["run-refactor-safety-net"]
+
+    cubes_by_name = {cube["name"]: cube for cube in cubes}
+    report_needs = set(cubes_by_name["coverage-report"]["needs"])
+    assert report_needs == set(engine_test_cubes) | {"run-refactor-safety-net"}
 
     report = scripts["coverage-report"]
     assert report.index("coverage combine") < report.index("coverage report")

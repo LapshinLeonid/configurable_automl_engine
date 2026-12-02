@@ -241,15 +241,6 @@ DEFAULT_SPACES: dict[str, dict[str, SearchSpaceEntry]] = {
     },
 }
 
-# A projection of DEFAULT_SPACES keys. An informational summary of parameters
-# with default search spaces. NOT used by configuration validation:
-# the allowed hyperparameter set is determined by the estimator constructor
-# signature (models.get_allowed_hyperparameters), so parameters outside this
-# registry (e.g. min_samples_split) are also allowed if the estimator accepts them.
-ALGO_HYPERPARAMETER_REGISTRY: dict[str, set[str]] = {
-    algo: set(params.keys()) for algo, params in DEFAULT_SPACES.items()
-}
-
 DATA_DEPENDENT_CONSTRAINTS: dict[str, str] = {
     "n_neighbors": "n_samples_minus_one",
     "min_samples_leaf": "n_samples",

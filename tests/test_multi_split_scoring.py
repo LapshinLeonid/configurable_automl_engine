@@ -34,7 +34,6 @@ from configurable_automl_engine.trainer_state import ValidationScores
 from configurable_automl_engine.training_engine import artifact as artifact_mod
 from configurable_automl_engine.training_engine.artifact import (
     _build_trainer,
-    _oof_score_in_user_metric,
 )
 from configurable_automl_engine.training_engine.component import train_best_model
 from configurable_automl_engine.training_engine.config_parser import Config, GeneralCfg
@@ -294,27 +293,6 @@ def test_representative_oof_vector_prefers_repeat_closest_to_aggregate(
     )
 
 
-def test_result_oof_score_uses_aggregated_rmse() -> None:
-    X, y = _frame(n_samples=60)
-    trainer = ModelTrainer(
-        algorithm="ridge",
-        metric="neg_root_mean_squared_error",
-        random_state=42,
-        validation_strategy="k_fold",
-        n_folds=3,
-        n_repeats=3,
-        split_aggregation="mean",
-    ).fit(X, y)
-
-    result_oof = _oof_score_in_user_metric("rmse", trainer, y)
-
-    assert trainer.oof_score_ is not None
-    assert result_oof == pytest.approx(trainer.oof_score_)
-    assert _oof_score_in_user_metric(
-        "neg_root_mean_squared_error", trainer, y
-    ) == pytest.approx(trainer.oof_score_)
-
-
 def test_end_to_end_result_oof_score_matches_score(tmp_path: Path) -> None:
     cfg_file = tmp_path / "cfg.yaml"
     cfg_file.write_text(
@@ -443,19 +421,6 @@ def test_all_repeats_without_oof_give_no_oof_score(
     assert scores.repeat_scores is not None
     assert all(np.isnan(value) for value in scores.repeat_scores)
     assert np.isnan(scores.val_score)
-
-    class _Trainer:
-        oof_score_ = scores.oof_score
-        oof_repeat_scores_ = scores.oof_repeat_scores
-        oof_predictions_by_repeat_ = scores.oof_predictions_by_repeat
-        oof_predictions_ = scores.oof_predictions
-        split_aggregation = "median"
-
-    assert _oof_score_in_user_metric("rmse", _Trainer(), y) is None
-    assert (
-        _oof_score_in_user_metric("neg_root_mean_squared_error", _Trainer(), y) is None
-    )
-
 
 def test_all_repeats_failed_raise_the_primary_failure() -> None:
     X, y = _frame()

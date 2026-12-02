@@ -47,7 +47,7 @@ from configurable_automl_engine.feature_selection import FeatureSelector
 from configurable_automl_engine.oversampling import DataOversampler
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.tuner import HPO_WORST_SCORE, HyperoptError, optimize
-from configurable_automl_engine.hpo.evaluation import _build_scorer, _can_stratify
+from configurable_automl_engine.hpo.evaluation import _build_scorer
 from configurable_automl_engine.hpo.search_space import _apply_dynamic_space
 from configurable_automl_engine.hpo.trial_pipeline import _missing_indicator_enabled
 
@@ -553,28 +553,6 @@ def test_optimize_pure_numeric_builds_preprocessor(toy_data):
     assert isinstance(num_pipeline.named_steps["scaler"], StandardScaler)
 
 
-def test_can_stratify_negative():
-    """Checks the conditions under which stratification is impossible (lines 182-183)."""
-    # Many unique values (regression)
-    y_reg = np.linspace(0, 1, 100)
-    assert hpo_evaluation._can_stratify(y_reg) is False
-
-    # Multi-dimensional y
-    y_multi = np.zeros((10, 2))
-    assert hpo_evaluation._can_stratify(y_multi) is False
-
-
-def test_split_train_test_fallback():
-    """Checks the fallback in train_test_split when stratification fails (lines 194-196)."""
-    # Create a situation where stratification is impossible because a class has 1 instance
-    X = np.random.rand(10, 2)
-    y = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
-
-    # The method must complete without errors, catching the ValueError internally
-    res = hpo_evaluation._split_train_test(X, y, test_size=0.5)
-    assert len(res) == 4
-
-
 def test_optimize_pruning(toy_data):
     """
     Covers the exception handling block in _objective.
@@ -762,14 +740,6 @@ def test_apply_dynamic_space_float_log_rejects_non_positive_low(log_space_entry)
 def test_build_scorer_error():
     with pytest.raises(HyperoptError, match="Unknown metric name"):
         _build_scorer("non_existent_metric_name_123")
-
-
-def test_can_stratify_pandas():
-    y_series = pd.Series([0, 1, 0, 1])
-    assert _can_stratify(y_series) is True
-
-    y_df = pd.DataFrame({"target": [0, 1, 0, 1]})
-    assert _can_stratify(y_df) is False  # Because ndim != 1 for a DF with 1 column (usually)
 
 
 def test_optimize_train_test_split_mode(toy_data):
