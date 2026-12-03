@@ -505,14 +505,33 @@ workflows:
                 python3.11 -m coverage report
                 python3.11 -m coverage xml
 
-          # The engine must work with the contract installed from the built
-          # wheel, not only with the editable source checkout.
+      # The contract-wheel install check only needs the repository sources:
+      # it builds both distributions and exercises the engine from the built
+      # wheels. It does not read coverage data, so it runs as its own task in
+      # parallel with ``run-quality-checks`` instead of extending the critical
+      # path after ``coverage-report``. Tasks run on separate workers, hence
+      # the cube installs the project dependencies itself.
+      - name: engine-contract-integration
+        cubes:
           - name: engine-contract-integration
-            needs: [coverage-report]
             script:
               - |
                 set -e
+                bash scripts/setup_python311.sh
+                python3.11 --version
+                python3.11 -m pip install --upgrade pip
+                python3.11 -m pip install --ignore-installed blinker
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
                 python3.11 -m pip install build
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  ENGINE INSTALL FROM BUILT CONTRACT WHEEL"
+                echo "═══════════════════════════════════════════════════════════════"
+                # The engine must work with the contract installed from the
+                # built wheel, not only with the editable source checkout.
                 REPO_DIR="$(pwd)"
                 VERSION=$(python3.11 -c "import tomllib; print(tomllib.load(open('configurable-automl-contracts/pyproject.toml', 'rb'))['project']['version'])")
                 rm -rf configurable-automl-contracts/dist dist/engine

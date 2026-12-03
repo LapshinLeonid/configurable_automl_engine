@@ -579,7 +579,26 @@ def test_sourcecraft_installs_python_311_through_the_shared_script(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     assert "add-apt-repository" not in sourcecraft_text
-    assert sourcecraft_text.count("bash scripts/setup_python311.sh") == 9
+    document = load_document(sourcecraft_text)
+    python_tasks = [
+        task
+        for workflow in document["workflows"].values()  # type: ignore[union-attr]
+        for task in workflow["tasks"]  # type: ignore[index]
+        if any(
+            "python3.11" in script
+            for cube in task["cubes"]  # type: ignore[index]
+            for script in cube["script"]
+        )
+    ]
+    assert python_tasks
+    assert all(
+        any(
+            "bash scripts/setup_python311.sh" in script
+            for cube in task["cubes"]  # type: ignore[index]
+            for script in cube["script"]
+        )
+        for task in python_tasks
+    )
     assert guard.check_sourcecraft_ci(sourcecraft_text) == []
 
 

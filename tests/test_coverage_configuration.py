@@ -89,3 +89,31 @@ def test_sourcecraft_ci_combines_parallel_data_before_reporting() -> None:
     report = scripts["coverage-report"]
     assert report.index("coverage combine") < report.index("coverage report")
     assert report.index("coverage report") < report.index("coverage xml")
+
+
+def test_engine_contract_integration_runs_in_its_own_task() -> None:
+    """The built-wheel smoke check runs in parallel without coverage data."""
+    workflow = _load_workflow(REPO_ROOT / ".sourcecraft" / "ci.yaml")
+    tasks = {
+        task["name"]: task for task in workflow["workflows"]["quality-checks"]["tasks"]
+    }
+
+    quality_cube_names = {
+        cube["name"] for cube in tasks["run-quality-checks"]["cubes"]
+    }
+    assert "engine-contract-integration" not in quality_cube_names
+
+    engine_task = tasks["engine-contract-integration"]
+    assert len(engine_task["cubes"]) == 1
+    cube = engine_task["cubes"][0]
+    assert "coverage-report" not in cube.get("needs", [])
+
+    script = "\n".join(cube["script"])
+    assert "bash scripts/setup_python311.sh" in script
+    assert "pip install -e configurable-automl-contracts" in script
+    assert 'pip install -e ".[all,test]"' in script
+    assert "pip install build" in script
+    assert "scripts/smoke_engine_install.py" in script
+    assert "--expected-contract-version" in script
+    assert "--import-matrix" in script
+    assert "--forbid-source-root" in script
