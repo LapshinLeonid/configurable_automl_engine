@@ -606,7 +606,7 @@ def test_get_effective_train_size_integer_test_size():
 
 def test_tuner_passes_n_features_for_auto(monkeypatch):
     """optimize() must forward P=X.shape[1] to make_cv / get_effective_train_size."""
-    from unittest.mock import MagicMock
+    from sklearn.dummy import DummyRegressor
 
     from configurable_automl_engine import tuner
     from configurable_automl_engine.hpo import evaluation as hpo_evaluation
@@ -644,7 +644,9 @@ def test_tuner_passes_n_features_for_auto(monkeypatch):
     monkeypatch.setattr(
         hpo_evaluation, "get_scorer_object", lambda *a, **k: lambda *x: 0.5
     )
-    monkeypatch.setattr(hpo_runner, "create_model", lambda *a, **k: MagicMock())
+    # A real lightweight estimator keeps ``sklearn.clone`` cheap; a bare mock
+    # makes clone walk the whole mock tree.
+    monkeypatch.setattr(hpo_runner, "create_model", lambda *a, **k: DummyRegressor())
     monkeypatch.setattr(
         hpo_evaluation.model_selection, "cross_val_score", lambda *a, **k: [0.5, 0.5]
     )

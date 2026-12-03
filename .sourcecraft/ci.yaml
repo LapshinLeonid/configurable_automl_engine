@@ -384,8 +384,8 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m ruff check src/ configurable-automl-contracts/src/
                 python3.11 -m ruff format --check src/ configurable-automl-contracts/src/
-                python3.11 -m ruff check scripts/check_function_size.py
-                python3.11 -m ruff format --check scripts/check_function_size.py
+                python3.11 -m ruff check scripts/check_function_size.py scripts/check_train_result_typing.py
+                python3.11 -m ruff format --check scripts/check_function_size.py scripts/check_train_result_typing.py
                 echo "✅ Ruff: no issues found"
               - |
                 echo ""
@@ -418,6 +418,8 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m mypy src --install-types --non-interactive
                 python3.11 -m mypy scripts/check_function_size.py
+                python3.11 -m mypy scripts/check_train_result_typing.py
+                python3.11 scripts/check_train_result_typing.py
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
 

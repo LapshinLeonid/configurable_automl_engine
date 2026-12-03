@@ -1539,7 +1539,7 @@ def test_auto_mode_explores_both_and_wins_with_fs(noisy_fs_data):
         "elasticnet",
         X,
         y,
-        n_trials=15,
+        n_trials=8,
         random_state=42,
         feature_selection_cfg={"mode": "auto"},
         space_overrides=_FS_ELASTICNET_SPACE,

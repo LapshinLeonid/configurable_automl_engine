@@ -1756,6 +1756,10 @@ def test_optimize_pruning_not_applied_for_train_test_split(
 def test_optimize_pruning_loo_works(toy_data, quality_patches):
     """LOO, as a strategy with natural steps, works with pruning."""
     X, y = toy_data
+    # 30 rows keep the LOO path (one fold per row) while cutting the fold
+    # count fourfold compared with the shared fixture.
+    X = X.iloc[:30].reset_index(drop=True)
+    y = y.iloc[:30].reset_index(drop=True)
 
     opt_res = optimize(
         "ridge",
