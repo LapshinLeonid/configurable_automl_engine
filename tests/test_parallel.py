@@ -10,6 +10,7 @@ import concurrent.futures
 import pandas as pd
 import numpy as np
 import os
+from pathlib import Path
 from multiprocessing import shared_memory
 import unittest
 
@@ -2275,9 +2276,10 @@ if __name__ == "__main__":
 
 def test_shm_backing_path_uses_dev_shm(monkeypatch):
     """The check targets /dev/shm when it exists (Linux layout)."""
+    shm_path = Path("/dev/shm")
     monkeypatch.setattr(
         "pathlib.Path.exists",
-        lambda self: str(self) == "/dev/shm",
+        lambda self: self == shm_path,
     )
     assert shared_frame._shm_backing_path() == "/dev/shm"
 
