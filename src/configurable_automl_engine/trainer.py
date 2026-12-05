@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from typing import cast
 
@@ -52,14 +52,9 @@ from configurable_automl_engine.common.datetime_features import (
 from configurable_automl_engine.common.definitions import (
     SerializationFormat,
     TargetTransform,
-    ValidationStrategy,
 )
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.metrics import register_custom_metrics
-from configurable_automl_engine.common.settings import (
-    InputPolicies,
-    OversamplingSettings,
-)
 from configurable_automl_engine.common.types import (
     Array,
     BoolArray,
@@ -82,7 +77,6 @@ from configurable_automl_engine.isotonic import (
 )
 from configurable_automl_engine.preprocessing import validate_target_for_transform
 from configurable_automl_engine.preprocessing_presets import (
-    PreprocessingOverride,
     PreprocessingPreset,
 )
 
@@ -102,7 +96,6 @@ from .trainer_data import (
     prepare_predict_input,
 )
 from .trainer_feature_selection import _resolve_feature_selection_active
-from .trainer_params import build_trainer_settings as _build_settings
 from .trainer_quick import run_train_model
 from .trainer_scoring import StepsFactory, score_on_validation_splits
 from .trainer_state import (
@@ -243,184 +236,19 @@ class ModelTrainer(TrainerViewMixin):
         lock (threading.RLock): Recursive lock for thread-safe training.
     """
 
-    def __init__(
-        self,
-        algorithm: str = "elasticnet",
-        hyperparams: ParamsInput | None = None,
-        metric: str = "r2",
-        random_state: int | None = 42,
-        data_oversampling: bool = False,
-        data_oversampling_multiplier: float = 1.0,
-        data_oversampling_algorithm: str = "random",
-        data_oversampling_target_bins: int = 8,
-        data_oversampling_add_noise: bool = False,
-        data_oversampling_noise_level: float = 0.01,
-        serialization_format: SerializationFormat = SerializationFormat.pickle,
-        categorical_features: list[str] | None = None,
-        numerical_features: list[str] | None = None,
-        id_column: str | None = None,
-        encoding_strategy: str = "one_hot",
-        additional_metrics: Iterable[str] | None = None,
-        custom_metrics: Mapping[str, CustomMetricSpec | Mapping[str, object]]
-        | None = None,
-        preprocessing_override: PreprocessingOverride | ParamsInput | None = None,
-        high_cardinality_threshold: int | None = 50,
-        high_cardinality_encoding: str | None = "frequency",
-        hashing_n_components: int = 16,
-        target_encoding_smoothing: float = 20.0,
-        target_encoding_fallback: float | None = None,
-        feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None = None,
-        feature_selection_active: bool | None = None,
-        validation_strategy: ValidationStrategy | str = "auto",
-        n_folds: int = 5,
-        test_size: float = 0.2,
-        inf_policy: str = "as_missing",
-        datetime_policy: str = "expand",
-        drop_id_like_columns: bool = False,
-        warn_id_like: bool = True,
-        target_transform: TargetTransform | str = TargetTransform.none,
-        target_transform_skew_threshold: float | None = None,
-        n_repeats: int = 1,
-        split_aggregation: str = "median",
-        _allow_auto_target_transform: bool = False,
-    ):
-        """Initialize the trainer with model parameters and preprocessing
-        settings.
+    def __init__(self, settings: TrainerSettings) -> None:
+        """Initialize the trainer from validated settings.
 
         Args:
-            feature_selection_cfg: Object or dict of feature selection settings
-                (method, percentile, min_features, etc.). ``None`` —
-                ``FeatureSelectionCfg()`` (mode='disabled', selection off).
-            feature_selection_active: Explicit boolean flag of selection activity
-                (takes precedence over the mode from ``feature_selection_cfg``).
-                It is passed by an external HPO loop that has already decided
-                whether selection is needed. ``None`` — the decision is made
-                based on the configuration.
-            validation_strategy: Validation strategy for the final model
-                ('train_test_split', 'k_fold', 'loo' or 'auto'). Strings are
-                normalized via ``validation.norm_val_method`` (a single source
-                shared with HPO). Defaults to 'auto' — the same default as
-                ``general.validation_strategy`` and ``tuner.optimize``.
-            n_folds: Number of folds for the 'k_fold' strategy (>= 2).
-            test_size: Size of the hold-out part: a fraction in (0, 1) or an
-                integer number of rows (as in sklearn ``train_test_split``).
-                Defaults to 0.2.
-            inf_policy: Policy for ±inf values in numeric features:
-                ``"as_missing"`` (default) — replace with NaN and warn;
-                ``"error"`` — reject with ValueError.
-            datetime_policy: Policy for datetime/timedelta columns:
-                ``"expand"`` (default) — replace with derived components and
-                warn; ``"drop"`` — drop with a warning; ``"error"`` — reject.
-            drop_id_like_columns: Whether ID-like columns are dropped (default
-                ``False`` — they are only reported with a WARNING).
-            warn_id_like: Whether the ID-like WARNING is emitted (default
-                ``True``). Set to ``False`` when the diagnostics have already
-                been reported by the pipeline entry point (``prepare_dataset``)
-                to avoid duplicate warnings on the engine path.
-            target_transform: Transformation of the target ``y`` inside the
-                ``model`` step (``TransformedTargetRegressor``): the model
-                is trained on the transformed ``y`` and ``predict`` returns
-                values in the original scale. ``"none"`` (default) — off;
-                ``"log1p"`` requires ``min(y) > -1``, ``"boxcox"`` requires
-                ``min(y) > 0`` (a ``ValueError`` from ``fit()`` on a domain
-                violation), ``"yeo-johnson"`` — any real ``y``. See
-                "Target transformation" in API_REFERENCE.md. ``"auto"`` is
-                accepted only from the engine's no-hold-out mode (the
-                fold-local resolution).
-            target_transform_skew_threshold: The ``|skew(y)|`` threshold of
-                the ``'auto'`` decision (``None`` — the module default;
-                must be strictly positive). Only used with ``'auto'``.
-            n_repeats: Number of repeated validation splits (>= 1). With
-                ``n_repeats > 1`` the base validation strategy is re-drawn
-                with the deterministic seeds ``random_state + r`` and the
-                per-repeat estimates are combined by ``split_aggregation``;
-                ``1`` (default) — a single split.
-            split_aggregation: How the per-repeat estimates are combined:
-                ``'median'`` (default, robust to one degenerate repeat) or
-                ``'mean'``. Used only when ``n_repeats > 1``.
-            _allow_auto_target_transform: Engine-internal: enables the
-                ``'auto'`` placeholder above (direct callers keep the strict
-                contract).
+            settings: The validated trainer settings. Build them with
+                ``trainer_params.build_trainer_settings`` from a
+                ``trainer_params.TrainerConfig`` (the engine and the direct
+                callers both go through that single builder, so the defaults
+                and the validation live in exactly one place).
         """
-        # The constructor arguments are validated immediately (invalid values
-        # are rejected before expensive training) and kept as one frozen
-        # settings object.
-        settings = _build_settings(
-            algorithm=algorithm,
-            hyperparams=hyperparams,
-            metric=metric,
-            random_state=random_state,
-            serialization_format=serialization_format,
-            categorical_features=categorical_features,
-            numerical_features=numerical_features,
-            id_column=id_column,
-            encoding_strategy=encoding_strategy,
-            high_cardinality_threshold=high_cardinality_threshold,
-            high_cardinality_encoding=high_cardinality_encoding,
-            hashing_n_components=hashing_n_components,
-            target_encoding_smoothing=target_encoding_smoothing,
-            target_encoding_fallback=target_encoding_fallback,
-            additional_metrics=additional_metrics,
-            custom_metrics=custom_metrics,
-            preprocessing_override=preprocessing_override,
-            feature_selection_cfg=feature_selection_cfg,
-            feature_selection_active=feature_selection_active,
-            validation_strategy=validation_strategy,
-            n_folds=n_folds,
-            test_size=test_size,
-            oversampling=OversamplingSettings(
-                enable=data_oversampling,
-                multiplier=data_oversampling_multiplier,
-                algorithm=data_oversampling_algorithm,
-                target_bins=data_oversampling_target_bins,
-                add_noise=data_oversampling_add_noise,
-                noise_level=data_oversampling_noise_level,
-            ),
-            policies=InputPolicies(
-                inf_policy=inf_policy,
-                datetime_policy=datetime_policy,
-                drop_id_like_columns=drop_id_like_columns,
-            ),
-            warn_id_like=warn_id_like,
-            target_transform=target_transform,
-            target_transform_skew_threshold=target_transform_skew_threshold,
-            n_repeats=n_repeats,
-            split_aggregation=split_aggregation,
-            allow_auto_target_transform=_allow_auto_target_transform,
-        )
-        self._init_from_settings(settings)
+        self._install_settings(settings)
 
-    @classmethod
-    def from_settings(cls, settings: TrainerSettings) -> ModelTrainer:
-        """Build a trainer from an already validated settings object.
-
-        This is the preferred constructor when the caller has a
-        :class:`~configurable_automl_engine.trainer_state.TrainerSettings`
-        (for example one built by ``trainer_params.build_trainer_settings``
-        or restored from a run configuration). The settings are used as-is:
-        no defaults are filled in and no validation is repeated, so the
-        values have exactly one source.
-
-        Args:
-            settings: The validated trainer settings.
-
-        Returns:
-            ModelTrainer: A trainer whose mutable fit state is empty.
-
-        Raises:
-            TrainingError: If ``settings`` is not a ``TrainerSettings``
-                instance.
-        """
-        if not isinstance(settings, TrainerSettings):
-            raise TrainingError(
-                "settings must be a TrainerSettings instance, got "
-                f"{type(settings).__name__}"
-            )
-        trainer = cls.__new__(cls)
-        trainer._init_from_settings(settings)
-        return trainer
-
-    def _init_from_settings(self, settings: TrainerSettings) -> None:
+    def _install_settings(self, settings: TrainerSettings) -> None:
         """Install validated settings and reset the fit state."""
         self.logger = logging.getLogger(__name__)
         self.lock = threading.RLock()
@@ -592,8 +420,8 @@ class ModelTrainer(TrainerViewMixin):
         Auxiliary keys of the HPO result ``params`` are not model
         hyperparameters: ``use_feature_selection`` (the 'auto' mode
         decision), the data adapter hint ``feature_index`` and the
-        informational ``isotonic_feature`` are popped, so that
-        ``ModelTrainer(hyperparams=res["params"])`` does not fail on the
+        informational ``isotonic_feature`` are popped, so that a trainer
+        configured with ``hyperparams=res["params"]`` does not fail on the
         strict ``create_model`` name check.
         """
         try:

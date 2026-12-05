@@ -47,6 +47,7 @@ from configurable_automl_engine.common.metrics import (
     get_scorer_object,
     pooled_scorer_value,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 COMPARISON_METRICS = [
     "rmse",
@@ -402,10 +403,7 @@ def test_optimize_collects_one_oof_row_per_completed_trial(
 ):
     X, y = reg_data
     res = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        metric=metric,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", metric=metric,
         validation_strategy=method,
         n_folds=5,  # 120 rows -> equal folds: the MAE fold mean equals the pooled MAE
         n_trials=6,
@@ -414,7 +412,7 @@ def test_optimize_collects_one_oof_row_per_completed_trial(
         pruning=pruning,
         fit_best_model=False,
         collect_oof=True,
-    )
+    ))
     assert res is not None
     values = _completed_values(res)
     oof = res.oof_predictions
@@ -443,8 +441,8 @@ def test_optimize_collect_oof_does_not_change_scores(reg_data):
         space_overrides={"ridge": _ridge_space},
         fit_best_model=False,
     )
-    off = hyperopt.optimize("ridge", X, y, **kwargs)
-    on = hyperopt.optimize("ridge", X, y, collect_oof=True, **kwargs)
+    off = hyperopt.optimize("ridge", X, y, make_hpo_request(algo_name="ridge", **kwargs))
+    on = hyperopt.optimize("ridge", X, y, make_hpo_request(algo_name="ridge", collect_oof=True, **kwargs))
     assert off.oof_predictions is None
     assert _completed_values(off) == pytest.approx(_completed_values(on), rel=1e-12)
 

@@ -35,6 +35,7 @@ from configurable_automl_engine.training_engine.config_parser import (
     ValidationStrategy,
 )
 from configurable_automl_engine.hpo.runner import _validate_data
+from tests.trainer_factory import make_trainer
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -439,14 +440,14 @@ def test_fit_rejects_duplicate_columns():
     X = pd.DataFrame(np.ones((4, 3)), columns=["a", "b", "a"])
     y = pd.Series([1.0, 2.0, 3.0, 4.0])
     with pytest.raises(TrainingError, match="duplicate column names"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
 
 def test_fit_inf_error_policy():
     """ModelTrainer.fit honors inf_policy='error'."""
     X = pd.DataFrame({"a": [1.0, np.inf, 3.0, 4.0], "b": [1.0, 2.0, 3.0, 4.0]})
     y = pd.Series([1.0, 2.0, 3.0, 4.0])
-    trainer = ModelTrainer(algorithm="ridge", inf_policy="error")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", inf_policy="error"))
     with pytest.raises(TrainingError, match="[Ii]nfinite"):
         trainer.fit(X, y)
 
@@ -461,7 +462,7 @@ def test_fit_inf_as_missing_default(caplog):
     )
     y = pd.Series(np.arange(20, dtype=float))
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
-        trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+        trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert trainer.val_score is not None
     assert "Infinite values" in caplog.text
 
@@ -480,7 +481,7 @@ def test_fit_datetime_expand(caplog):
     )
     y = pd.Series(np.arange(4.0) * 2.0 + 1.0)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
-        trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+        trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert trainer.val_score is not None
     assert any(name.startswith("ts_") for name in trainer.feature_names or [])
     assert "expanded" in caplog.text
@@ -491,7 +492,7 @@ def test_fit_rejects_constant_target():
     X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]})
     y = pd.Series([5.0, 5.0, 5.0, 5.0])
     with pytest.raises(TrainingError, match="constant"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
 
 def test_fit_datetime_drop(caplog):
@@ -506,7 +507,7 @@ def test_fit_datetime_drop(caplog):
     )
     y = pd.Series(np.arange(4.0) * 2.0 + 1.0)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
-        trainer = ModelTrainer(algorithm="ridge", datetime_policy="drop").fit(X, y)
+        trainer = ModelTrainer(make_trainer(algorithm="ridge", datetime_policy="drop")).fit(X, y)
     assert trainer.val_score is not None
     assert not any(name.startswith("ts_") for name in trainer.feature_names or [])
     assert "dropped" in caplog.text
@@ -519,14 +520,14 @@ def test_fit_datetime_error():
     )
     y = pd.Series(np.arange(4.0))
     with pytest.raises(TrainingError, match="datetime"):
-        ModelTrainer(algorithm="ridge", datetime_policy="error").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge", datetime_policy="error")).fit(X, y)
 
 
 def test_fit_drop_id_like_columns():
     """ModelTrainer.fit drops ID-like columns with drop_id_like_columns=True."""
     X = pd.DataFrame({"id": [f"u{i}" for i in range(50)], "b": np.arange(50.0) * 2.0})
     y = pd.Series(np.arange(50.0) * 2.0 + 1.0)
-    trainer = ModelTrainer(algorithm="ridge", drop_id_like_columns=True).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", drop_id_like_columns=True)).fit(X, y)
     assert trainer.val_score is not None
     assert "id" not in (trainer.feature_names or [])
 
@@ -549,7 +550,7 @@ def test_fit_datetime_expand_name_collision_rejected():
     )
     y = pd.Series(np.arange(4.0) * 2.0 + 1.0)
     with pytest.raises(TrainingError, match="overwrite existing"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
 
 def test_validate_datetime_expand_name_collision_rejected():
@@ -576,7 +577,7 @@ def test_fit_id_like_warning_suppressed_by_default(caplog):
     )
     y = pd.Series(np.arange(30.0) * 2.0 + 3.0)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert caplog.text.count("ID-like") == 1
 
 
@@ -683,8 +684,8 @@ def test_fit_drop_id_like_columns_without_warning():
     """B4: ModelTrainer.fit drops ID-like columns on the engine path (warn off)."""
     X, y = _id_frame()
     trainer = ModelTrainer(
-        algorithm="ridge", drop_id_like_columns=True, warn_id_like=False
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", drop_id_like_columns=True, warn_id_like=False
+    )).fit(X, y)
     assert "id" not in (trainer.feature_names or [])
 
 
@@ -725,7 +726,7 @@ def test_fit_rejects_non_finite_target(bad):
     X = pd.DataFrame({"a": np.arange(6.0)})
     y = pd.Series([1.0, 2.0, bad, 4.0, 5.0, 6.0], name="price")
     with pytest.raises(TrainingError, match="price.*NaN or infinite"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
 
 def test_fit_rejects_non_numeric_target():
@@ -733,7 +734,7 @@ def test_fit_rejects_non_numeric_target():
     X = pd.DataFrame({"a": np.arange(4.0)})
     y = pd.Series(["a", "b", "c", "d"], name="label")
     with pytest.raises(TrainingError, match="must be numeric"):
-        ModelTrainer(algorithm="ridge").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -810,7 +811,7 @@ def test_fit_predict_on_raw_datetime_frame(tmp_path):
     """B3: a trainer fit on raw datetime data predicts on the same raw schema."""
     df = _dt_frame()
     X, y = df.drop(columns=["target"]), df["target"]
-    trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert "ts" in trainer.datetime_expansion_
     preds = trainer.predict(X)
     assert preds.shape == (len(X),)
@@ -826,7 +827,7 @@ def test_fit_predict_on_raw_datetime_frame(tmp_path):
 def test_fit_resets_datetime_expansion_on_refit():
     """A refit on data without datetime columns clears the old expansion."""
     df = _dt_frame()
-    trainer = ModelTrainer(algorithm="ridge").fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(
         df.drop(columns=["target"]), df["target"]
     )
     assert trainer.datetime_expansion_
@@ -836,7 +837,7 @@ def test_fit_resets_datetime_expansion_on_refit():
 
 def test_register_datetime_expansion_merges_and_validates():
     """Upstream expansion is merged; entries from fit take precedence."""
-    trainer = ModelTrainer(algorithm="ridge")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge"))
     trainer.datetime_expansion_ = {"ts": ["ts_year"]}
     trainer.register_datetime_expansion({"ts": ["ts_month"], "d": ["d_days"]})
     assert trainer.datetime_expansion_ == {"ts": ["ts_year"], "d": ["d_days"]}
@@ -848,7 +849,7 @@ def test_predict_unparsable_datetime_raises_training_error():
     """Unparsable raw dates at inference surface as a TrainingError."""
     df = _dt_frame()
     X, y = df.drop(columns=["target"]), df["target"]
-    trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     bad = X.copy()
     bad["ts"] = "garbage"
     with pytest.raises(TrainingError, match="cannot be parsed"):

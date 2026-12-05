@@ -47,6 +47,7 @@ from configurable_automl_engine.hpo.pruning import (
 )
 from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.tuner import HPO_WORST_SCORE, HyperoptError, optimize
+from tests.hpo_spec_factory import make_hpo_request
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -851,16 +852,13 @@ def test_optimize_pooled_fallback_warns_once_with_phase_name(toy_data, caplog):
         patch.object(hpo_runner, "_build_scorer", bare_scorer_factory),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=3,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             phase_name="coarse",
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
         assert opt_res is not None
 
     count = caplog.text.count("Pooled evaluation of the metric is not available")
@@ -1620,10 +1618,7 @@ def test_optimize_pruning_median_prunes_bad_trials(toy_data, quality_patches, ca
 
     with caplog.at_level(logging.INFO):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=4,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -1634,7 +1629,7 @@ def test_optimize_pruning_median_prunes_bad_trials(toy_data, quality_patches, ca
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
         assert opt_res is not None
         model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1656,10 +1651,7 @@ def test_optimize_pruning_hyperband_prunes_bad_trials(
 
     with caplog.at_level(logging.INFO):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=8,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=8,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -1670,7 +1662,7 @@ def test_optimize_pruning_hyperband_prunes_bad_trials(
                 "min_steps": 1,
                 "reduction_factor": 2,
             },
-        )
+        ))
         assert opt_res is not None
         model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1703,10 +1695,7 @@ def test_optimize_pruning_all_trials_pruned_returns_no_results(
 
     with caplog.at_level(logging.INFO):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=4,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -1717,7 +1706,7 @@ def test_optimize_pruning_all_trials_pruned_returns_no_results(
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
         assert opt_res is None
     # The state-counter log: 4 pruned, 0 completed, 0 failed.
     assert "Trial states for algorithm 'ridge'" in caplog.text
@@ -1739,10 +1728,7 @@ def test_optimize_pruning_single_trial_pruned_returns_no_results(
     )
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=1,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -1753,7 +1739,7 @@ def test_optimize_pruning_single_trial_pruned_returns_no_results(
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is None
 
 
@@ -1792,10 +1778,7 @@ def test_optimize_all_trials_failed_returns_no_results(
     mocker.patch.object(study, "optimize")
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=3,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -1806,7 +1789,7 @@ def test_optimize_all_trials_failed_returns_no_results(
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is None
 
 
@@ -1831,10 +1814,7 @@ def test_optimize_pruned_and_failed_mix_returns_no_results(
     mocker.patch.object(study, "optimize")
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -1845,7 +1825,7 @@ def test_optimize_pruned_and_failed_mix_returns_no_results(
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is None
 
 
@@ -1878,10 +1858,7 @@ def test_optimize_pruning_nonfinite_score_uses_worst_score(toy_data, quality_pat
         hpo_evaluation, "_evaluate_with_intermediate_reports", fake_evaluate
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -1892,7 +1869,7 @@ def test_optimize_pruning_nonfinite_score_uses_worst_score(toy_data, quality_pat
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
         assert opt_res is not None
         model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1909,10 +1886,7 @@ def test_optimize_pruning_not_applied_for_train_test_split(
 
     with caplog.at_level(logging.WARNING):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=4,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
             validation_strategy="train_test_split",
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
@@ -1922,7 +1896,7 @@ def test_optimize_pruning_not_applied_for_train_test_split(
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
         assert opt_res is not None
         _model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1941,10 +1915,7 @@ def test_optimize_pruning_loo_works(toy_data, quality_patches):
     y = y.iloc[:30].reset_index(drop=True)
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="loo",
         random_state=42,
         space_overrides={"ridge": _make_quality_space()},
@@ -1954,7 +1925,7 @@ def test_optimize_pruning_loo_works(toy_data, quality_patches):
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1968,10 +1939,7 @@ def test_optimize_pruning_with_initial_params_refine(toy_data, quality_patches):
     X, y = toy_data
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=3,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -1983,7 +1951,7 @@ def test_optimize_pruning_with_initial_params_refine(toy_data, quality_patches):
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is not None
     _model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1996,10 +1964,7 @@ def test_optimize_pruning_two_folds_edge_case(toy_data, quality_patches):
     X, y = toy_data
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="k_fold",
         n_folds=2,
         random_state=42,
@@ -2010,7 +1975,7 @@ def test_optimize_pruning_two_folds_edge_case(toy_data, quality_patches):
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2043,15 +2008,12 @@ def test_optimize_without_pruning_never_reports(toy_data):
         patch.object(hpo_runner.optuna.trial.Trial, "report", report_mock),
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
 
     report_mock.assert_not_called()
 
@@ -2071,15 +2033,12 @@ def test_optimize_disabled_pruning_uses_nop_pruner(toy_data):
         ) as mock_create_study,
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
 
     assert isinstance(mock_create_study.call_args.kwargs["pruner"], NopPruner)
 
@@ -2098,10 +2057,7 @@ def test_optimize_enabled_pruning_uses_configured_pruner(toy_data):
         ) as mock_create_study,
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -2112,7 +2068,7 @@ def test_optimize_enabled_pruning_uses_configured_pruner(toy_data):
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
 
     pruner = mock_create_study.call_args.kwargs["pruner"]
     assert isinstance(pruner, MedianPruner)
@@ -2128,10 +2084,7 @@ def test_optimize_pruned_trials_not_fatal(toy_data, quality_patches, caplog):
     n_trials = 12
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=n_trials,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=n_trials,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -2142,7 +2095,7 @@ def test_optimize_pruned_trials_not_fatal(toy_data, quality_patches, caplog):
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert opt_res is not None
     _model, _params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2264,10 +2217,7 @@ def test_optimize_auto_kfold_pruning_passes_resolved_k():
         ),
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2278,7 +2228,7 @@ def test_optimize_auto_kfold_pruning_passes_resolved_k():
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
 
     assert captured["method"] == "k_fold"
     assert captured["n_folds"] == 10
@@ -2317,10 +2267,7 @@ def test_optimize_auto_kfold_pruning_integration_seven_reports():
         patch.object(hpo_runner.optuna.trial.Trial, "report", fake_report),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2331,7 +2278,7 @@ def test_optimize_auto_kfold_pruning_integration_seven_reports():
                 "min_steps": 1,
                 "n_startup_trials": 5,
             },
-        )
+        ))
         assert opt_res is not None
         _model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2365,21 +2312,15 @@ def test_optimize_auto_pruning_parity_with_cross_val():
         # Without pruning: evaluation via iter_splits(method='k_fold',
         # n_folds=k) in the pooled path (r2 is non-additive).
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
         # With pruning: evaluation via iter_splits(method='k_fold', n_folds=k).
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2390,7 +2331,7 @@ def test_optimize_auto_pruning_parity_with_cross_val():
                 "min_steps": 1,
                 "n_startup_trials": 5,
             },
-        )
+        ))
 
     # Both branches evaluate on the same folds (k=7): the scores do not
     # diverge between the pruning and non-pruning paths.
@@ -2436,10 +2377,7 @@ def test_optimize_auto_no_features_fallback_clamps_n_folds():
         ),
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=1,
             random_state=42,
@@ -2450,7 +2388,7 @@ def test_optimize_auto_no_features_fallback_clamps_n_folds():
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
 
     # Fallback: method='k_fold' (N is enough), the fold count is clamped to 2.
     assert captured["method"] == "k_fold"
@@ -2508,10 +2446,7 @@ def test_optimize_auto_kfold_low_confidence_k2():
         ),
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2522,7 +2457,7 @@ def test_optimize_auto_kfold_low_confidence_k2():
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
 
     assert captured["n_folds"] == 2
 
@@ -2561,10 +2496,7 @@ def test_optimize_explicit_kfold_pruning_keeps_original_n_folds():
         ),
     ):
         optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -2575,7 +2507,7 @@ def test_optimize_explicit_kfold_pruning_keeps_original_n_folds():
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
 
     assert captured["method"] == "k_fold"
     assert captured["n_folds"] == 3
@@ -2600,10 +2532,7 @@ def test_optimize_auto_loo_with_pruning_works():
         patch.object(hpo_runner.optuna.trial.Trial, "report", fake_report),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2614,7 +2543,7 @@ def test_optimize_auto_loo_with_pruning_works():
                 "min_steps": 1,
                 "n_startup_trials": 5,
             },
-        )
+        ))
         assert opt_res is not None
         _model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2668,10 +2597,7 @@ def test_optimize_auto_train_test_split_pruning_not_applied(caplog):
         patch.object(hpo_runner, "_build_scorer", _quality_scorer_factory),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="auto",
             n_folds=5,
             random_state=42,
@@ -2682,7 +2608,7 @@ def test_optimize_auto_train_test_split_pruning_not_applied(caplog):
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
         assert opt_res is not None
         _model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2747,23 +2673,17 @@ def test_optimize_pruning_with_transferred_history(toy_data, quality_patches):
     X, y = toy_data
 
     first = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
         space_overrides={"ridge": _make_quality_space()},
-    )
+    ))
     assert first is not None
     assert len(first.trials) == 4
 
     second = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=43,
@@ -2775,7 +2695,7 @@ def test_optimize_pruning_with_transferred_history(toy_data, quality_patches):
             "n_startup_trials": 2,
         },
         previous_trials=first.trials,
-    )
+    ))
     assert second is not None
     # Only the current phase's own trials (numbers >= the transferred count).
     assert len(second.trials) == 4
@@ -3213,17 +3133,14 @@ def test_optimize_model_failing_one_fold_gets_worst_score(toy_data, caplog):
         ),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             metric="rmse",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             fit_best_model=False,
             space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-        )
+        ))
 
     # The trial completes with the worst score sentinel — it is guaranteed to
     # lose the comparison against every honest model (the orchestrator drops
@@ -3248,10 +3165,7 @@ def test_optimize_trial_stats_counts_mixed_states(toy_data, quality_patches):
     """
     X, y = toy_data
     res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
@@ -3263,7 +3177,7 @@ def test_optimize_trial_stats_counts_mixed_states(toy_data, quality_patches):
             "min_steps": 1,
             "n_startup_trials": 1,
         },
-    )
+    ))
     assert res is not None
     stats = res.trial_stats
     assert stats.n_trials == 4
@@ -3289,15 +3203,12 @@ def test_optimize_trial_stats_pruning_disabled_all_completed(toy_data, quality_p
     """Without pruning every trial completes: n_completed == n_trials."""
     X, y = toy_data
     res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=3,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
         validation_strategy="train_test_split",
         random_state=42,
         fit_best_model=False,
         space_overrides={"ridge": _make_quality_space()},
-    )
+    ))
     assert res is not None
     stats = res.trial_stats
     assert stats.n_trials == 3
@@ -3324,10 +3235,7 @@ def test_optimize_trial_stats_single_trial_pruned_logs_zero_completed(
         caplog.at_level(logging.INFO),
     ):
         res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -3338,7 +3246,7 @@ def test_optimize_trial_stats_single_trial_pruned_logs_zero_completed(
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
     assert res is None
     assert "completed=0, pruned=1, failed=0" in caplog.text
 
@@ -3353,10 +3261,7 @@ def test_optimize_trial_stats_all_pruned_logs_zero_completed(
     )
     with caplog.at_level(logging.INFO):
         res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=4,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -3367,7 +3272,7 @@ def test_optimize_trial_stats_all_pruned_logs_zero_completed(
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
     assert res is None
     assert "Trial states for algorithm 'ridge'" in caplog.text
     assert "completed=0, pruned=4, failed=0" in caplog.text
@@ -3401,15 +3306,12 @@ def test_optimize_trial_stats_all_failed_logs_zero_completed(
     _patch_optimize_to_add_trials(study, [optuna.trial.TrialState.FAIL] * 3)
     with caplog.at_level(logging.INFO):
         res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=3,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
     assert res is None
     assert "completed=0, pruned=0, failed=3" in caplog.text
 
@@ -3431,15 +3333,12 @@ def test_optimize_trial_stats_pruned_failed_mix_logs_zero_completed(
     )
     with caplog.at_level(logging.INFO):
         res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=3,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": _make_quality_space()},
-        )
+        ))
     assert res is None
     assert "completed=0, pruned=2, failed=1" in caplog.text
 
@@ -3453,17 +3352,14 @@ def test_optimize_trial_stats_refine_with_initial_params_counts_enqueued_trial(
     counters."""
     X, y = toy_data
     res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=3,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=42,
         fit_best_model=False,
         initial_params={"quality": 0.9},
         space_overrides={"ridge": _make_quality_space()},
-    )
+    ))
     assert res is not None
     stats = res.trial_stats
     assert stats.n_trials == 3
@@ -3478,26 +3374,20 @@ def test_optimize_trial_stats_previous_trials_not_counted(toy_data):
     n_trials_evaluated)."""
     X, y = toy_data
     first = optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        n_trials=3,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=3,
         random_state=42,
         fit_best_model=False,
-    )
+    ))
     assert first is not None
     assert first.trial_stats.n_trials == 3
     assert first.trial_stats.n_completed == 3
 
     second = optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2,
         random_state=43,
         fit_best_model=False,
         previous_trials=first.trials,
-    )
+    ))
     assert second is not None
     # Only the phase's own trials: the transferred (3) are not counted.
     assert second.trial_stats.n_trials == 2
@@ -3534,10 +3424,7 @@ def test_optimize_trial_stats_nonfinite_scores_count_as_completed(
         hpo_evaluation, "_evaluate_with_intermediate_reports", fake_evaluate
     ):
         res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
@@ -3549,7 +3436,7 @@ def test_optimize_trial_stats_nonfinite_scores_count_as_completed(
                 "min_steps": 1,
                 "n_startup_trials": 1,
             },
-        )
+        ))
     assert res is not None
     assert res.score == HPO_WORST_SCORE
     # The trials completed (with the sentinel) — they are in n_completed.

@@ -41,6 +41,7 @@ from configurable_automl_engine.training_engine.finalists import (
     _fit_finalist,
     _to_candidate,
 )
+from tests.trainer_factory import make_trainer
 
 
 def _frame(n_samples: int = 40, seed: int = 0) -> tuple[pd.DataFrame, pd.Series]:
@@ -388,11 +389,11 @@ def test_artifact_config_hash_includes_repeat_settings() -> None:
     hashes = {
         _collect_artifact_metadata(
             ModelTrainer(
-                algorithm="ridge",
+                make_trainer(algorithm="ridge",
                 metric="rmse",
                 n_repeats=n_repeats,
                 split_aggregation=aggregation,
-            ).settings
+            )).settings
         )["config_hash"]
         for aggregation, n_repeats in [
             ("median", 1),
@@ -470,14 +471,14 @@ def test_large_repeat_count_with_small_frame() -> None:
 def test_model_trainer_end_to_end_repeat_settings(aggregation: str) -> None:
     X, y = _frame(n_samples=30)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="rmse",
         random_state=42,
         validation_strategy="k_fold",
         n_folds=3,
         n_repeats=3,
         split_aggregation=aggregation,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.n_repeats == 3
     assert trainer.split_aggregation == aggregation

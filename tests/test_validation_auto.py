@@ -16,6 +16,7 @@ from configurable_automl_engine.common.validation_utils import (
 )
 import configurable_automl_engine.validation as validation_module
 from configurable_automl_engine.validation import iter_splits, make_cv
+from tests.hpo_spec_factory import make_hpo_request
 
 
 # ══════════════════════ choose_validation_method ══════════════════════
@@ -652,13 +653,10 @@ def test_tuner_passes_n_features_for_auto(monkeypatch):
     )
 
     tuner.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        validation_strategy="auto",
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", validation_strategy="auto",
         n_folds=2,
         n_trials=1,
-    )
+    ))
 
     assert captured_cv["n_features"] == 4
     assert captured_cv["n_samples"] == 20
@@ -734,13 +732,10 @@ def test_tuner_auto_train_test_split_uses_resolved_test_size(monkeypatch):
     monkeypatch.setattr(hpo_runner, "create_model", lambda *a, **k: model)
 
     tuner.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        validation_strategy="auto",
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", validation_strategy="auto",
         n_folds=5,
         n_trials=1,
-    )
+    ))
 
     # The resolved test size (30) must be forwarded, and iter_splits must NOT be
     # asked to re-resolve 'auto' (method is the concrete "train_test_split").

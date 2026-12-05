@@ -38,6 +38,7 @@ from configurable_automl_engine.hpo.search_space import (
     _normalize_space_dict,
     _warn_if_optimum_at_boundary,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 # A minimal valid base config: elasticnet search + terminal select.
 BASE = {
@@ -1138,14 +1139,11 @@ def test_optimize_direct_dict_override_retypes_C(monkeypatch):
     )
 
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=5,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=5,
         random_state=42,
         validation_strategy="train_test_split",
         space_overrides={"svr": {"C": [1, 50]}},
-    )
+    ))
     assert opt_res is not None
     assert seen_types, "C was never passed to the model — the test is useless"
     # Before the fix the range was integer-only, so C arrived as int.

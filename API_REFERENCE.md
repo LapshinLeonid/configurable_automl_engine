@@ -522,10 +522,12 @@ Rules and behavior:
 * **Security.** `path` imports and runs arbitrary code. Do not load configs
   from untrusted sources.
 
-The direct APIs take the same declarations: `optimize(..., metric="mape",
-custom_metrics={...})` and `ModelTrainer(metric="mape", custom_metrics={...})`
-accept a mapping from name to a dict with the fields above or to a
-`CustomMetricSpec` (`configurable_automl_engine.CustomMetricSpec`).
+The direct APIs take the same declarations: `HpoRequest(metric="mape",
+custom_metrics={...})` (passed to `optimize`) and
+`TrainerConfig(metric="mape", custom_metrics={...})` (validated by
+`build_trainer_settings` into the `ModelTrainer` settings) accept a mapping
+from name to a dict with the fields above or to a `CustomMetricSpec`
+(`configurable_automl_engine.CustomMetricSpec`).
 
 ### Early stopping (`pruning`)
 
@@ -1801,11 +1803,11 @@ experiment_result = get_last_experiment_result()  # the ExperimentResult of the 
 
 ---
 
-## `optimize_request(algo_name, X, y, request)`
+## `optimize(algo_name, X, y, request)`
 
-`from configurable_automl_engine import optimize_request` (also available as `from configurable_automl_engine.tuner import optimize_request`).
+`from configurable_automl_engine import optimize` (also available as `from configurable_automl_engine.tuner import optimize`).
 
-Runs one hyperparameter-optimisation phase from a prepared `HpoRequest`. This is the preferred object-based entry point: every setting of the run lives in one frozen object, so there is no flat argument wall. `HpoRequest` declares the canonical defaults; the flat `optimize` facade mirrors them in its own signature and passes them through unchanged.
+Runs one hyperparameter-optimisation phase from a prepared `HpoRequest`. This is the single entry point of the tuner: every setting of the run lives in one frozen object, so there is no flat argument wall. `HpoRequest` declares the canonical defaults; a request passed here is used as-is.
 
 **Parameters:**
 
@@ -1858,7 +1860,7 @@ The grouped settings (`EncodingSettings`, `OversamplingSettings`, `InputPolicies
 **Example:**
 
 ```python
-from configurable_automl_engine import HpoRequest, optimize_request
+from configurable_automl_engine import HpoRequest, optimize
 
 request = HpoRequest(
     algo_name="random_forest",
@@ -1867,32 +1869,12 @@ request = HpoRequest(
     n_folds=5,
     n_trials=30,
 )
-result = optimize_request("random_forest", X, y, request)
-```
-
-**Returns:** `OptimizeResult` when the phase produced a valid result, otherwise `None` (no trial of the phase completed). See the `optimize()` facade below for the result fields, which are identical.
-
-**Raises:** `ValueError` when `algo_name` and `request.algo_name` disagree; `HyperoptError` when the algorithm has no search space; `InvalidDataError` when `X` / `y` have an unsupported type, a size mismatch, or fail the input-data validation; `HPOHistoryError` when transferred trials are incompatible with the current space; `InvalidAlgorithmError` after repeated fatal trial failures.
-
----
-
-## `optimize(algo_name, X, y, ...)`
-
-`from configurable_automl_engine.tuner import optimize`. All parameters after `y` are keyword-only.
-
-Convenience facade: it takes the run settings as flat keyword arguments, builds an `HpoRequest`, and delegates to `optimize_request`. The preferred, stable entry point is `optimize_request` with an explicit `HpoRequest`; the facade exists for short direct calls. The keyword names and their semantics are exactly the `HpoRequest` fields listed above (the `data_oversampling*` keywords fill `oversampling`, and the high-cardinality / hashing / target-encoding keywords fill `encoding`). The canonical defaults are declared on `HpoRequest`; the facade signature mirrors them, so a direct call and an equivalent `HpoRequest` behave identically.
-
-**Example:**
-
-```python
-from configurable_automl_engine.tuner import optimize
-
-result = optimize("random_forest", X, y, validation_strategy="k_fold", n_trials=30)
+result = optimize("random_forest", X, y, request)
 ```
 
 **Returns:** `OptimizeResult` (a dataclass with `model`, `params`, `score`, `trials`, `complexity_guard`, `n_trials_evaluated`, `oof_predictions` and `trial_stats`) when the phase produced a valid result; `None` when **no trial of the current phase succeeded**. `model` is `None` when `fit_best_model=False`; otherwise it is the trained model with the best parameters. `trials` contains only the current phase's own Optuna trials (transferred `previous_trials` are excluded). `n_trials_evaluated` counts the phase's own completed trials. `trial_stats` is a `TrialStats` dataclass with the counters `n_trials`, `n_completed`, `n_pruned`, `n_failed` and `duration_seconds`, aggregated over the phase's own trials. In `'auto'` feature-selection mode `params` additionally contains the service key `use_feature_selection`, which is preserved between phases and consumed by the final fit; it is never passed to the model constructor. The worst-score sentinel is returned as `score` only when trials complete but all produce a non-finite metric.
 
-**Raises:** `ValueError` for invalid `n_trials`; `HyperoptError` when the algorithm has no default search space and no `space_overrides` entry; `HPOHistoryError` when `previous_trials` are incompatible with the current search space; `InvalidAlgorithmError` after 5 consecutive fatal failures.
+**Raises:** `ValueError` when `algo_name` and `request.algo_name` disagree or when `n_trials` is invalid; `HyperoptError` when the algorithm has no search space and no `space_overrides` entry; `InvalidDataError` when `X` / `y` have an unsupported type, a size mismatch, or fail the input-data validation; `HPOHistoryError` when transferred trials are incompatible with the current space; `InvalidAlgorithmError` after repeated fatal trial failures.
 
 ---
 
@@ -1923,9 +1905,22 @@ Creates a scikit-learn compatible regressor instance by algorithm name.
 
 Orchestrator class for training, validation, and serialization of regression models.
 
-Constructor parameters that have a counterpart in the `general` config section have the same default as that config key.
+The single constructor argument is a validated `TrainerSettings` object. Build it with `trainer_params.build_trainer_settings(TrainerConfig(...))`: `TrainerConfig` holds the raw fields (and the defaults) below, and `build_trainer_settings` validates them into the frozen `TrainerSettings` that `ModelTrainer` keeps. There is no flat `ModelTrainer(...)` keyword form.
 
-The preferred construction path is `ModelTrainer.from_settings(settings)` with a validated `TrainerSettings` object (see below). The flat constructor remains available for short direct calls; it validates its arguments into the same frozen `TrainerSettings`, so the defaults live in one place.
+```python
+from configurable_automl_engine import ModelTrainer
+from configurable_automl_engine.trainer_params import (
+    TrainerConfig,
+    build_trainer_settings,
+)
+
+settings = build_trainer_settings(
+    TrainerConfig(algorithm="ridge", metric="r2", validation_strategy="k_fold")
+)
+trainer = ModelTrainer(settings)
+```
+
+The `TrainerConfig` fields that have a counterpart in the `general` config section have the same default as that config key.
 
 > ⚠️ **Security — load model artifacts only from trusted sources.** `save()` and
 > `load()` use `pickle` or `joblib`, and deserializing an artifact executes
@@ -1956,7 +1951,7 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 > does not make loading a foreign artifact safe — for untrusted sources use a
 > format that does not execute code on load (e.g. ONNX or skops).
 
-**Constructor parameters:**
+**`TrainerConfig` fields:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -2003,7 +1998,7 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 
 **Key methods:**
 
-* `from_settings(settings)` — class method; build a trainer from an already validated `TrainerSettings`. The settings are used as-is: no defaults are filled in and no validation is repeated. Raises `TrainingError` if `settings` is not a `TrainerSettings`.
+* `ModelTrainer(settings)` — the single constructor; the validated `TrainerSettings` are used as-is (no defaults are filled in and no validation is repeated). Build them with `trainer_params.build_trainer_settings(TrainerConfig(...))`.
 * `fit(X, y)` — Train the model with full preprocessing pipeline. The target is validated like at the engine entry point: a non-numeric or NaN/±inf target, or a constant one, is rejected with `TrainingError`.
 * `predict(X)` — Make predictions on new data. Accepts the raw schema the model was trained on: datetime/timedelta columns expanded at training time (`datetime_policy="expand"`) are expanded the same way first (object-dtype date strings are parsed with `pd.to_datetime`), and extra columns (e.g. dropped ID-like ones) are ignored.
 * `register_datetime_expansion(mapping)` — Record a datetime expansion applied upstream of `fit()` (used by the engine, which expands the data in `prepare_dataset`), so that `predict` re-applies it to raw data.
@@ -2021,7 +2016,7 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 
 ### Categorical encoding
 
-Categorical columns are encoded by a single shared preprocessor used both during HPO and final training. Five strategies are available via the `general.categorical_encoding` config key (or the `encoding` argument of `tuner.optimize`):
+Categorical columns are encoded by a single shared preprocessor used both during HPO and final training. Five strategies are available via the `general.categorical_encoding` config key (or the `encoding` field of `HpoRequest` / `TrainerConfig`):
 
 * `one_hot` (default) — each category becomes a binary column via `OneHotEncoder` with `sparse_output=True` (sparse one-hot). Unknown categories on prediction are ignored. The sparse encoder output keeps the preprocessed matrix in CSR storage whenever the total density is below `sparse_threshold` — this prevents the dense `n × n` float blow-up on high-cardinality/ID-like columns.
 * `ordinal` — each categorical column becomes a single numeric column via `OrdinalEncoder` (categories ordered alphabetically). Unknown categories map to `-1`, so prediction never fails. Does not expand the number of columns but imposes an artificial ordering on categories.
@@ -2063,7 +2058,7 @@ The numerical imputation strategy and the scaling spec stay flat arguments (`imp
 
 ### Target transformation
 
-`ModelTrainer(..., target_transform=...)` and `general.target_transform` train the model on a transformed target and return predictions in the original scale. The transformation wraps the base regressor into a `TransformedTargetRegressor` — it is the **last** step of the pipeline: the `model` step itself becomes the wrapper, so the preprocessor, the feature selector and the oversampler all see the **original** `y` (SMOTER-style oversampling interpolates between existing target values, and the synthetic targets stay inside the transformation domain). The wrapper is rebuilt in every validation fold and in the feature-selection auto-check, so `val_score` measures the full wrapped pipeline.
+The `target_transform` setting of `ModelTrainer` (via `TrainerConfig`) and `general.target_transform` train the model on a transformed target and return predictions in the original scale. The transformation wraps the base regressor into a `TransformedTargetRegressor` — it is the **last** step of the pipeline: the `model` step itself becomes the wrapper, so the preprocessor, the feature selector and the oversampler all see the **original** `y` (SMOTER-style oversampling interpolates between existing target values, and the synthetic targets stay inside the transformation domain). The wrapper is rebuilt in every validation fold and in the feature-selection auto-check, so `val_score` measures the full wrapped pipeline.
 
 With `general.target_transform` the engine applies the SAME transformation in every place that touches the target:
 
@@ -2444,9 +2439,9 @@ replacement; nothing is translated silently.
 | `sanity_gate.corridor_delta: 0` | A tiny positive value such as `1e-9`, or a `cv_best` select. |
 | `sanity_gate.permutation_max_rows: null` / `permutation_max_features: null` | An integer limit, or `check_permutation_sensitivity: false` to skip the shuffle test. |
 | `sanity_gate.generalization_gap_mode` not set, expecting strict rejection | Set `generalization_gap_mode: "reject"` (the default is now `"warn"`). |
-| Short algorithm aliases in the Python API (`create_model("rf")`, `ModelTrainer(algorithm="knn")`, `optimize("xgboost", ...)`, …) | The full names: `dt` → `decision_tree`, `rf` → `random_forest`, `et` → `extra_trees`, `gb` → `gradient_boosting`, `ab` → `adaboost`, `sgd` → `sgdregressor`, `knn` → `nearest_neighbors_regression`, `gpr` / `gaussianprocessregressor` → `gaussian_process_regression`, `isotonic` → `isotonic_regression`, `ard` → `ardregression`, `xgboost` → `xgboosting`, `ridge_regression` → `ridge`. |
-| Direct Python API relying on the old defaults (`optimize(validation_strategy="k_fold", inf_policy="error", high-cardinality off, complexity guard off)`, `ModelTrainer(validation_strategy="train_test_split", high-cardinality off)`) | The direct API now has the same defaults as the config (`"auto"`, `"as_missing"`, `50` + `"frequency"`, guard `apply`). Pass the old values explicitly: `validation_strategy="k_fold"` / `"train_test_split"`, `inf_policy="error"`, `high_cardinality_threshold=None, high_cardinality_encoding=None`, `complexity_guard_cfg={"mode": "off"}`. |
-| `create_model(...)` / `ModelTrainer(hyperparams=...)` with hyperparameter names the estimator does not accept | Remove or fix the names: they now raise `ValueError` (as in the config) instead of being dropped silently. |
+| Short algorithm aliases in the Python API (`create_model("rf")`, `TrainerConfig(algorithm="knn")`, `HpoRequest(algo_name="xgboost", ...)`, …) | The full names: `dt` → `decision_tree`, `rf` → `random_forest`, `et` → `extra_trees`, `gb` → `gradient_boosting`, `ab` → `adaboost`, `sgd` → `sgdregressor`, `knn` → `nearest_neighbors_regression`, `gpr` / `gaussianprocessregressor` → `gaussian_process_regression`, `isotonic` → `isotonic_regression`, `ard` → `ardregression`, `xgboost` → `xgboosting`, `ridge_regression` → `ridge`. |
+| Direct Python API relying on the old defaults (`HpoRequest(validation_strategy="k_fold", ...)`, `TrainerConfig(validation_strategy="train_test_split", ...)`) | The direct API now has the same defaults as the config (`"auto"`, `"as_missing"`, `50` + `"frequency"`, guard `apply`). Pass the old values explicitly: `validation_strategy="k_fold"` / `"train_test_split"`, `inf_policy="error"`, `high_cardinality_threshold=None, high_cardinality_encoding=None`, `complexity_guard={"mode": "off"}`. |
+| `create_model(...)` / `TrainerConfig(hyperparams=...)` with hyperparameter names the estimator does not accept | Remove or fix the names: they now raise `ValueError` (as in the config) instead of being dropped silently. |
 | `algorithms.<name>.tuner` / `algorithms.<name>.trainer_module` (removed in 0.5.0) | Delete the keys. Custom tuner/trainer modules are no longer supported: the engine always uses its own HPO and `ModelTrainer`. |
 | A model saved by engine 0.4.x or older (`ModelTrainer.load` raises `TrainingError`: artifact format 1) | Retrain the model with 0.5.0: the saved `ModelTrainer` state changed (artifact format 3). |
 | A model saved by a 0.5.0 development build (`ModelTrainer.load` raises `TrainingError`: artifact format 2) | Retrain the model with 0.5.0: the preprocessing and oversampling classes inside the saved model moved to new modules (artifact format 3). |

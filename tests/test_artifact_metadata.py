@@ -35,6 +35,7 @@ from configurable_automl_engine.common.artifact_container import (
 from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
+from tests.trainer_factory import make_trainer
 
 _CONTAINER_LOGGER = "configurable_automl_engine.common.artifact_container"
 
@@ -48,11 +49,11 @@ def trained_trainer() -> ModelTrainer:
     )
     y = pd.Series(X["a"] * 2 - X["b"] + rng.normal(0, 0.01, 40))
     trainer = ModelTrainer(
-        algorithm="elasticnet",
+        make_trainer(algorithm="elasticnet",
         hyperparams={"alpha": 0.1, "l1_ratio": 0.5},
         metric="r2",
         random_state=42,
-    )
+    ))
     trainer.fit(X, y)
     return trainer
 
@@ -137,7 +138,7 @@ def test_save_load_roundtrip_metadata_preserved(
 
 def test_save_untrained_model_does_not_touch_metadata(tmp_path: Path) -> None:
     """save() on an untrained trainer raises and does not set metadata."""
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     assert trainer.artifact_metadata_ is None
     with pytest.raises(TrainingError, match="Nothing to save"):
         trainer.save(tmp_path / "model.pkl")

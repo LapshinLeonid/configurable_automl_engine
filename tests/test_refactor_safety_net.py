@@ -40,6 +40,7 @@ import pytest
 import configurable_automl_engine
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.component import train_best_model
+from tests.trainer_factory import make_trainer
 
 PACKAGE = "configurable_automl_engine"
 
@@ -300,12 +301,12 @@ def test_save_load_round_trip_predicts_identically(name: str, tmp_path: Path) ->
     """A fitted trainer saved and loaded in the same process predicts identically."""
     X, y = _trainer_frame()
     trainer = ModelTrainer(
-        metric="rmse",
+        make_trainer(metric="rmse",
         random_state=3,
         validation_strategy="k_fold",
         n_folds=3,
         **_ROUND_TRIP_TRAINERS[name],
-    )
+    ))
     trainer.fit(X, y)
     path = tmp_path / "model.pkl"
     trainer.save(path)

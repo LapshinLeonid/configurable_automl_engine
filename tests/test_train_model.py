@@ -38,12 +38,14 @@ from configurable_automl_engine.common.log_setup import (
 )  # Import setup
 from tests.trainer_helpers import score_with_trainer, trainer_preprocessor
 from configurable_automl_engine.common.settings import InputPolicies
+from configurable_automl_engine.feature_selection import FeatureSelectionCfg
 from configurable_automl_engine.trainer_data import (
     _detect_feature_types,
     extract_feature_names,
     load_training_data,
     prepare_features,
 )
+from tests.trainer_factory import make_trainer
 
 
 def _prepare_data(X, y):
@@ -166,30 +168,30 @@ def test_trainer_init_invalid_params():
     """Exception tests in the constructor."""
     # Invalid algorithm type
     with pytest.raises(TrainingError, match="Invalid algorithm"):
-        ModelTrainer(algorithm=123)
+        ModelTrainer(make_trainer(algorithm=123))
 
     # hyperparams is not a dictionary
     with pytest.raises(TrainingError, match="hyperparams must be a dictionary"):
-        ModelTrainer(hyperparams="not a dict")
+        ModelTrainer(make_trainer(hyperparams="not a dict"))
 
     # hyperparams is not a dictionary
     with pytest.raises(TrainingError, match="hyperparams must be a dictionary"):
-        ModelTrainer(hyperparams=[1, 2, 3])
+        ModelTrainer(make_trainer(hyperparams=[1, 2, 3]))
     # oversampling multiplier < 1
     with pytest.raises(TrainingError, match="data_oversampling_multiplier"):
-        ModelTrainer(data_oversampling_multiplier=0.5)
+        ModelTrainer(make_trainer(data_oversampling_multiplier=0.5))
     # unknown oversampling algorithm
     with pytest.raises(TrainingError, match="Unknown data_oversampling_algorithm"):
-        ModelTrainer(data_oversampling_algorithm="magic_boost")
+        ModelTrainer(make_trainer(data_oversampling_algorithm="magic_boost"))
     # random_with_noise is removed from the interface and rejected
     with pytest.raises(TrainingError, match="Unknown data_oversampling_algorithm"):
-        ModelTrainer(data_oversampling_algorithm="random_with_noise")
+        ModelTrainer(make_trainer(data_oversampling_algorithm="random_with_noise"))
 
 
 # --- Data preparation tests ---
 def test_prepare_data_variants():
     """Test various input data formats."""
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
 
     # Unsupported type (e.g. list)
     with pytest.raises(TrainingError, match="Unsupported data type"):
@@ -211,7 +213,7 @@ def test_prepare_data_variants():
 # --- Save and load tests ---
 def test_save_load_errors(tmp_path):
     """Serialization error tests."""
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     path = tmp_path / "model.pkl"
     # Saving an untrained model
     with pytest.raises(TrainingError, match="Nothing to save"):
@@ -394,7 +396,7 @@ def test_train_model_log_path_config_none_falls_back_to_argument(tmp_path):
 def test_fit_internal_and_predict():
     """Coverage of internal training and prediction mechanics."""
     # algorithm with scaling (SGD)
-    trainer = ModelTrainer(algorithm="sgdregressor", hyperparams={"max_iter": 5})
+    trainer = ModelTrainer(make_trainer(algorithm="sgdregressor", hyperparams={"max_iter": 5}))
     X = pd.DataFrame({"num": [1, 2, 3, 4, 5, 6], "cat": ["a", "b", "a", "b", "a", "b"]})
     y = np.array([1, 2, 3, 4, 5, 6])
 
@@ -405,15 +407,15 @@ def test_fit_internal_and_predict():
     preds = trainer.predict(X)
     assert len(preds) == 6
     # Predict for an untrained model
-    new_trainer = ModelTrainer()
+    new_trainer = ModelTrainer(make_trainer())
     with pytest.raises(
         TrainingError, match="The predict method called for an untrained model"
     ):
         new_trainer.predict(X)
     # Oversampling in fit_internal
     os_trainer = ModelTrainer(
-        data_oversampling=True, data_oversampling_algorithm="random"
-    )
+        make_trainer(data_oversampling=True, data_oversampling_algorithm="random"
+    ))
     os_trainer.fit(X, y)
     # Verify that oversampler is among the pipeline steps
     step_names = [s[0] for s in os_trainer.pipeline.steps]
@@ -425,13 +427,13 @@ def test_trainer_oversampler_receives_noise_settings():
     X = pd.DataFrame({"a": np.arange(12, dtype=float), "b": np.arange(12) % 3})
     y = np.arange(12, dtype=float)
     os_trainer = ModelTrainer(
-        algorithm="sgdregressor",
+        make_trainer(algorithm="sgdregressor",
         hyperparams={"max_iter": 5},
         data_oversampling=True,
         data_oversampling_multiplier=1.5,
         data_oversampling_add_noise=True,
         data_oversampling_noise_level=0.05,
-    )
+    ))
     os_trainer.fit(X, y)
     sampler = dict(os_trainer.pipeline.steps)["oversampler"]
     assert sampler.add_noise is True
@@ -442,14 +444,14 @@ def test_trainer_oversampler_receives_noise_settings():
 def test_trainer_rejects_non_positive_noise_level(bad_level):
     """A non-positive noise level is rejected by the constructor."""
     with pytest.raises(TrainingError, match="data_oversampling_noise_level"):
-        ModelTrainer(data_oversampling_noise_level=bad_level)
+        ModelTrainer(make_trainer(data_oversampling_noise_level=bad_level))
 
 
 def test_coverage_lock_removal_only():
     """
     Test to cover the line: if 'lock' in state: del state['lock']
     """
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
 
     # Inject lock directly into the object's state dict
     trainer.lock = threading.Lock()
@@ -467,7 +469,7 @@ def test_prepare_data_empty_input_coverage():
     After refactoring, a ValueError is expected, as this is the standard
     for centralized validation in the project.
     """
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
 
     # Create empty objects (DataFrame and Series)
     X_empty = pd.DataFrame()
@@ -483,7 +485,7 @@ def test_fit_internal_unexpected_error():
     Test to cover the line: raise TrainingError(f"Internal training failure: {e}")
     Use a valid preprocessor and a specially configured model mock.
     """
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
     X = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
     y = pd.Series([1, 0])
 
@@ -523,7 +525,7 @@ def test_coverage_fit_create_model_error():
     # 1. Preparation: create a trainer with a non-existent algorithm.
     # Most factories raise ValueError if the algorithm is not found in the list of supported ones.
     invalid_algorithm = "non_existent_model_2026"
-    trainer = ModelTrainer(algorithm=invalid_algorithm)
+    trainer = ModelTrainer(make_trainer(algorithm=invalid_algorithm))
 
     # Data must be valid to pass Stage 1 (_prepare_data)
     X = pd.DataFrame({"feature": [1, 2, 3]})
@@ -542,7 +544,7 @@ def test_predict_general_exception():
     Test to cover the branch: raise TrainingError(f"Error during prediction: {e}")
     """
     # 1. Preparation
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
 
     # Create a mock object for the pipeline
     mock_pipeline = MagicMock()
@@ -676,7 +678,7 @@ def test_fit_internal_rethrows_training_error():
             return X
 
     # 3. Trainer initialization
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
 
     # Replace the standard model with a stub
     mock_model = MagicMock()
@@ -700,7 +702,7 @@ def test_prepare_data_index_error_coverage():
     Pass a DataFrame without columns.
     isinstance(y, pd.DataFrame) returns True, but y.iloc[:, 0] raises IndexError.
     """
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
 
     # X is valid (2 rows, 1 column)
     X = np.array([[1], [2]])
@@ -727,8 +729,8 @@ def test_fit_raises_error_when_scorer_returns_none():
     # Use any algorithm, since training will be reached,
     # but it will fail when computing the metric
     trainer = ModelTrainer(
-        algorithm="elasticnet", hyperparams={"alpha": 0.1}, metric="r2"
-    )
+        make_trainer(algorithm="elasticnet", hyperparams={"alpha": 0.1}, metric="r2"
+    ))
 
     # 3. Mock (replace) get_scorer_object
     # We need get_scorer_object to return a callable
@@ -943,7 +945,7 @@ class TestModelTrainerCoverage:
     def test_init_features_validation_error(self, invalid_value, attr_name):
         kwargs = {attr_name: invalid_value}
         with pytest.raises(TrainingError) as excinfo:
-            ModelTrainer(**kwargs)
+            ModelTrainer(make_trainer(**kwargs))
         assert f"Parameter {attr_name} must be a list of strings" in str(excinfo.value)
 
     # 2. Test for _validate_features (missing columns)
@@ -1001,7 +1003,7 @@ def test_build_preprocessor_no_features_matched(caplog):
     Test of the branch: self.logger.warning("No features matched...")
     Triggers when the feature lists are empty or not found in feature_names.
     """
-    trainer = ModelTrainer(categorical_features=[], numerical_features=[])
+    trainer = ModelTrainer(make_trainer(categorical_features=[], numerical_features=[]))
     # Pass a list of names that does not contain what the trainer looks for
     feature_names = ["some_random_column"]
 
@@ -1020,7 +1022,7 @@ def test_prepare_data_target_str_x_not_dataframe():
     Test of the branch: if isinstance(y, str) and not isinstance(X, pd.DataFrame)
     Should raise TrainingError.
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     X_ndarray = np.array([[1, 2], [3, 4]])
     y_str = "target_column"
 
@@ -1035,7 +1037,7 @@ def test_prepare_data_target_str_success():
     """
     Test of the branch: Extracting X_obj and y_obj when y is a string (column name).
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     df = pd.DataFrame({"feature1": [1, 2], "target": [0, 1]})
 
     data = load_training_data(df, "target")
@@ -1049,7 +1051,7 @@ def test_prepare_data_y_shared_dataframe_view():
     """
     Test of the branch: elif hasattr(y, 'get_view'): (SharedDataFrame support for y)
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     X = pd.DataFrame({"a": [1, 2]})
 
     # Mimic SharedDataFrame
@@ -1070,7 +1072,7 @@ def test_prepare_data_y_as_ndarray_fallback():
     Test of the branch: else: y_obj = np.asarray(y)
     For cases when y is a plain list.
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     X = pd.DataFrame({"a": [1, 2]})
     y_list = [5, 6]
 
@@ -1086,7 +1088,7 @@ def test_prepare_data_empty_data_reraise():
     Verifies that the "Data is empty" error is re-raised as is,
     not wrapped in "Data transformation error".
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     empty_df = pd.DataFrame()  # Empty DF
 
     # We expect TrainingError("Data is empty") since this condition
@@ -1103,7 +1105,7 @@ def test_prepare_data_catch_and_raise_empty_data_string():
     Simulate a situation where the standard exception (ValueError)
     is raised with the text "Data is empty".
     """
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
     X = pd.DataFrame({"a": [1, 2]})
     y = [10, 20]
     # We simulate that the name extraction raises ValueError("Data is empty")
@@ -1143,7 +1145,7 @@ class TestModelTrainerCoverage2:
         # Use 'rmse' which is not 'greater_is_better'
         # To ensure we get 0.0, we use a simple Ridge with no regularization (alpha=0)
         # and we can force a simple evaluation.
-        trainer = ModelTrainer(algorithm="ridge", metric="rmse", random_state=42)
+        trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="rmse", random_state=42))
 
         # To fix the 2.5 != 0.0 error, ensure the model fits perfectly.
         # Often Ridge(alpha=1.0) on tiny data causes coefficients to shrink.
@@ -1174,8 +1176,8 @@ class TestModelTrainerCoverage2:
         )
 
         trainer = ModelTrainer(
-            algorithm="ridge", metric="global_nrmse", random_state=42
-        )
+            make_trainer(algorithm="ridge", metric="global_nrmse", random_state=42
+        ))
         trainer.fit(df, "target")
 
         assert trainer.val_score is not None
@@ -1195,7 +1197,7 @@ class TestModelTrainerCoverage2:
         """
         # Preparation: train the model on simple data
         df_train = pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6], "target": [7, 8, 9]})
-        trainer = ModelTrainer(algorithm="ridge")
+        trainer = ModelTrainer(make_trainer(algorithm="ridge"))
         trainer.fit(df_train, "target")
         # BRANCH A: Passing SharedDataFrame
         # (X_input = X.shared_array)
@@ -1226,7 +1228,7 @@ class TestModelTrainerCoverage2:
         if isinstance(X, SharedDataFrame): X = X.shared_array
         """
         df = pd.DataFrame({"f1": [1, 2], "target": [1, 2]})
-        trainer = ModelTrainer(algorithm="ridge")
+        trainer = ModelTrainer(make_trainer(algorithm="ridge"))
         trainer.fit(df, "target")
 
         sdf = SharedDataFrame(df[["f1"]])
@@ -1248,7 +1250,7 @@ def test_fit_sets_feature_names_from_numerical_when_none():
     X = np.array([[1, 2], [3, 4], [5, 6], [7, 8]])
     y = np.array([10, 20, 30, 40])
 
-    trainer = ModelTrainer(algorithm="elasticnet", random_state=42)
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet", random_state=42))
 
     # Mock the external dependencies so the test does not fail during model training.
     # create_model returns a real lightweight estimator: validation scoring
@@ -1306,7 +1308,7 @@ def test_coverage_feature_names_from_numerical_fallback():
     # 1. Data NOT a DataFrame (to reach the else branch of fit)
     X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
     y = np.array([1, 2, 3, 4])
-    trainer = ModelTrainer(algorithm="elasticnet")
+    trainer = ModelTrainer(make_trainer(algorithm="elasticnet"))
     # Module path (replace with your actual path)
     module_path = "configurable_automl_engine.trainer"
     with (
@@ -1373,7 +1375,7 @@ def test_metric_calculation_debug_log_formats_val_score(caplog):
     )
     y = pd.Series(np.arange(40, dtype=float) * 3 + 1.0)
 
-    model_trainer = ModelTrainer(algorithm="ridge")
+    model_trainer = ModelTrainer(make_trainer(algorithm="ridge"))
 
     with caplog.at_level(logging.DEBUG, logger="configurable_automl_engine"):
         model_trainer.fit(X, y)
@@ -1400,7 +1402,7 @@ def _num_transformer_of(trainer: ModelTrainer):
 
 def test_trainer_scale_sensitive_has_standard_scaler():
     """Scale-sensitive model (ridge): StandardScaler is always applied."""
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
     num = _num_transformer_of(trainer)
     assert isinstance(num.named_steps["scaler"], StandardScaler)
     assert num.named_steps["imputer"].strategy == "mean"
@@ -1411,8 +1413,8 @@ def test_trainer_scale_sensitive_has_standard_scaler():
 def test_trainer_tree_has_no_scaler():
     """Trees and ensembles: scaling is not applied."""
     trainer = ModelTrainer(
-        algorithm="random_forest", hyperparams={"n_estimators": 5}
-    ).fit(X, y)
+        make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 5}
+    )).fit(X, y)
     num = _num_transformer_of(trainer)
     step_names = [s[0] for s in num.steps]
     assert "scaler" not in step_names
@@ -1424,9 +1426,9 @@ def test_trainer_glm_uses_robust_scaler_and_median():
     """GLM with skewed distributions: median + RobustScaler."""
     y_pos = np.abs(y) + 1.0
     trainer = ModelTrainer(
-        algorithm="gammaregressor",
+        make_trainer(algorithm="gammaregressor",
         hyperparams={"alpha": 0.001, "max_iter": 100},
-    ).fit(X, y_pos)
+    )).fit(X, y_pos)
     num = _num_transformer_of(trainer)
     assert isinstance(num.named_steps["scaler"], RobustScaler)
     assert num.named_steps["imputer"].strategy == "median"
@@ -1442,7 +1444,7 @@ def test_trainer_univariate_no_scaling():
     rng = np.random.RandomState(0)
     X1 = pd.DataFrame({"a": rng.permutation(np.linspace(0, 1, 50))})
     y1 = pd.Series(X1["a"] * 2.0 + rng.randn(50) * 0.05)
-    trainer = ModelTrainer(algorithm="isotonic_regression").fit(X1, y1)
+    trainer = ModelTrainer(make_trainer(algorithm="isotonic_regression")).fit(X1, y1)
     assert trainer.preprocessing_preset.scaling.type == "none"
     num = _num_transformer_of(trainer)
     assert "scaler" not in [s[0] for s in num.steps]
@@ -1452,10 +1454,10 @@ def test_trainer_override_has_priority_over_automatic_selection():
     """Explicit preset override takes priority over automatic selection."""
     # A tree is not scaled by default, but the user requests standard scaling
     trainer = ModelTrainer(
-        algorithm="random_forest",
+        make_trainer(algorithm="random_forest",
         hyperparams={"n_estimators": 5},
         preprocessing_override={"scaling": "standard"},
-    ).fit(X, y)
+    )).fit(X, y)
     num = _num_transformer_of(trainer)
     assert isinstance(num.named_steps["scaler"], StandardScaler)
     # Imputation remained the automatic choice of the tree class (median)
@@ -1463,10 +1465,10 @@ def test_trainer_override_has_priority_over_automatic_selection():
 
     # A scale-sensitive model, the user disables scaling
     trainer2 = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         preprocessing_override={"scaling": "none"},
-    ).fit(X, y)
+    )).fit(X, y)
     num2 = _num_transformer_of(trainer2)
     assert "scaler" not in [s[0] for s in num2.steps]
 
@@ -1474,11 +1476,11 @@ def test_trainer_override_has_priority_over_automatic_selection():
 def test_trainer_accepts_read_only_mapping_configs():
     """Read-only mappings are copied instead of being rejected."""
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         preprocessing_override=MappingProxyType({"scaling": "standard"}),
         feature_selection_cfg=MappingProxyType({"mode": "disabled"}),
-    )
+    ))
 
     assert trainer.settings.preprocessing_override is not None
     assert trainer.feature_selection_cfg.mode == "disabled"
@@ -1487,10 +1489,10 @@ def test_trainer_accepts_read_only_mapping_configs():
 def test_trainer_override_invalid_value_rejected_at_init():
     """Invalid override is rejected at the trainer initialization stage."""
     with pytest.raises(TrainingError, match="Invalid preprocessing_override"):
-        ModelTrainer(algorithm="ridge", preprocessing_override={"scaling": "bogus"})
+        ModelTrainer(make_trainer(algorithm="ridge", preprocessing_override={"scaling": "bogus"}))
 
     with pytest.raises(TrainingError, match="preprocessing_override"):
-        ModelTrainer(algorithm="ridge", preprocessing_override="standard")
+        ModelTrainer(make_trainer(algorithm="ridge", preprocessing_override="standard"))
 
 
 def test_trainer_logs_resolved_preset(caplog):
@@ -1498,7 +1500,7 @@ def test_trainer_logs_resolved_preset(caplog):
     import logging as _logging
 
     with caplog.at_level(_logging.INFO, logger="configurable_automl_engine"):
-        ModelTrainer(algorithm="random_forest", hyperparams={"n_estimators": 5}).fit(
+        ModelTrainer(make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 5})).fit(
             X, y
         )
 
@@ -1526,7 +1528,7 @@ def test_trainer_logs_preprocessed_matrix_dimensions(caplog):
     y = df["num"] * 2.0 + rng.normal(0, 0.1, 60)
 
     with caplog.at_level(_logging.INFO, logger="configurable_automl_engine"):
-        ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(df, y)
+        ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(df, y)
 
     assert re.search(
         r"preprocessed matrix: 60 × 4 \(dense\)", caplog.text
@@ -1548,14 +1550,14 @@ def test_trainer_logs_preprocessed_matrix_sparse_for_high_cardinality(caplog):
 
     with caplog.at_level(_logging.INFO, logger="configurable_automl_engine"):
         ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             hyperparams={"alpha": 0.1},
             categorical_features=["id"],
             numerical_features=["num"],
             # the automatic high-cardinality mode would frequency-encode "id"
             high_cardinality_threshold=None,
             high_cardinality_encoding=None,
-        ).fit(df, y)
+        )).fit(df, y)
 
     assert re.search(
         rf"preprocessed matrix: {n} × {n + 1} \(sparse\)", caplog.text
@@ -1564,7 +1566,7 @@ def test_trainer_logs_preprocessed_matrix_sparse_for_high_cardinality(caplog):
 
 def test_trainer_preset_survives_save_load(tmp_path):
     """The preset is preserved in the serialized trainer."""
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
     pkl = tmp_path / "preset.pkl"
     trainer.save(pkl)
     restored = ModelTrainer.load(pkl)
@@ -1577,7 +1579,7 @@ def test_trainer_pipeline_steps_and_predictions_identical_after_pickle():
     the pickled Pipeline.steps and predictions are identical (structural)."""
     import pickle
 
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
     restored = pickle.loads(pickle.dumps(trainer))
 
     # Step names and scaler/imputer types stay the same.
@@ -1607,12 +1609,12 @@ def test_trainer_accepts_object_scaling_override():
     from configurable_automl_engine.preprocessing_presets import RobustScaling
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         preprocessing_override={
             "scaling": RobustScaling(quantile_range=(10.0, 90.0))
         },
-    ).fit(X, y)
+    )).fit(X, y)
     num = _num_transformer_of(trainer)
     scaler = num.named_steps["scaler"]
     assert isinstance(scaler, RobustScaler)
@@ -1637,7 +1639,7 @@ def _mixed_trainer() -> tuple[ModelTrainer, pd.DataFrame]:
         }
     )
     y = X["num1"] * 2.0 + X["num2"] - 1.0
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
     return trainer, X
 
 
@@ -1702,7 +1704,7 @@ def test_predict_shared_df_reordered_columns():
         }
     )
     y = 2.0 * X["a"] + 1.5 * X["b"] - 0.7 * X["c"] + rng.normal(0, 0.1, 50)
-    trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     baseline = trainer.predict(X)
 
     sdf = SharedDataFrame(X[["c", "a", "b"]])
@@ -1748,7 +1750,7 @@ def test_predict_legacy_positional_preprocessor_fixed_by_alignment():
         }
     )
     y = X["num"] * 2.0
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
     baseline = trainer.predict(X)
 
     # Build the preprocessor "in the old style" — positional indices [0] and [1].
@@ -1816,13 +1818,13 @@ def test_feature_selection_always_present_and_reduces_features():
     fewer features than the preprocessor outputs."""
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" in trainer.pipeline.named_steps
@@ -1837,10 +1839,10 @@ def test_feature_selection_disabled_default_identical_to_baseline():
     """Mode disabled (default): the selector is absent, the behavior
     is fully identical to a trainer without feature selection parameters."""
     X, y = _fs_dataset()
-    baseline = ModelTrainer(algorithm="ridge").fit(X, y)
+    baseline = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     trainer = ModelTrainer(
-        algorithm="ridge", feature_selection_cfg={"mode": "disabled"}
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", feature_selection_cfg={"mode": "disabled"}
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" not in trainer.pipeline.named_steps
@@ -1850,7 +1852,7 @@ def test_feature_selection_disabled_default_identical_to_baseline():
     assert np.array_equal(baseline.predict(X), trainer.predict(X))
 
     # The constructor default is also disabled.
-    default_trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    default_trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert "feature_selector" not in default_trainer.pipeline.named_steps
 
 
@@ -1860,20 +1862,20 @@ def test_feature_selection_explicit_flag_overrides_config():
 
     # active=True on top of mode='disabled' -> the selector is enabled.
     on = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={"mode": "disabled"},
         feature_selection_active=True,
-    ).fit(X, y)
+    )).fit(X, y)
     assert on.pipeline is not None
     assert "feature_selector" in on.pipeline.named_steps
     assert on.feature_selection_active_ is True
 
     # active=False on top of mode='always' -> the selector is disabled.
     off = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={"mode": "always"},
         feature_selection_active=False,
-    ).fit(X, y)
+    )).fit(X, y)
     assert off.pipeline is not None
     assert "feature_selector" not in off.pipeline.named_steps
     assert off.feature_selection_active_ is False
@@ -1883,7 +1885,7 @@ def test_feature_selection_auto_noisy_activates():
     """Standalone auto: on data with 90% noisy features, selection is enabled."""
     X, y = _fs_noisy_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         feature_selection_cfg={
             "mode": "auto",
@@ -1892,7 +1894,7 @@ def test_feature_selection_auto_noisy_activates():
             "min_features": 1,
         },
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.feature_selection_active_ is True
     assert trainer.pipeline is not None
@@ -1903,7 +1905,7 @@ def test_feature_selection_auto_all_important_disables():
     """Standalone auto: when all features matter, selection is deactivated."""
     X, y = _fs_all_important_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         feature_selection_cfg={
             "mode": "auto",
@@ -1912,7 +1914,7 @@ def test_feature_selection_auto_all_important_disables():
             "min_features": 1,
         },
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.feature_selection_active_ is False
     assert trainer.pipeline is not None
@@ -1924,7 +1926,7 @@ def test_feature_selection_auto_logs_info_message(caplog):
     X, y = _fs_noisy_dataset()
     with caplog.at_level(logging.INFO, logger="configurable_automl_engine"):
         ModelTrainer(
-            algorithm="nearest_neighbors_regression",
+            make_trainer(algorithm="nearest_neighbors_regression",
             hyperparams={"n_neighbors": 20},
             feature_selection_cfg={
                 "mode": "auto",
@@ -1933,7 +1935,7 @@ def test_feature_selection_auto_logs_info_message(caplog):
                 "min_features": 1,
             },
             random_state=7,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert re.search(
         r"Standalone feature selection auto-check: score_full=\d+\.\d{4}, "
@@ -1951,7 +1953,7 @@ def test_feature_selection_auto_check_with_neg_error_metric():
     """
     X, y = _fs_noisy_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         metric="neg_root_mean_squared_error",
         feature_selection_cfg={
@@ -1961,7 +1963,7 @@ def test_feature_selection_auto_check_with_neg_error_metric():
             "min_features": 1,
         },
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.feature_selection_active_ is True
     assert trainer.pipeline is not None
@@ -1982,7 +1984,7 @@ def test_feature_selection_auto_check_direction_follows_raw_scorer():
     """
     X, y = _fs_noisy_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         metric="neg_root_mean_squared_error",
         feature_selection_cfg={
@@ -1992,7 +1994,7 @@ def test_feature_selection_auto_check_direction_follows_raw_scorer():
             "min_features": 1,
         },
         random_state=7,
-    )
+    ))
 
     def mixed_sign_scorer(model, X_val, y_val):  # noqa: ANN001
         # The auto-check control pipeline with the feature_selector step
@@ -2023,7 +2025,7 @@ def test_feature_selection_auto_check_exception_falls_back(caplog):
     """Fail-safe: an exception in auto-check -> WARNING + selection disabled."""
     X, y = _fs_noisy_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         feature_selection_cfg={
             "mode": "auto",
@@ -2032,7 +2034,7 @@ def test_feature_selection_auto_check_exception_falls_back(caplog):
             "min_features": 1,
         },
         random_state=7,
-    )
+    ))
 
     # The first call is the auto-check control pipeline: it fails; after the
     # fail-safe, the standalone check is interrupted and the final fit() scoring
@@ -2078,8 +2080,8 @@ def test_feature_selection_isotonic_forced_disabled(caplog):
 
     with caplog.at_level(logging.DEBUG, logger="configurable_automl_engine"):
         trainer = ModelTrainer(
-            algorithm="isotonic_regression", feature_selection_cfg={"mode": "always"}
-        ).fit(X, y)
+            make_trainer(algorithm="isotonic_regression", feature_selection_cfg={"mode": "always"}
+        )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" not in trainer.pipeline.named_steps
@@ -2107,8 +2109,8 @@ def test_isotonic_multifeature_default_feature_index():
     y = pd.Series(X["signal"] * 3.0 + rng.randn(80) * 0.05)
 
     trainer = ModelTrainer(
-        algorithm="isotonic_regression", hyperparams={"out_of_bounds": "clip"}
-    ).fit(X, y)
+        make_trainer(algorithm="isotonic_regression", hyperparams={"out_of_bounds": "clip"}
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     step_names = [name for name, _ in trainer.pipeline.steps]
@@ -2142,7 +2144,7 @@ def test_isotonic_empty_hyperparams_default_holdout_works():
     X = pd.DataFrame(rng.normal(size=(100, 5)))
     y = pd.Series(X[3] * 3.0 + rng.normal(0, 0.05, 100))
 
-    trainer = ModelTrainer(algorithm="isotonic_regression", hyperparams={}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="isotonic_regression", hyperparams={})).fit(X, y)
 
     assert trainer.pipeline is not None
     step_names = [name for name, _ in trainer.pipeline.steps]
@@ -2179,8 +2181,8 @@ def test_isotonic_feature_index_restricted_to_numeric_block():
 
     # num2 (the informative numeric feature) has numeric index 1.
     trainer = ModelTrainer(
-        algorithm="isotonic_regression", hyperparams={"feature_index": 1}
-    ).fit(df, y)
+        make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": 1}
+    )).fit(df, y)
     assert trainer.val_score is not None
     selector = trainer.pipeline.named_steps["isotonic_selector"]
     # The numeric block holds 2 columns; index 1 -> the second numeric one.
@@ -2211,7 +2213,7 @@ def test_isotonic_no_numeric_features_rejected():
     with pytest.raises(
         TrainingError, match="no numerical features to select from"
     ):
-        ModelTrainer(algorithm="isotonic_regression", hyperparams={}).fit(X, y)
+        ModelTrainer(make_trainer(algorithm="isotonic_regression", hyperparams={})).fit(X, y)
 
 
 def test_isotonic_multifeature_feature_index_selection():
@@ -2233,17 +2235,17 @@ def test_isotonic_multifeature_feature_index_selection():
     y = pd.Series(X["signal"] * 3.0 + rng.randn(100) * 0.1)
 
     trainer_signal = ModelTrainer(
-        algorithm="isotonic_regression",
+        make_trainer(algorithm="isotonic_regression",
         hyperparams={"feature_index": 1, "out_of_bounds": "clip"},
-    ).fit(X, y)
+    )).fit(X, y)
     assert trainer_signal.val_score is not None
     assert trainer_signal.pipeline is not None
     assert trainer_signal.pipeline.named_steps["isotonic_selector"].feature_index == 1
 
     trainer_noise = ModelTrainer(
-        algorithm="isotonic_regression",
+        make_trainer(algorithm="isotonic_regression",
         hyperparams={"feature_index": 0, "out_of_bounds": "clip"},
-    ).fit(X, y)
+    )).fit(X, y)
     assert trainer_noise.val_score is not None
     # The signal feature correlates with y, the noise feature does not.
     assert trainer_signal.val_score > trainer_noise.val_score
@@ -2259,15 +2261,15 @@ def test_isotonic_invalid_feature_index_rejected():
         TrainingError, match="feature_index must be a non-negative integer"
     ):
         ModelTrainer(
-            algorithm="isotonic_regression", hyperparams={"feature_index": "first"}
-        ).fit(X, y)
+            make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": "first"}
+        )).fit(X, y)
 
     with pytest.raises(
         TrainingError, match="feature_index must be a non-negative integer"
     ):
         ModelTrainer(
-            algorithm="isotonic_regression", hyperparams={"feature_index": -1}
-        ).fit(X, y)
+            make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": -1}
+        )).fit(X, y)
 
 
 def test_isotonic_feature_index_out_of_bounds_fails():
@@ -2279,8 +2281,8 @@ def test_isotonic_feature_index_out_of_bounds_fails():
 
     with pytest.raises(TrainingError, match="out of bounds"):
         ModelTrainer(
-            algorithm="isotonic_regression", hyperparams={"feature_index": 5}
-        ).fit(X, y)
+            make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": 5}
+        )).fit(X, y)
 
 
 def test_isotonic_ndarray_multifeature():
@@ -2289,7 +2291,7 @@ def test_isotonic_ndarray_multifeature():
     X = rng.rand(60, 3)
     y = X[:, 1] * 2.0 + rng.randn(60) * 0.05
 
-    trainer = ModelTrainer(algorithm="isotonic_regression", hyperparams={"feature_index": 1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": 1})).fit(
         X, y
     )
     assert trainer.pipeline is not None
@@ -2311,8 +2313,8 @@ def test_isotonic_feature_index_survives_save_load(tmp_path):
     y = pd.Series(X["signal"] * 2.0 + rng.randn(60) * 0.05)
 
     trainer = ModelTrainer(
-        algorithm="isotonic_regression", hyperparams={"feature_index": 1}
-    ).fit(X, y)
+        make_trainer(algorithm="isotonic_regression", hyperparams={"feature_index": 1}
+    )).fit(X, y)
     pkl = tmp_path / "isotonic.pkl"
     trainer.save(pkl)
     restored = ModelTrainer.load(pkl)
@@ -2330,7 +2332,7 @@ def test_feature_selection_step_order_with_oversampler():
     X = pd.DataFrame(rng.normal(size=(80, 6)))
     y = pd.Series(np.where(X[0] > 0, 1.0, 0.0))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         data_oversampling=True,
         data_oversampling_algorithm="random",
         feature_selection_cfg={
@@ -2338,7 +2340,7 @@ def test_feature_selection_step_order_with_oversampler():
             "method": "percentile",
             "percentile": 50.0,
         },
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     step_names = [name for name, _ in trainer.pipeline.steps]
@@ -2350,20 +2352,20 @@ def test_feature_selection_mask_state():
     X, y = _fs_dataset()
 
     sel = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    ).fit(X, y)
+    )).fit(X, y)
     assert sel.selected_features_mask_ is not None
     pre_n = sel.pipeline.named_steps["preprocessor"].transform(X).shape[1]
     assert len(sel.selected_features_mask_) == pre_n
     assert sel.selected_features_mask_.sum() < pre_n
     assert sel.selected_features_mask_.dtype == bool
 
-    no_sel = ModelTrainer(algorithm="ridge").fit(X, y)
+    no_sel = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     assert no_sel.selected_features_mask_ is None
 
 
@@ -2371,13 +2373,13 @@ def test_feature_selection_save_load_roundtrip(tmp_path):
     """Save/load roundtrip (.pkl and .joblib): predict is identical up to machine zero."""
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    ).fit(X, y)
+    )).fit(X, y)
     baseline = trainer.predict(X)
 
     pkl_path = tmp_path / "fs_model.pkl"
@@ -2414,7 +2416,7 @@ def test_feature_selection_save_load_roundtrip(tmp_path):
 def test_feature_selection_cfg_invalid_rejected_at_init(bad_cfg):
     """Invalid feature_selection_cfg is rejected at the __init__ stage."""
     with pytest.raises(TrainingError, match="feature_selection_cfg"):
-        ModelTrainer(feature_selection_cfg=bad_cfg)
+        ModelTrainer(make_trainer(feature_selection_cfg=bad_cfg))
 
 
 @pytest.mark.parametrize("bad_flag", ["false", "true", "yes", "disabled", 1, 0, 1.0])
@@ -2425,13 +2427,13 @@ def test_feature_selection_active_invalid_type_rejected_at_init(bad_flag):
     enable selection via bool("false") == True.
     """
     with pytest.raises(TrainingError, match="feature_selection_active"):
-        ModelTrainer(feature_selection_active=bad_flag)
+        ModelTrainer(make_trainer(feature_selection_active=bad_flag))
 
 
 def test_feature_selection_active_none_and_bool_accepted():
     """bool and None are accepted; None means "decision by configuration"."""
     for flag in (None, True, False):
-        trainer_obj = ModelTrainer(feature_selection_active=flag)
+        trainer_obj = ModelTrainer(make_trainer(feature_selection_active=flag))
         assert trainer_obj.settings.feature_selection_active is flag
 
 
@@ -2443,8 +2445,8 @@ def test_feature_selection_auto_tiny_dataset_warning(caplog):
 
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
         trainer = ModelTrainer(
-            algorithm="ridge", feature_selection_cfg={"mode": "auto"}
-        ).fit(X, y)
+            make_trainer(algorithm="ridge", feature_selection_cfg={"mode": "auto"}
+        )).fit(X, y)
 
     assert trainer.feature_selection_active_ is False
     assert trainer.pipeline is not None
@@ -2459,9 +2461,9 @@ def test_feature_selection_passthrough_when_p_le_min_features():
     y = pd.Series(X[0] * 2.0)
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={"mode": "always", "min_features": 5},
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" in trainer.pipeline.named_steps
@@ -2477,13 +2479,13 @@ def test_feature_selection_numpy_input_always():
     y = X[:, 0] * 2.0 + rng.normal(0, 0.1, 120)
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" in trainer.pipeline.named_steps
@@ -2497,8 +2499,8 @@ def test_feature_selection_importance_method():
     """The importance method (default) works correctly in always mode."""
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge", feature_selection_cfg={"mode": "always"}
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", feature_selection_cfg={"mode": "always"}
+    )).fit(X, y)
 
     assert trainer.pipeline is not None
     assert "feature_selector" in trainer.pipeline.named_steps
@@ -2516,13 +2518,13 @@ def test_feature_selection_refit_resets_state():
 
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    )
+    ))
     trainer.fit(X, y)
     assert trainer.feature_selection_active_ is True
     assert trainer.selected_features_mask_ is not None
@@ -2540,13 +2542,13 @@ def test_feature_selection_failed_fit_resets_state():
     """A pipeline.fit failure resets the status and mask from the previous training."""
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    )
+    ))
     trainer.fit(X, y)
     assert trainer.feature_selection_active_ is True
     assert trainer.selected_features_mask_ is not None
@@ -2582,13 +2584,13 @@ def test_feature_selection_state_reset_on_failure_before_fit_internal():
     """
     X, y = _fs_dataset()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={
             "mode": "always",
             "method": "percentile",
             "percentile": 50.0,
         },
-    )
+    ))
     trainer.fit(X, y)
     assert trainer.feature_selection_active_ is True
     assert trainer.selected_features_mask_ is not None
@@ -2605,7 +2607,7 @@ def test_feature_selection_auto_scorer_none_falls_back(caplog):
     """Fail-safe: None scores on hold-out -> WARNING + selection disabled, fit succeeds."""
     X, y = _fs_noisy_dataset()
     trainer = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         feature_selection_cfg={
             "mode": "auto",
@@ -2614,7 +2616,7 @@ def test_feature_selection_auto_scorer_none_falls_back(caplog):
             "min_features": 1,
         },
         random_state=7,
-    )
+    ))
 
     def flaky_scorer(model, X_val, y_val):  # noqa: ANN001
         # Fail-safe branch: the auto-check control pipeline with the
@@ -2658,7 +2660,7 @@ def test_feature_selection_auto_check_deterministic_when_random_state_none():
 
     X, y = _fs_noisy_dataset()
     tr = ModelTrainer(
-        algorithm="nearest_neighbors_regression",
+        make_trainer(algorithm="nearest_neighbors_regression",
         hyperparams={"n_neighbors": 20},
         feature_selection_cfg={
             "mode": "auto",
@@ -2667,7 +2669,7 @@ def test_feature_selection_auto_check_deterministic_when_random_state_none():
             "min_features": 1,
         },
         random_state=None,
-    )
+    ))
 
     with patch(
         "configurable_automl_engine.trainer_feature_selection.train_test_split",
@@ -2697,10 +2699,10 @@ def test_feature_selection_selector_seed_fallback_when_random_state_none():
     """
     X, y = _fs_dataset()
     tr = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={"mode": "always", "method": "percentile"},
         random_state=None,
-    )
+    ))
 
     with patch(
         "configurable_automl_engine.trainer_data.FeatureSelector",
@@ -2716,10 +2718,10 @@ def test_feature_selection_selector_uses_explicit_random_state_when_set():
     """The explicit trainer random_state is passed to the selector as is."""
     X, y = _fs_dataset()
     tr = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         feature_selection_cfg={"mode": "always", "method": "percentile"},
         random_state=7,
-    )
+    ))
 
     with patch(
         "configurable_automl_engine.trainer_data.FeatureSelector",
@@ -2739,7 +2741,7 @@ def test_feature_selection_selector_uses_explicit_random_state_when_set():
 def test_trainer_model_seed_follows_random_state():
     """The trainer's random_state seeds stochastic models by default."""
     X, y = _fs_noisy_dataset(seed=5)
-    tr = ModelTrainer(algorithm="random_forest", random_state=7)
+    tr = ModelTrainer(make_trainer(algorithm="random_forest", random_state=7))
     tr.fit(X, y)
     assert tr.pipeline.named_steps["model"].random_state == 7
 
@@ -2748,10 +2750,10 @@ def test_trainer_model_explicit_hyperparameter_seed_wins():
     """An explicit random_state in the hyperparameters wins over the trainer seed."""
     X, y = _fs_noisy_dataset(seed=5)
     tr = ModelTrainer(
-        algorithm="random_forest",
+        make_trainer(algorithm="random_forest",
         hyperparams={"random_state": 11},
         random_state=7,
-    )
+    ))
     tr.fit(X, y)
     assert tr.pipeline.named_steps["model"].random_state == 11
 
@@ -2764,8 +2766,8 @@ def test_trainer_model_random_state_none_true_random_fit(caplog):
     X, y = _fs_noisy_dataset(seed=5)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine.models"):
         tr = ModelTrainer(
-            algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=None
-        )
+            make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=None
+        ))
         tr.fit(X, y)
     assert tr.pipeline.named_steps["model"].random_state is None
     assert any(
@@ -2785,14 +2787,14 @@ def test_trainer_reproducible_with_same_seed_different_with_different(caplog):
     X, y = _fs_noisy_dataset(seed=9)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine.models"):
         r1 = ModelTrainer(
-            algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=42
-        ).fit(X, y)
+            make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=42
+        )).fit(X, y)
         r2 = ModelTrainer(
-            algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=42
-        ).fit(X, y)
+            make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=42
+        )).fit(X, y)
         r3 = ModelTrainer(
-            algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=7
-        ).fit(X, y)
+            make_trainer(algorithm="random_forest", hyperparams={"n_estimators": 10}, random_state=7
+        )).fit(X, y)
 
     assert r1.val_score == r2.val_score
     assert r1.pipeline.named_steps["model"].random_state == 42
@@ -2936,8 +2938,10 @@ def test_train_model_forwards_feature_selection_from_dict_config():
         score = train_model(config, "r2", {}, X, y)
 
     assert isinstance(score, float)
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] == _FS_CFG_ALWAYS
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is True
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == (
+        FeatureSelectionCfg.model_validate(dict(_FS_CFG_ALWAYS))
+    )
+    assert MockTrainer.call_args.args[0].feature_selection_active is True
 
 
 def test_train_model_forwards_feature_selection_explicit_args():
@@ -2960,8 +2964,10 @@ def test_train_model_forwards_feature_selection_explicit_args():
         )
 
     assert isinstance(score, float)
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] == _FS_CFG_ALWAYS
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is True
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == (
+        FeatureSelectionCfg.model_validate(dict(_FS_CFG_ALWAYS))
+    )
+    assert MockTrainer.call_args.args[0].feature_selection_active is True
 
 
 def test_train_model_feature_selection_omitted_defaults_to_none():
@@ -2979,8 +2985,8 @@ def test_train_model_feature_selection_omitted_defaults_to_none():
 
         train_model("elasticnet", "r2", {"alpha": 0.1}, X, y)
 
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] is None
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is None
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == FeatureSelectionCfg()
+    assert MockTrainer.call_args.args[0].feature_selection_active is None
 
 
 def test_train_model_config_dict_wins_over_explicit_args():
@@ -3010,8 +3016,10 @@ def test_train_model_config_dict_wins_over_explicit_args():
         )
 
     # The dictionary values override the explicit function arguments.
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] == _FS_CFG_ALWAYS
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is True
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == (
+        FeatureSelectionCfg.model_validate(dict(_FS_CFG_ALWAYS))
+    )
+    assert MockTrainer.call_args.args[0].feature_selection_active is True
 
 
 def test_train_model_config_dict_falls_back_to_explicit_args():
@@ -3038,8 +3046,10 @@ def test_train_model_config_dict_falls_back_to_explicit_args():
             feature_selection_active=True,
         )
 
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] == _FS_CFG_ALWAYS
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is True
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == (
+        FeatureSelectionCfg.model_validate(dict(_FS_CFG_ALWAYS))
+    )
+    assert MockTrainer.call_args.args[0].feature_selection_active is True
 
 
 def test_train_model_config_dict_none_key_falls_back_to_explicit_args():
@@ -3075,8 +3085,10 @@ def test_train_model_config_dict_none_key_falls_back_to_explicit_args():
         )
 
     # Keys with the value None fall back to the explicit function arguments.
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] == _FS_CFG_ALWAYS
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is True
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == (
+        FeatureSelectionCfg.model_validate(dict(_FS_CFG_ALWAYS))
+    )
+    assert MockTrainer.call_args.args[0].feature_selection_active is True
 
 
 def test_train_model_config_dict_none_key_without_explicit_args_defaults():
@@ -3101,8 +3113,8 @@ def test_train_model_config_dict_none_key_without_explicit_args_defaults():
 
         train_model(config, "r2", {}, X, y)
 
-    assert MockTrainer.call_args.kwargs["feature_selection_cfg"] is None
-    assert MockTrainer.call_args.kwargs["feature_selection_active"] is None
+    assert MockTrainer.call_args.args[0].feature_selection_cfg == FeatureSelectionCfg()
+    assert MockTrainer.call_args.args[0].feature_selection_active is None
 
 
 def test_train_model_feature_selection_invalid_active_from_config_raises():
@@ -3186,7 +3198,7 @@ def test_fit_drops_uninformative_features():
     """fit() drops empty and constant columns BEFORE type detection:
     feature_names is trimmed, dropped_features_ records what was removed."""
     X_clean, X_dirty, y = _garbage_df()
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(
         X_dirty, y
     )
 
@@ -3208,8 +3220,8 @@ def test_metric_models_with_garbage_columns_train_and_score(algo):
     """Motivational scenario: SVR/KNN/Ridge on data with garbage columns
     train without NaN/garbage, and metrics are no worse than on clean data."""
     X_clean, X_dirty, y = _garbage_df()
-    trainer_clean = ModelTrainer(algorithm=algo, random_state=0).fit(X_clean, y)
-    trainer_dirty = ModelTrainer(algorithm=algo, random_state=0).fit(X_dirty, y)
+    trainer_clean = ModelTrainer(make_trainer(algorithm=algo, random_state=0)).fit(X_clean, y)
+    trainer_dirty = ModelTrainer(make_trainer(algorithm=algo, random_state=0)).fit(X_dirty, y)
 
     assert trainer_dirty.val_score is not None
     assert np.isfinite(trainer_dirty.val_score)
@@ -3223,7 +3235,7 @@ def test_predict_after_cleaning_drops_extra_columns():
     """predict() after training with cleaning drops extra columns
     (including garbage ones) — the behavior is preserved."""
     X_clean, X_dirty, y = _garbage_df()
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(
         X_dirty, y
     )
 
@@ -3238,7 +3250,7 @@ def test_predict_after_cleaning_missing_column_raises():
     """predict() after training with cleaning: a missing informative
     column gives an explicit error."""
     X_clean, X_dirty, y = _garbage_df()
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(
         X_dirty, y
     )
 
@@ -3251,7 +3263,7 @@ def test_trainer_cleaning_survives_save_load(tmp_path):
     """trainer.save()/load(): feature_names are already trimmed, the dropped columns
     can be recovered from dropped_features_."""
     X_clean, X_dirty, y = _garbage_df()
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(
         X_dirty, y
     )
     pkl = tmp_path / "cleaned.pkl"
@@ -3269,7 +3281,7 @@ def test_fit_numpy_input_skips_cleaning():
     rng = np.random.default_rng(0)
     X_arr = rng.normal(size=(80, 3))
     y_arr = X_arr[:, 0] * 2.0 + rng.normal(0, 0.1, 80)
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(
         X_arr, y_arr
     )
 
@@ -3284,7 +3296,7 @@ def test_fit_clean_data_feature_count_unchanged():
     rng = np.random.default_rng(1)
     X = pd.DataFrame({"a": rng.normal(size=60), "b": rng.normal(size=60)})
     y = X["a"] + 0.5 * X["b"] + rng.normal(0, 0.05, 60)
-    trainer = ModelTrainer(algorithm="ridge", hyperparams={"alpha": 0.1}).fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
 
     assert trainer.dropped_features_ == []
     assert trainer.feature_names == ["a", "b"]

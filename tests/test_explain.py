@@ -63,6 +63,7 @@ from configurable_automl_engine.training_engine.experiment_facade import (
 from configurable_automl_engine.training_engine.result_registry import (
     clear_experiment_result,
 )
+from tests.trainer_factory import make_trainer
 
 # ────────────────────────── helpers ────────────────────────── #
 
@@ -128,20 +129,20 @@ def _reset_engine_state() -> None:
 def _fit_trainer(X: pd.DataFrame, y: pd.Series) -> ModelTrainer:
     """A hand-fit ridge trainer (fast: no HPO, no experiment run)."""
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
         validation_strategy="train_test_split",
         test_size=0.25,
-    )
+    ))
     return trainer.fit(X, y)
 
 
 def _fit_trainer_with_one_hot(X: pd.DataFrame, y: pd.Series) -> ModelTrainer:
     """A hand-fit ridge trainer with explicit one-hot encoding."""
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
@@ -152,7 +153,7 @@ def _fit_trainer_with_one_hot(X: pd.DataFrame, y: pd.Series) -> ModelTrainer:
         encoding_strategy="one_hot",
         high_cardinality_threshold=None,
         high_cardinality_encoding=None,
-    )
+    ))
     return trainer.fit(X, y)
 
 
@@ -536,13 +537,13 @@ def test_b6_numpy_target_sampling_stays_aligned(tmp_path: Any) -> None:
     X = pd.DataFrame({"f": np.arange(rows, dtype=float)})
     y = np.arange(rows, dtype=float) * 3.0
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
         validation_strategy="train_test_split",
         test_size=0.25,
-    )
+    ))
     trainer.fit(X, y)
     result = _minimal_result()
 
@@ -582,14 +583,14 @@ def test_b7_oversampling_pipeline_transform_prefix() -> None:
     X = pd.DataFrame({"a": np.arange(rows, dtype=float)})
     y = pd.Series(np.arange(rows, dtype=float))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
         validation_strategy="train_test_split",
         test_size=0.25,
         data_oversampling=True,
-    )
+    ))
     trainer.fit(X, y)
     prefix = _transform_prefix(trainer.pipeline)
     assert [name for name, _step in prefix.steps] == ["preprocessor"]
@@ -620,7 +621,7 @@ def test_b7_feature_selection_names_resolved_through_selector() -> None:
     )
     y = pd.Series(X["informative"] * 5.0 + rng.rand(rows) * 0.1)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
@@ -628,7 +629,7 @@ def test_b7_feature_selection_names_resolved_through_selector() -> None:
         test_size=0.25,
         feature_selection_cfg={"mode": "always", "method": "importance"},
         feature_selection_active=True,
-    )
+    ))
     trainer.fit(X, y)
     assert trainer.feature_selection_active_ is True
     prefix = _transform_prefix(trainer.pipeline)
@@ -822,7 +823,7 @@ def test_b7_dummy_shap_with_selector_model_width(tmp_path: Any) -> None:
     y = _small_df()["target"]
 
     selector_trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric="neg_root_mean_squared_error",
         random_state=42,
@@ -830,7 +831,7 @@ def test_b7_dummy_shap_with_selector_model_width(tmp_path: Any) -> None:
         test_size=0.25,
         feature_selection_cfg={"mode": "always", "method": "importance"},
         feature_selection_active=True,
-    )
+    ))
     selector_trainer.fit(X, y)
     assert selector_trainer.feature_selection_active_ is True
     prefix = _transform_prefix(selector_trainer.pipeline)

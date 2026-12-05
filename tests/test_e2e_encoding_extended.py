@@ -17,6 +17,8 @@ import pytest
 
 from configurable_automl_engine.training_engine import train_best_model
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _make_regression_df(n: int = 180, seed: int = 42) -> pd.DataFrame:
@@ -134,11 +136,11 @@ def test_model_trainer_new_strategies_train_and_predict(
     """ModelTrainer trains with each new strategy and predicts."""
     df = _make_regression_df(n=120, seed=3)
     trainer = ModelTrainer(
-        algorithm="elasticnet",
+        make_trainer(algorithm="elasticnet",
         hyperparams={"alpha": 0.01},
         metric="r2",
         encoding_strategy=encoding,
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -153,11 +155,11 @@ def test_model_trainer_predict_unknown_categories(encoding: str) -> None:
     """Unknown categories at prediction time do not crash the model."""
     df = _make_regression_df(n=100, seed=5)
     trainer = ModelTrainer(
-        algorithm="decision_tree",
+        make_trainer(algorithm="decision_tree",
         hyperparams={"max_depth": 5},
         metric="r2",
         encoding_strategy=encoding,
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
 
     new_df = df.drop(columns=["target"]).head(10).copy()
@@ -179,11 +181,11 @@ def test_model_trainer_save_load_roundtrip(tmp_path: Path, encoding: str) -> Non
     y = df["target"]
 
     trainer = ModelTrainer(
-        algorithm="random_forest",
+        make_trainer(algorithm="random_forest",
         hyperparams={"n_estimators": 20, "max_depth": 4},
         metric="r2",
         encoding_strategy=encoding,
-    )
+    ))
     trainer.fit(X, y)
     before = trainer.predict(X.head(5))
 
@@ -200,13 +202,13 @@ def test_model_trainer_high_cardinality_mode() -> None:
     """Automatic HC mode in ModelTrainer: training and prediction."""
     df = _make_regression_df(n=150, seed=9)
     trainer = ModelTrainer(
-        algorithm="random_forest",
+        make_trainer(algorithm="random_forest",
         hyperparams={"n_estimators": 20, "max_depth": 4},
         metric="r2",
         encoding_strategy="one_hot",
         high_cardinality_threshold=10,
         high_cardinality_encoding="target",
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -244,7 +246,7 @@ def test_model_trainer_invalid_encoding_params(
 ) -> None:
     """Invalid encoding parameters are rejected at initialization."""
     with pytest.raises(TrainingError, match=match):
-        ModelTrainer(algorithm="elasticnet", **kwargs)
+        ModelTrainer(make_trainer(algorithm="elasticnet", **kwargs))
 
 
 def test_tuner_optimize_numpy_without_features_warns() -> None:
@@ -258,15 +260,12 @@ def test_tuner_optimize_numpy_without_features_warns() -> None:
     y = rng.normal(size=80)
 
     opt_res = optimize(
-        "elasticnet",
-        X,
-        y,
-        n_trials=1,
+        algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides={"elasticnet": DEFAULT_SPACES["elasticnet"]},
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -284,17 +283,14 @@ def test_tuner_optimize_numpy_with_features_warns(caplog) -> None:
     y = rng.normal(size=80)
 
     opt_res = optimize(
-        "elasticnet",
-        X,
-        y,
-        n_trials=1,
+        algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides={"elasticnet": DEFAULT_SPACES["elasticnet"]},
         categorical_features=["a", "b"],
         numerical_features=["c"],
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -307,14 +303,14 @@ def test_model_trainer_with_oversampling(tmp_path: Path, encoding: str) -> None:
     """New strategies work together with oversampling (encoding before synthesis)."""
     df = _make_binary_df()
     trainer = ModelTrainer(
-        algorithm="random_forest",
+        make_trainer(algorithm="random_forest",
         hyperparams={"n_estimators": 20, "max_depth": 4},
         metric="r2",
         data_oversampling=True,
         data_oversampling_multiplier=1.5,
         data_oversampling_algorithm="smote",
         encoding_strategy=encoding,
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -392,16 +388,13 @@ def test_tuner_optimize_new_encoding_strategies() -> None:
 
     for encoding in ("target", "frequency", "hashing"):
         opt_res = optimize(
-            "elasticnet",
-            X,
-            y,
-            n_trials=2,
+            algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=2,
             random_state=0,
             metric="r2",
             validation_strategy="train_test_split",
             space_overrides={"elasticnet": DEFAULT_SPACES["elasticnet"]},
             encoding=encoding,
-        )
+        ))
         assert opt_res is not None
         model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -420,10 +413,7 @@ def test_tuner_optimize_high_cardinality_mode() -> None:
     y = df["target"]
 
     opt_res = optimize(
-        "random_forest",
-        X,
-        y,
-        n_trials=2,
+        algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=2,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
@@ -431,7 +421,7 @@ def test_tuner_optimize_high_cardinality_mode() -> None:
         encoding="one_hot",
         high_cardinality_threshold=10,
         high_cardinality_encoding="target",
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -457,11 +447,11 @@ def test_model_trainer_sparse_rejecting_algos_with_hashing(
     for them, so training with hashing encoding does not fail."""
     df = _make_regression_df(n=60, seed=17)
     trainer = ModelTrainer(
-        algorithm=algorithm,
+        make_trainer(algorithm=algorithm,
         hyperparams=hyperparams,
         metric="r2",
         encoding_strategy="hashing",
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -481,12 +471,12 @@ def test_model_trainer_isotonic_hashing_single_feature() -> None:
     """
     df = _make_regression_df(n=60, seed=19)[["color", "num", "target"]]
     trainer = ModelTrainer(
-        algorithm="isotonic_regression",
+        make_trainer(algorithm="isotonic_regression",
         hyperparams={},
         metric="r2",
         encoding_strategy="hashing",
         hashing_n_components=1,
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -511,11 +501,11 @@ def test_model_trainer_isotonic_multifeature_end_to_end() -> None:
     df = _make_regression_df(n=120, seed=23)
     X = df.drop(columns=["target"])
     trainer = ModelTrainer(
-        algorithm="isotonic_regression",
+        make_trainer(algorithm="isotonic_regression",
         hyperparams={"feature_index": 0, "out_of_bounds": "clip"},
         metric="r2",
         encoding_strategy="one_hot",
-    )
+    ))
     trainer.fit(X, df["target"])
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)

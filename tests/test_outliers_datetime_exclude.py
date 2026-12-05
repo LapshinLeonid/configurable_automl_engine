@@ -28,6 +28,7 @@ from configurable_automl_engine.preprocessing.builder import (
 from configurable_automl_engine.preprocessing.outliers import Winsorizer
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_data import build_trainer_preprocessor
+from tests.trainer_factory import make_trainer
 
 # ──────────────────────────────────────────────────────────────────────────
 #  Helpers
@@ -353,9 +354,9 @@ def test_trainer_datetime_expansion_registered_before_fit():
     y = pd.Series(a * 0.5 + rng.rand(n) * 0.1)
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         preprocessing_override={"outliers": "quantile"},
-    )
+    ))
     trainer.register_datetime_expansion({"ts": ["ts_year", "ts_month"]})
     trainer.fit(df, y)
     assert trainer.datetime_expansion_ == {"ts": ["ts_year", "ts_month"]}
@@ -383,9 +384,9 @@ def test_trainer_save_load_reproduces_exclude_behaviour(tmp_path):
     y = pd.Series(a * 0.5 + rng.rand(n) * 0.1)
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         preprocessing_override={"outliers": "quantile"},
-    )
+    ))
     trainer.register_datetime_expansion({"ts": ["ts_month"]})
     trainer.fit(df, y)
     path = tmp_path / "model.pkl"
@@ -430,7 +431,7 @@ def _raw_datetime_frame(n: int = 60) -> tuple[pd.DataFrame, pd.Series]:
 def _capture_hpo_exclude(monkeypatch, **kwargs: Any) -> list[Any]:
     """Run a 1-trial optimisation and capture the trial ``winsorizer_exclude``."""
     from configurable_automl_engine.hpo import runner
-    from configurable_automl_engine.tuner import optimize_request
+    from configurable_automl_engine.tuner import optimize
 
     captured: list[Any] = []
     original = runner.plan_preprocessing
@@ -450,7 +451,7 @@ def _capture_hpo_exclude(monkeypatch, **kwargs: Any) -> list[Any]:
         preprocessing_override={"outliers": "iqr"},
         **kwargs,
     )
-    optimize_request("ridge", X, y, request)
+    optimize("ridge", X, y, request)
     return captured
 
 

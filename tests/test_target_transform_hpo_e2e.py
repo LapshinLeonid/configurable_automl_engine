@@ -45,6 +45,7 @@ from configurable_automl_engine.hpo.trial_pipeline import (
 )
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.config_parser import AlgoCfg, Config
+from tests.hpo_spec_factory import make_hpo_request
 
 # ──────────────────────────────────────────────────────────────────────────────
 # helpers
@@ -248,13 +249,10 @@ def test_tuner_short_hpo_with_log1p_wraps_trials_and_final_model() -> None:
         side_effect=capturing,
     ):
         result = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             random_state=42,
             target_transform="log1p",
-        )
+        ))
 
     assert result is not None
     # Every trial pipeline trained on the transformed target.
@@ -296,7 +294,7 @@ def test_tuner_log1p_domain_error_raised_once_before_first_trial() -> None:
         ),
         pytest.raises(ValueError, match="target_transform='log1p'"),
     ):
-        optimize("ridge", X, y, n_trials=3, target_transform="log1p")
+        optimize(algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3, target_transform="log1p"))
     # The failure happened BEFORE any preprocessing plan (i.e. before any trial).
     assert calls["n"] == 0
 
@@ -307,8 +305,8 @@ def test_tuner_yeo_johnson_accepts_target_with_zeros() -> None:
     X = _positive_target_frame().drop(columns=["target"])
     y = pd.Series(np.linspace(0.0, 10.0, len(X)))  # zeros → boxcox invalid
     result = optimize(
-        "ridge", X, y, n_trials=2, random_state=42, target_transform="yeo-johnson"
-    )
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2, random_state=42, target_transform="yeo-johnson"
+    ))
     assert result is not None
     assert result.model is not None
 

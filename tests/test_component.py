@@ -2618,12 +2618,12 @@ def test_fit_and_save_passes_fs_active_and_cfg_to_trainer():
             cfg=cfg,
         )
 
-    call_kwargs = mock_trainer_cls.call_args.kwargs
-    assert call_kwargs["feature_selection_active"] is True
-    assert call_kwargs["feature_selection_cfg"] is cfg.general.feature_selection
-    assert isinstance(call_kwargs["feature_selection_cfg"], FeatureSelectionCfg)
+    call_settings = mock_trainer_cls.call_args.args[0]
+    assert call_settings.feature_selection_active is True
+    assert call_settings.feature_selection_cfg is cfg.general.feature_selection
+    assert isinstance(call_settings.feature_selection_cfg, FeatureSelectionCfg)
     # The helper key is cleaned out of the trainer hyperparameters
-    assert "use_feature_selection" not in call_kwargs["hyperparams"]
+    assert "use_feature_selection" not in call_settings.hyperparams
     # The original best_params (returned in result["params"]) is not mutated
     assert "use_feature_selection" in best_params
     mock_trainer_instance.fit.assert_called_once()
@@ -2681,9 +2681,9 @@ def test_fit_and_save_fs_active_none_when_key_absent():
             cfg=cfg,
         )
 
-    call_kwargs = mock_trainer_cls.call_args.kwargs
-    assert call_kwargs["feature_selection_active"] is None
-    assert call_kwargs["feature_selection_cfg"] is cfg.general.feature_selection
+    call_settings = mock_trainer_cls.call_args.args[0]
+    assert call_settings.feature_selection_active is None
+    assert call_settings.feature_selection_cfg is cfg.general.feature_selection
 
 
 def test_fit_and_save_fs_active_false_when_winner_rejected_selection():
@@ -2719,11 +2719,11 @@ def test_fit_and_save_fs_active_false_when_winner_rejected_selection():
             cfg=cfg,
         )
 
-    call_kwargs = mock_trainer_cls.call_args.kwargs
-    assert call_kwargs["feature_selection_active"] is False
-    assert call_kwargs["feature_selection_cfg"] is cfg.general.feature_selection
+    call_settings = mock_trainer_cls.call_args.args[0]
+    assert call_settings.feature_selection_active is False
+    assert call_settings.feature_selection_cfg is cfg.general.feature_selection
     # The helper key is cleaned out of the trainer hyperparameters
-    assert "use_feature_selection" not in call_kwargs["hyperparams"]
+    assert "use_feature_selection" not in call_settings.hyperparams
     # The original best_params (returned in result["params"]) is not mutated
     assert best_params["use_feature_selection"] is False
 

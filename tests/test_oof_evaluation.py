@@ -41,6 +41,7 @@ from configurable_automl_engine.common.errors import InvalidPredictionError
 from configurable_automl_engine.common.metrics import oof_rmse
 from configurable_automl_engine.validation import iter_splits
 from tests.trainer_helpers import score_with_trainer, trainer_preprocessor
+from tests.trainer_factory import make_trainer
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -239,12 +240,12 @@ def test_oof_rmse_approx_mean_fold_rmse_equal_folds():
     """
     X, y = _noisy_regression(n=60, p=6, seed=7)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=3,
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     preprocessor = trainer_preprocessor(trainer, trainer.feature_names or [])
     model = create_model(trainer.algorithm, **trainer.hyperparams)
@@ -281,12 +282,12 @@ def test_oof_no_leakage_matches_manual_reconstruction():
     """
     X, y = _noisy_regression(n=48, p=5, seed=11)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     manual = _manual_oof(X, y, trainer, method="k_fold", n_folds=4, seed=7)
     assert trainer.oof_predictions_ is not None
@@ -307,12 +308,12 @@ def test_oof_predictions_aligned_with_pandas_index():
     y.index = X.index
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=3,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert isinstance(trainer.oof_predictions_, pd.Series)
     assert list(trainer.oof_predictions_.index) == list(X.index)
@@ -331,12 +332,12 @@ def test_oof_numpy_input_positional_alignment():
     y_np = y_np.to_numpy()
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=5,
-    ).fit(X_np, y_np)
+    )).fit(X_np, y_np)
 
     assert isinstance(trainer.oof_predictions_, np.ndarray)
     assert trainer.oof_coverage_ == 1.0
@@ -350,8 +351,8 @@ def test_oof_loo_full_coverage():
     """LOO: each row is its own fold; coverage is 100%."""
     X, y = _noisy_regression(n=12, p=3, seed=17)
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="loo"
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="loo"
+    )).fit(X, y)
 
     assert trainer.oof_coverage_ == 1.0
     assert trainer.oof_score_ is not None
@@ -375,12 +376,12 @@ def test_leaky_in_sample_predictions_detected():
     """
     X, y = _noisy_regression(n=80, p=12, seed=0, noise=4.0)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=42,
-    ).fit(X, y)
+    )).fit(X, y)
 
     leaky_preds = trainer.predict(X)  # the model saw all rows
     leaky_rmse = float(np.sqrt(mean_squared_error(y, leaky_preds)))
@@ -408,12 +409,12 @@ def test_oof_unequal_fold_sizes_pooled_rmse_exact():
     y = pd.Series(X.iloc[:, 0] * 1.5 + rng.randn(n))
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=3,
         random_state=3,
-    ).fit(X, y)
+    )).fit(X, y)
 
     preprocessor = trainer_preprocessor(trainer, trainer.feature_names or [])
     model = create_model(trainer.algorithm, **trainer.hyperparams)
@@ -446,12 +447,12 @@ def test_oof_train_test_split_partial_coverage_warning(caplog):
     X, y = _noisy_regression(n=80, p=5, seed=21)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="train_test_split",
             test_size=0.25,
             random_state=9,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert trainer.oof_coverage_ is not None
     assert 0.0 < trainer.oof_coverage_ < 1.0
@@ -482,12 +483,12 @@ def test_oof_small_data_kfold_fallback_to_split(caplog):
 
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine.validation"):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=10,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert "Falling back to 'train_test_split'" in caplog.text
     assert trainer.oof_coverage_ is not None
@@ -513,8 +514,8 @@ def test_oof_nan_predictions_reduced_coverage(caplog):
     y = pd.Series(X["f0"] * 2.0 + rng.randn(24) * 0.5)
 
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=3
-    )
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=3
+    ))
     preprocessor = trainer_preprocessor(
         trainer, ["f0", "f1"], categorical=[], numerical=["f0", "f1"]
     )
@@ -552,8 +553,8 @@ def test_oof_nan_in_y_reduced_coverage(caplog):
     y.iloc[[3, 9, 17]] = np.nan  # three rows with a non-finite target
 
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=3
-    )
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=3
+    ))
     preprocessor = trainer_preprocessor(
         trainer, ["f0", "f1"], categorical=[], numerical=["f0", "f1"]
     )
@@ -585,11 +586,11 @@ def test_oof_very_small_n_warning(caplog):
 
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=2,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert "very small data" in caplog.text
     assert trainer.oof_score_ is not None
@@ -605,12 +606,12 @@ def test_oof_duplicate_index_falls_back_to_positional():
     y.index = X.index
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=3,
         random_state=5,
-    ).fit(X, y)
+    )).fit(X, y)
 
     # A non-unique index would be ambiguous as a Series; return an ndarray by position.
     assert isinstance(trainer.oof_predictions_, np.ndarray)
@@ -635,12 +636,12 @@ def test_oof_multiindex_supported():
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(6) * 0.5, index=idx)
 
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=2,
         random_state=5,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.oof_score_ is not None
     assert trainer.oof_coverage_ == 1.0
@@ -668,13 +669,13 @@ def test_oof_is_separate_channel_val_score_unchanged():
     """
     X, y = _noisy_regression(n=50, p=4, seed=29)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         additional_metrics=["rmse"],
         validation_strategy="k_fold",
         n_folds=4,
         random_state=5,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.val_score is not None and trainer.val_score <= 1.0
     assert "rmse" in trainer.additional_scores
@@ -703,12 +704,12 @@ def test_oof_vector_persisted_in_candidate_result(tmp_path):
     y = y.copy()
     y.index = X.index
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=3,
         random_state=5,
-    ).fit(X, y)
+    )).fit(X, y)
 
     path = tmp_path / "trainer_oof.pkl"
     trainer.save(path)
@@ -731,8 +732,8 @@ def test_oof_reset_between_fits():
     """A repeat fit resets the OOF state (no leftovers from a previous training)."""
     X, y = _noisy_regression(n=50, p=4, seed=37)
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=4
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=4
+    )).fit(X, y)
     assert trainer.oof_score_ is not None
 
     # A failed fit must not leave OOF values from the previous training.

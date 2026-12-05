@@ -91,7 +91,7 @@ from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score
 from xgboost import XGBRegressor
 
-from configurable_automl_engine import HpoRequest, optimize_request
+from configurable_automl_engine import HpoRequest, optimize
 from configurable_automl_engine.common.metrics import bbc_cv_score, get_scorer_object
 
 __all__ = [
@@ -389,12 +389,7 @@ def run_bbc_case(
             collect_oof=True,
             phase_name=f"bbc_bench_{spec.name}",
         )
-        res = optimize_request(
-            spec.algo,
-            X,
-            y,
-            request=request,
-        )
+        res = optimize(spec.algo, X, y, request)
         completed = [t for t in res.trials if t.state.name == "COMPLETE"]
         best_value = max(float(t.value) for t in completed)
         oof = res.oof_predictions

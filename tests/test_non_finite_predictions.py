@@ -59,6 +59,7 @@ from configurable_automl_engine.hpo.plans import ValidationPlan  # noqa: F401
 from configurable_automl_engine.hpo.request import HpoRequest
 from configurable_automl_engine.hpo.runner import plan_validation
 from configurable_automl_engine.hpo.types import HPO_WORST_SCORE
+from tests.trainer_factory import make_trainer
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -438,8 +439,8 @@ def test_trainer_oof_nan_fold_not_collected_as_zeros():
     X = pd.DataFrame(rng.randn(40, 2), columns=["f0", "f1"])
     y = pd.Series(X["f0"] * 2.0 + rng.randn(40) * 0.1)
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=2
-    )
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=2
+    ))
     preprocessor = trainer_preprocessor(
         trainer, ["f0", "f1"], categorical=[], numerical=["f0", "f1"]
     )
@@ -468,8 +469,8 @@ def test_trainer_oof_finite_folds_collected_normally():
     X = pd.DataFrame(rng.randn(40, 2), columns=["f0", "f1"])
     y = pd.Series(X["f0"] * 2.0 + rng.randn(40) * 0.1)
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=2
-    )
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="k_fold", n_folds=2
+    ))
     preprocessor = trainer_preprocessor(
         trainer, ["f0", "f1"], categorical=[], numerical=["f0", "f1"]
     )

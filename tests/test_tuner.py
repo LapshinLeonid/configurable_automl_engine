@@ -51,6 +51,8 @@ from configurable_automl_engine.hpo.evaluation import _build_scorer
 from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.hpo.search_space import _apply_dynamic_space
 from configurable_automl_engine.hpo.trial_pipeline import _missing_indicator_enabled
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. Make the package visible and import the module
@@ -96,12 +98,9 @@ def test_optimize_smoke(algo: str, toy_data):
     X, y = _prepare_data(algo, *toy_data)
 
     opt_res = hyperopt.optimize(
-        algo,
-        X,
-        y,
-        n_trials=3,  # minimal for speed
+        algo_name=algo, X=X, y=y, request=make_hpo_request(algo_name=algo, n_trials=3,  # minimal for speed
         random_state=0,
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -121,12 +120,9 @@ def test_space_override(toy_data):
         return {"alpha": trial.suggest_float("alpha", 0.0, 0.001)}
 
     opt_res = hyperopt.optimize(
-        "elasticnet",
-        X,
-        y,
-        n_trials=2,
+        algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=2,
         space_overrides={"elasticnet": tiny_space},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -155,14 +151,11 @@ def test_dict_space_override_remaps_legacy_names_once(toy_data):
         wraps=hpo_runner.create_model,
     ) as mock_create:
         opt_res = hyperopt.optimize(
-            "ardregression",
-            X,
-            y,
-            n_trials=4,
+            algo_name="ardregression", X=X, y=y, request=make_hpo_request(algo_name="ardregression", n_trials=4,
             random_state=0,
             space_overrides=space_overrides,
             validation_strategy="train_test_split",
-        )
+        ))
 
     assert opt_res is not None
     params = opt_res.params
@@ -186,19 +179,19 @@ def test_dict_space_override_remaps_legacy_names_once(toy_data):
 def test_invalid_algo(toy_data):
     X, y = toy_data
     with pytest.raises(hyperopt.InvalidAlgorithmError):
-        hyperopt.optimize("does_not_exist", X, y, n_trials=2)
+        hyperopt.optimize(algo_name="does_not_exist", X=X, y=y, request=make_hpo_request(algo_name="does_not_exist", n_trials=2))
 
 
 def test_bad_data():
     with pytest.raises(hyperopt.InvalidDataError):
-        hyperopt.optimize("ridge", "not-an-array", [1, 2, 3], n_trials=2)
+        hyperopt.optimize(algo_name="ridge", X="not-an-array", y=[1, 2, 3], request=make_hpo_request(algo_name="ridge", n_trials=2))
 
 
 @pytest.mark.parametrize("bad_trials", [-1, -3])
 def test_non_positive_trials(bad_trials, toy_data):
     X, y = toy_data
     with pytest.raises(ValueError):
-        hyperopt.optimize("ridge", X, y, n_trials=bad_trials)
+        hyperopt.optimize(algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=bad_trials))
 
 
 def test_zero_trials_returns_no_result(toy_data):
@@ -209,7 +202,7 @@ def test_zero_trials_returns_no_result(toy_data):
     signals that by returning None.
     """
     X, y = toy_data
-    result = hyperopt.optimize("ridge", X, y, n_trials=0)
+    result = hyperopt.optimize(algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=0))
 
     assert result is None
 
@@ -250,8 +243,8 @@ def test_apply_dynamic_space_types(toy_data):
         "leaf_size": 30,  # Constant (line 144)
     }
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression", X, y, n_trials=2, space_overrides={"nearest_neighbors_regression": dynamic_config}
-    )
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, space_overrides={"nearest_neighbors_regression": dynamic_config}
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -351,7 +344,7 @@ def test_optimize_accepts_single_column_dataframe_target(toy_data):
     X, y = toy_data
     y_frame = pd.DataFrame({"t": y.to_numpy()})
 
-    result = hyperopt.optimize("ridge", X, y_frame, n_trials=2)
+    result = hyperopt.optimize(algo_name="ridge", X=X, y=y_frame, request=make_hpo_request(algo_name="ridge", n_trials=2))
 
     assert result is not None
 
@@ -423,15 +416,12 @@ def test_optimize_rejects_nan_in_y_before_any_trial(toy_data):
 
     with pytest.raises(hyperopt.InvalidDataError, match="non-finite"):
         hyperopt.optimize(
-            "ridge",
-            X,
-            y_bad,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y_bad, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-        )
+        ))
 
 
 def test_optimize_rejects_inf_in_y_before_any_trial(toy_data):
@@ -442,15 +432,12 @@ def test_optimize_rejects_inf_in_y_before_any_trial(toy_data):
 
     with pytest.raises(hyperopt.InvalidDataError, match="inf"):
         hyperopt.optimize(
-            "ridge",
-            X,
-            y_bad,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y_bad, request=make_hpo_request(algo_name="ridge", n_trials=2,
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-        )
+        ))
 
 
 def test_optimize_with_oversampling(toy_data):
@@ -460,14 +447,11 @@ def test_optimize_with_oversampling(toy_data):
     X, y = toy_data
     y_bin = (y > y.mean()).astype(int)
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y_bin,
-        data_oversampling=True,
+        algo_name="nearest_neighbors_regression", X=X, y=y_bin, request=make_hpo_request(algo_name="nearest_neighbors_regression", data_oversampling=True,
         data_oversampling_algorithm="random",
         data_oversampling_multiplier=1.2,
         n_trials=2,
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -482,15 +466,12 @@ def test_optimize_oversampling_target_bins_passed_to_sampler(toy_data):
     assembled pipeline."""
     X, y = toy_data
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        data_oversampling=True,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", data_oversampling=True,
         data_oversampling_algorithm="random",
         data_oversampling_multiplier=1.2,
         data_oversampling_target_bins=12,
         n_trials=1,
-    )
+    ))
     assert opt_res is not None
     model = opt_res.model
     assert isinstance(model, ImbPipeline)
@@ -504,16 +485,13 @@ def test_optimize_oversampling_noise_passed_to_sampler(toy_data):
     inside the assembled pipeline."""
     X, y = toy_data
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        data_oversampling=True,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", data_oversampling=True,
         data_oversampling_algorithm="random",
         data_oversampling_multiplier=1.2,
         data_oversampling_add_noise=True,
         data_oversampling_noise_level=0.05,
         n_trials=1,
-    )
+    ))
     assert opt_res is not None
     sampler_steps = [
         s[1] for s in opt_res.model.steps if isinstance(s[1], DataOversampler)
@@ -531,12 +509,9 @@ def test_optimize_pure_numeric_builds_preprocessor(toy_data):
     X, y = toy_data  # fully numeric DataFrame
 
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2,
         random_state=0,
-    )
+    ))
     assert opt_res is not None
     model, _, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -573,13 +548,10 @@ def test_optimize_pruning(toy_data):
 
     # The method must not fail; Trial 1 will simply be marked as Pruned
     opt_res = hyperopt.optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2,
         # Pass it as a dict for the specific algorithm
         space_overrides={"nearest_neighbors_regression": pruning_space},
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -616,12 +588,12 @@ def test_optimize_with_initial_params_enqueues_trial(toy_data):
             mock_create_model.return_value = mock_model
 
             optimize(
-                "elasticnet", X, y, n_trials=1,
+                algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
                 initial_params=initial_params,
                 space_overrides={
                     "elasticnet": lambda t: {"alpha": t.suggest_float("alpha", 0, 1)}
                 },
-            )
+            ))
 
             # Check that enqueue_trial was called with the correct parameters
             mock_study.enqueue_trial.assert_called_once_with(initial_params)
@@ -651,12 +623,12 @@ def test_optimize_without_initial_params_does_not_enqueue(toy_data):
             mock_create_model.return_value = mock_model
 
             optimize(
-                "elasticnet", X, y, n_trials=1,
+                algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
                 initial_params=None,
                 space_overrides={
                     "elasticnet": lambda t: {"alpha": t.suggest_float("alpha", 0, 1)}
                 },
-            )
+            ))
 
             # enqueue_trial must NOT be called
             mock_study.enqueue_trial.assert_not_called()
@@ -748,8 +720,8 @@ def test_optimize_train_test_split_mode(toy_data):
     # Force the hold-out mode by passing a small amount of data
     # or by explicitly specifying the strategy
     opt_res = optimize(
-        "nearest_neighbors_regression", X, y, validation_strategy="train_test_split", n_trials=1
-    )
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", validation_strategy="train_test_split", n_trials=1
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -774,28 +746,25 @@ def test_optimize_hpo_score_matches_pooled_trainer_val_score():
     space = {"ridge": lambda t: {"alpha": t.suggest_float("alpha", 0.05, 0.5)}}
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=2,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
         metric="r2",
         validation_strategy="k_fold",
         n_folds=5,
         random_state=42,
         fit_best_model=False,
         space_overrides=space,
-    )
+    ))
     assert opt_res is not None
 
     # Use the best alpha found by HPO so the comparison is on the same model.
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams=dict(opt_res.params),
         metric="r2",
         validation_strategy="k_fold",
         n_folds=5,
         random_state=42,
-    )
+    ))
     trainer.fit(X, y)
 
     assert trainer.val_score is not None
@@ -830,28 +799,25 @@ def test_optimize_sklearn_non_additive_metrics_use_pooled_path(metric):
     with patch.object(hpo_evaluation, "_evaluate_pooled_cv") as mock_pooled:
         mock_pooled.return_value = RepeatScores(aggregated=0.5)
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             metric=metric,
             validation_strategy="k_fold",
             n_folds=5,
             random_state=42,
             fit_best_model=False,
             space_overrides=space,
-        )
+        ))
     assert opt_res is not None
     # The pooled path is used: _evaluate_pooled_cv was invoked.
     assert mock_pooled.call_count == 1
     # The trainer pools the metric too (same quantity).
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         metric=metric,
         validation_strategy="k_fold",
         n_folds=5,
-    )
+    ))
     trainer.fit(X, y)
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -879,7 +845,7 @@ def test_optimize_raises_when_no_search_space(monkeypatch):
     monkeypatch.setattr(hpo_runner, "_get_estimator", lambda algo: True)
 
     with pytest.raises(HyperoptError, match="No search space for algorithm"):
-        optimize("fake_algo", X, y, n_trials=1)
+        optimize(algo_name="fake_algo", X=X, y=y, request=make_hpo_request(algo_name="fake_algo", n_trials=1))
 
 
 class TestTunerObjective:
@@ -925,8 +891,8 @@ class TestTunerObjective:
             mock_scorer_factory.return_value = MagicMock()
             # Call
             opt_res = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=1, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=1, space_overrides=mock_space
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -956,8 +922,8 @@ class TestTunerObjective:
         ):
             mock_make_cv.return_value = ("k_fold", MagicMock(), None)
             opt_res = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=1, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=1, space_overrides=mock_space
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -986,8 +952,8 @@ class TestTunerObjective:
 
             with pytest.raises(hyperopt.InvalidAlgorithmError, match="disqualified"):
                 optimize(
-                    algo_name="random_forest", X=X, y=y, n_trials=10, space_overrides=mock_space
-                )
+                    algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=10, space_overrides=mock_space
+                ))
 
     def test_four_failures_one_success_not_disqualified(self, dummy_data, mock_space):
         """
@@ -1017,8 +983,8 @@ class TestTunerObjective:
             ]
 
             opt_res = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=5, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=5, space_overrides=mock_space
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1069,8 +1035,8 @@ class TestTunerObjective:
 
             with pytest.raises(hyperopt.InvalidAlgorithmError, match="disqualified"):
                 optimize(
-                    algo_name="random_forest", X=X, y=y, n_trials=10, space_overrides=mock_space
-                )
+                    algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=10, space_overrides=mock_space
+                ))
 
     def test_train_test_split_success_resets_counter(self, dummy_data, mock_space):
         """
@@ -1130,8 +1096,8 @@ class TestTunerObjective:
             mock_scorer_factory.return_value = mock_scorer
 
             opt_res = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=5, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=5, space_overrides=mock_space
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1161,8 +1127,8 @@ class TestTunerObjective:
             # Optimization completes without InvalidAlgorithmError;
             # ValueError simply interrupts the trial (optuna.TrialPruned)
             result = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=10, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=10, space_overrides=mock_space
+            ))
 
             # No trial is successful: no COMPLETED trial of the phase, and
             # optimize() signals failure by returning None — this is NOT the
@@ -1205,10 +1171,7 @@ class TestTunerObjective:
             ]
 
             opt_res = optimize(
-                algo_name="random_forest",
-                X=X,
-                y=y,
-                n_trials=7,
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=7,
                 space_overrides=mock_space,
                 pruning={
                     "enable": True,
@@ -1216,7 +1179,7 @@ class TestTunerObjective:
                     "min_steps": 1,
                     "n_startup_trials": 1,
                 },
-            )
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1255,8 +1218,8 @@ class TestTunerObjective:
             ]
 
             opt_res = optimize(
-                algo_name="random_forest", X=X, y=y, n_trials=8, space_overrides=mock_space
-            )
+                algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=8, space_overrides=mock_space
+            ))
             assert opt_res is not None
             _, _, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1370,15 +1333,12 @@ def test_optimize_trees_preprocessor_without_scaling(toy_data):
     X, y = toy_data
 
     opt_res = hyperopt.optimize(
-        "random_forest",
-        X,
-        y,
-        n_trials=2,
+        algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=2,
         random_state=0,
         space_overrides={
             "random_forest": lambda t: {"n_estimators": t.suggest_int("n_estimators", 5, 20)}
         },
-    )
+    ))
     assert opt_res is not None
     model, _, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -1399,10 +1359,7 @@ def test_optimize_glm_uses_robust_scaler(toy_data):
     y_pos = pd.Series(np.abs(y) + 1.0)
 
     opt_res = hyperopt.optimize(
-        "gammaregressor",
-        X,
-        y_pos,
-        n_trials=2,
+        algo_name="gammaregressor", X=X, y=y_pos, request=make_hpo_request(algo_name="gammaregressor", n_trials=2,
         random_state=0,
         space_overrides={
             "gammaregressor": lambda t: {
@@ -1410,7 +1367,7 @@ def test_optimize_glm_uses_robust_scaler(toy_data):
                 "max_iter": t.suggest_int("max_iter", 50, 100),
             }
         },
-    )
+    ))
     assert opt_res is not None
     model, _, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -1428,16 +1385,13 @@ def test_optimize_preprocessing_override_applied(toy_data):
 
     # For a tree, the user explicitly asks for standard scaling
     opt_res = hyperopt.optimize(
-        "random_forest",
-        X,
-        y,
-        n_trials=2,
+        algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=2,
         random_state=0,
         preprocessing_override={"scaling": "standard"},
         space_overrides={
             "random_forest": lambda t: {"n_estimators": t.suggest_int("n_estimators", 5, 20)}
         },
-    )
+    ))
     assert opt_res is not None
     model, _, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -1454,15 +1408,12 @@ def test_optimize_logs_resolved_preset(toy_data, caplog):
 
     with caplog.at_level("INFO", logger="configurable_automl_engine.hpo"):
         hyperopt.optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             random_state=0,
             space_overrides={
                 "ridge": lambda t: {"alpha": t.suggest_float("alpha", 1e-4, 1.0)}
             },
-        )
+        ))
 
     assert "Resolved preprocessing preset" in caplog.text
     assert "scale_sensitive" in caplog.text
@@ -1508,7 +1459,7 @@ _FS_ISOTONIC_SPACE = {
 
 
 def _run_optimize_with_captured_study(
-    *args: Any, **kwargs: Any
+    algo_name: str, X: Any, y: Any, **kwargs: Any
 ) -> tuple[Any, optuna.Study, Any, dict[str, Any] | None, float]:
     """Run optimize, intercepting the real Optuna study via create_study.
 
@@ -1521,7 +1472,12 @@ def _run_optimize_with_captured_study(
     with patch(
         "configurable_automl_engine.hpo.runner.optuna.create_study", return_value=real_study
     ):
-        opt_res = hyperopt.optimize(*args, **kwargs)
+        opt_res = hyperopt.optimize(
+            algo_name,
+            X,
+            y,
+            make_hpo_request(algo_name=algo_name, **kwargs),
+        )
         assert opt_res is not None
         model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -1596,15 +1552,12 @@ def test_auto_mode_winner_false_omits_feature_selector_in_final_model(toy_data):
         mock_create.return_value = mock_study
 
         opt_res = optimize(
-            "elasticnet",
-            X,
-            y,
-            n_trials=1,
+            algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
             feature_selection_cfg={"mode": "auto"},
             space_overrides={
                 "elasticnet": lambda t: {"alpha": t.suggest_float("alpha", 0, 1)}
             },
-        )
+        ))
         assert opt_res is not None
         model, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -1707,12 +1660,9 @@ def test_isotonic_optimize_multifeature_default_space(toy_data):
     assert X.shape[1] > 1
 
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X,
-        y,
-        n_trials=3,
+        algo_name="isotonic_regression", X=X, y=y, request=make_hpo_request(algo_name="isotonic_regression", n_trials=3,
         random_state=42,
-    )
+    ))
     assert opt_res is not None
     assert opt_res.score is not None and np.isfinite(opt_res.score)
 
@@ -1747,13 +1697,10 @@ def test_isotonic_optimize_dict_space_merges_feature_index(toy_data):
         }
     }
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X,
-        y,
-        n_trials=3,
+        algo_name="isotonic_regression", X=X, y=y, request=make_hpo_request(algo_name="isotonic_regression", n_trials=3,
         random_state=42,
         space_overrides=space,
-    )
+    ))
     assert opt_res is not None
     assert np.isfinite(opt_res.score)
     model = opt_res.model
@@ -1790,13 +1737,10 @@ def test_isotonic_optimize_numeric_feature_index_reported(toy_data):
         }
     }
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X,
-        y,
-        n_trials=6,
+        algo_name="isotonic_regression", X=X, y=y, request=make_hpo_request(algo_name="isotonic_regression", n_trials=6,
         random_state=42,
         space_overrides=space,
-    )
+    ))
     assert opt_res is not None
     assert opt_res.params["feature_index"] == 1
     # The reported name matches the informative numeric column, resolved from
@@ -1829,15 +1773,12 @@ def test_isotonic_optimize_ndarray_positional(toy_data):
     # startup window depends on the Optuna version, so relying on the sampler
     # would leave a noise column as the best trial on some versions.
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X,
-        y,
-        n_trials=20,
+        algo_name="isotonic_regression", X=X, y=y, request=make_hpo_request(algo_name="isotonic_regression", n_trials=20,
         random_state=42,
         metric="r2",
         validation_strategy="train_test_split",
         initial_params={"increasing": True, "feature_index": 1},
-    )
+    ))
     assert opt_res is not None
     assert np.isfinite(opt_res.score)
     assert 0 <= opt_res.params["feature_index"] <= X.shape[1] - 1
@@ -1881,15 +1822,12 @@ def test_isotonic_optimize_rare_category_does_not_poison_fold(toy_data):
         }
     }
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X,
-        y,
-        n_trials=4,
+        algo_name="isotonic_regression", X=X, y=y, request=make_hpo_request(algo_name="isotonic_regression", n_trials=4,
         random_state=42,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides=space,
-    )
+    ))
     assert opt_res is not None
     assert np.isfinite(opt_res.score)
     assert opt_res.params["feature_index"] == 1
@@ -1919,13 +1857,10 @@ def test_isotonic_optimize_feature_index_from_params(toy_data):
         }
     }
     opt_res = hyperopt.optimize(
-        "isotonic_regression",
-        X_custom,
-        y_custom,
-        n_trials=6,
+        algo_name="isotonic_regression", X=X_custom, y=y_custom, request=make_hpo_request(algo_name="isotonic_regression", n_trials=6,
         random_state=42,
         space_overrides=space,
-    )
+    ))
     assert opt_res is not None
     assert opt_res.params["feature_index"] in (0, 1)
     # The informative feature must win the competition.
@@ -1944,18 +1879,15 @@ def test_invalid_feature_selection_cfg_rejected(toy_data):
     # Wrong type: a string instead of dict/FeatureSelectionCfg
     with pytest.raises(TypeError, match="feature_selection_cfg must be a"):
         hyperopt.optimize(
-            "ridge", X, y, n_trials=2, feature_selection_cfg="always"
-        )
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2, feature_selection_cfg="always"
+        ))
 
     # Invalid dict: an unknown method is rejected by Pydantic validation
     with pytest.raises(HyperoptError, match="Invalid feature_selection_cfg"):
         hyperopt.optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             feature_selection_cfg={"mode": "always", "method": "not_a_method"},
-        )
+        ))
 
 
 def test_fs_transformer_factory_uses_fixed_seed_when_random_state_none(toy_data):
@@ -1991,14 +1923,11 @@ def test_fs_transformer_factory_uses_fixed_seed_when_random_state_none(toy_data)
         mock_create.return_value = mock_study
 
         optimize(
-            "elasticnet",
-            X,
-            y,
-            n_trials=1,
+            algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
             random_state=None,
             feature_selection_cfg={"mode": "always"},
             space_overrides={"elasticnet": lambda t: {"alpha": 0.01}},
-        )
+        ))
 
         assert mock_fs.call_args.kwargs["random_state"] == 42
 
@@ -2017,11 +1946,11 @@ def test_fs_reproducible_with_random_state_none(noisy_fs_data):
         feature_selection_cfg={"mode": "always"},
         space_overrides={"elasticnet": lambda t: {"alpha": 0.01, "l1_ratio": 0.5}},
     )
-    opt_res = hyperopt.optimize("elasticnet", X, y, **run_kwargs)
+    opt_res = hyperopt.optimize("elasticnet", X, y, make_hpo_request(algo_name="elasticnet", **run_kwargs))
     assert opt_res is not None
     model1, _, _ = opt_res.model, opt_res.params, opt_res.score
 
-    opt_res = hyperopt.optimize("elasticnet", X, y, **run_kwargs)
+    opt_res = hyperopt.optimize("elasticnet", X, y, make_hpo_request(algo_name="elasticnet", **run_kwargs))
     assert opt_res is not None
     model2, _, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -2053,9 +1982,9 @@ def test_stochastic_estimator_runs_reproducible(toy_data):
         space_overrides=space,
     )
 
-    res1 = hyperopt.optimize("random_forest", X, y, **run_kwargs)
+    res1 = hyperopt.optimize("random_forest", X, y, make_hpo_request(algo_name="random_forest", **run_kwargs))
     assert res1 is not None
-    res2 = hyperopt.optimize("random_forest", X, y, **run_kwargs)
+    res2 = hyperopt.optimize("random_forest", X, y, make_hpo_request(algo_name="random_forest", **run_kwargs))
     assert res2 is not None
 
     assert res1.score == res2.score
@@ -2085,7 +2014,7 @@ def test_optimize_model_seed_follows_random_state(toy_data):
         validation_strategy="train_test_split",
         space_overrides=space,
     )
-    res = hyperopt.optimize("random_forest", X, y, **run_kwargs)
+    res = hyperopt.optimize("random_forest", X, y, make_hpo_request(algo_name="random_forest", **run_kwargs))
     assert res is not None
     model = res.model
     rf = model.named_steps["model"] if hasattr(model, "named_steps") else model
@@ -2107,7 +2036,7 @@ def test_optimize_model_explicit_hyperparameter_seed_wins(toy_data):
         validation_strategy="train_test_split",
         space_overrides=space,
     )
-    res = hyperopt.optimize("random_forest", X, y, **run_kwargs)
+    res = hyperopt.optimize("random_forest", X, y, make_hpo_request(algo_name="random_forest", **run_kwargs))
     assert res is not None
     model = res.model
     rf = model.named_steps["model"] if hasattr(model, "named_steps") else model
@@ -2127,14 +2056,11 @@ def test_optimize_model_random_state_none_true_random_fit(toy_data, caplog):
     }
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine.models"):
         res = hyperopt.optimize(
-            "random_forest",
-            X,
-            y,
-            n_trials=2,
+            algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=2,
             random_state=None,
             validation_strategy="train_test_split",
             space_overrides=space,
-        )
+        ))
     assert res is not None
     model = res.model
     rf = model.named_steps["model"] if hasattr(model, "named_steps") else model
@@ -2184,16 +2110,13 @@ def test_fs_service_key_does_not_leak_into_model_constructor(toy_data):
         mock_create.return_value = mock_study
 
         opt_res = optimize(
-            "elasticnet",
-            X,
-            y,
-            n_trials=1,
+            algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=1,
             initial_params=initial_params,
             feature_selection_cfg={"mode": "auto"},
             space_overrides={
                 "elasticnet": lambda t: {"alpha": t.suggest_float("alpha", 0, 1)}
             },
-        )
+        ))
         assert opt_res is not None
         _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -2261,12 +2184,9 @@ def test_space_fn_error_marks_trial_failed_and_propagates(toy_data):
     ):
         with pytest.raises(ValueError, match="user space fn boom"):
             optimize(
-                "ridge",
-                X,
-                y,
-                n_trials=2,
+                algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
                 space_overrides={"ridge": space_raises},
-            )
+            ))
 
     assert real_study.trials[0].state == optuna.trial.TrialState.FAIL
     # No pruning happens: this is neither early stopping nor a non-fatal failure.
@@ -2301,12 +2221,9 @@ def test_create_model_error_marks_trial_failed_and_propagates(toy_data):
     ):
         with pytest.raises(MemoryError, match="model constructor boom"):
             optimize(
-                "ridge",
-                X,
-                y,
-                n_trials=5,
+                algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=5,
                 space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-            )
+            ))
 
     # The very first trial is FAIL — without accumulating the fatal-failure counter
     # (otherwise after 5 attempts it would be InvalidAlgorithmError, not MemoryError).
@@ -2337,12 +2254,9 @@ def test_scoring_valueerror_still_prunes_not_fatal(toy_data):
         mock_cv.side_effect = ValueError("non-fatal scoring error")
 
         result = optimize(
-            algo_name="random_forest",
-            X=X,
-            y=y,
-            n_trials=10,
+            algo_name="random_forest", X=X, y=y, request=make_hpo_request(algo_name="random_forest", n_trials=10,
             space_overrides={"random_forest": lambda trial: {"n_estimators": 10}},
-        )
+        ))
 
         # No trial completed → the "no valid result" contract:
         # None, without InvalidAlgorithmError.
@@ -2376,15 +2290,12 @@ def test_optimize_cleans_uninformative_features():
     X, y = _tuner_garbage_data()
 
     opt_res = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=2,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
         random_state=0,
         space_overrides={
             "ridge": lambda t: {"alpha": t.suggest_float("alpha", 0.05, 0.5)}
         },
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2413,15 +2324,12 @@ def test_optimize_numpy_input_skips_cleaning():
     y_arr = X_arr[:, 0] * 2.0 - X_arr[:, 1] + rng.normal(0, 0.1, 100)
 
     opt_res = hyperopt.optimize(
-        "ridge",
-        X_arr,
-        y_arr,
-        n_trials=2,
+        algo_name="ridge", X=X_arr, y=y_arr, request=make_hpo_request(algo_name="ridge", n_trials=2,
         random_state=0,
         space_overrides={
             "ridge": lambda t: {"alpha": t.suggest_float("alpha", 0.05, 0.5)}
         },
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -2659,13 +2567,13 @@ def test_optimize_previous_trials_returns_only_own_phase_trials(toy_data):
     contains ONLY the current phase's own trials (numbers >= the transferred
     boundary)."""
     X, y = toy_data
-    first = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=2, random_state=42)
+    first = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, random_state=42))
     assert first is not None
     assert [t.number for t in first.trials] == [0, 1]
 
     second = hyperopt.optimize(
-        "nearest_neighbors_regression", X, y, n_trials=2, random_state=43, previous_trials=first.trials
-    )
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, random_state=43, previous_trials=first.trials
+    ))
     assert second is not None
     # Only the current phase's own trials (transferred history is excluded).
     assert len(second.trials) == 2
@@ -2676,7 +2584,7 @@ def test_optimize_previous_trials_returns_only_own_phase_trials(toy_data):
 def test_optimize_empty_previous_trials_is_noop(toy_data):
     """N4: previous_trials=[] is a no-op — no exception, no transfer."""
     X, y = toy_data
-    res = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=2, previous_trials=[])
+    res = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, previous_trials=[]))
     assert res is not None
     assert len(res.trials) == 2
 
@@ -2694,7 +2602,7 @@ def test_optimize_incompatible_previous_trials_fail_fast(toy_data):
         distributions={"n_neighbors": FloatDistribution(0.0, 100.0)},
     )
     with pytest.raises(hyperopt.HPOHistoryError, match="incompatible"):
-        hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=1, previous_trials=[bad])
+        hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=1, previous_trials=[bad]))
 
 
 def test_optimize_unrepresentable_space_fails_fast(toy_data):
@@ -2703,7 +2611,7 @@ def test_optimize_unrepresentable_space_fails_fast(toy_data):
     ``HPOHistoryError`` when non-empty history is transferred — no silent
     skip, which would silently degrade refine to a cold run."""
     X, y = toy_data
-    first = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=2, random_state=42)
+    first = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, random_state=42))
     assert first is not None
 
     def exotic_space(trial):
@@ -2714,22 +2622,19 @@ def test_optimize_unrepresentable_space_fails_fast(toy_data):
 
     with pytest.raises(hyperopt.HPOHistoryError, match="cannot be reproduced"):
         hyperopt.optimize(
-            "nearest_neighbors_regression",
-            X,
-            y,
-            n_trials=2,
+            algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2,
             space_overrides={"nearest_neighbors_regression": exotic_space},
             previous_trials=first.trials,
-        )
+        ))
 
 
 def test_optimize_zero_trials_with_history_returns_none(toy_data):
     """B2: n_trials=0 with transferred history → None (unified no-result
     signal), the history is not added to any study."""
     X, y = toy_data
-    first = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=2, random_state=42)
+    first = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, random_state=42))
     assert first is not None
-    res = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=0, previous_trials=first.trials)
+    res = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=0, previous_trials=first.trials))
     assert res is None
 
 
@@ -2738,7 +2643,7 @@ def test_optimize_transferred_history_does_not_mask_total_failure(toy_data):
     returns None even when transferred COMPLETED history is present — the
     history must not make the phase appear valid (no fallback)."""
     X, y = toy_data
-    first = hyperopt.optimize("nearest_neighbors_regression", X, y, n_trials=2, random_state=42)
+    first = hyperopt.optimize(algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2, random_state=42))
     assert first is not None
 
     with (
@@ -2758,15 +2663,12 @@ def test_optimize_transferred_history_does_not_mask_total_failure(toy_data):
         mock_cv.side_effect = ValueError("score boom")
 
         res = hyperopt.optimize(
-            "nearest_neighbors_regression",
-            X,
-            y,
-            n_trials=3,
+            algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=3,
             random_state=44,
             validation_strategy="k_fold",
             n_folds=3,
             previous_trials=first.trials,
-        )
+        ))
         assert res is None
 
 
@@ -2791,14 +2693,11 @@ def test_optimize_fit_best_model_disabled_skips_final_fit(toy_data, monkeypatch)
     monkeypatch.setattr(hpo_runner._OptimizeRunner, "_fit_best_model", _forbidden)
 
     result = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=2,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
         random_state=0,
         fit_best_model=False,
         space_overrides={"ridge": _ridge_space},
-    )
+    ))
 
     assert result is not None
     assert result.model is None
@@ -2815,14 +2714,11 @@ def test_optimize_fit_best_model_flag(toy_data, fit_best_model, expect_model):
     X, y = toy_data
 
     result = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=2,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
         random_state=0,
         fit_best_model=fit_best_model,
         space_overrides={"ridge": _ridge_space},
-    )
+    ))
 
     assert result is not None
     assert (result.model is not None) is expect_model
@@ -2869,16 +2765,13 @@ def test_optimize_sampler_seed_controls_tpe_only(toy_data):
             None,
         )
         result = hyperopt.optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             random_state=42,
             sampler_seed=43,
             validation_strategy="k_fold",
             n_folds=3,
             space_overrides={"ridge": _ridge_space},
-        )
+        ))
 
     assert result is not None
     # The TPE sampler runs with the per-phase sampler_seed...
@@ -2903,17 +2796,14 @@ def test_optimize_preprocessor_uses_random_state_not_sampler_seed(toy_data):
     ):
         mock_bp.return_value = StandardScaler()
         result = hyperopt.optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             random_state=42,
             sampler_seed=43,
             validation_strategy="k_fold",
             n_folds=2,
             numerical_features=list(X.columns),
             space_overrides={"ridge": _ridge_space},
-        )
+        ))
 
     assert result is not None
     _, bp_kwargs = mock_bp.call_args
@@ -2933,15 +2823,12 @@ def test_optimize_sampler_seed_none_falls_back_to_random_state(toy_data):
         ),
     ):
         result = hyperopt.optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=1,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
             random_state=42,
             validation_strategy="k_fold",
             n_folds=2,
             space_overrides={"ridge": _ridge_space},
-        )
+        ))
 
     assert result is not None
     assert captured["seed"] == 42
@@ -2953,28 +2840,22 @@ def test_optimize_fixed_folds_restore_enqueue_monotonicity(toy_data):
     are re-evaluated on the SAME folds — refine can only improve the score."""
     X, y = toy_data
     first = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         random_state=42,
         sampler_seed=42,
         fit_best_model=False,
         space_overrides={"ridge": _ridge_space},
-    )
+    ))
     assert first is not None
 
     second = hyperopt.optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=4,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=4,
         random_state=42,
         sampler_seed=43,
         initial_params=first.params,
         fit_best_model=False,
         space_overrides={"ridge": _ridge_space},
-    )
+    ))
     assert second is not None
     assert second.score >= first.score
 
@@ -3019,17 +2900,14 @@ def test_optimize_typeerror_on_one_fold_does_not_abort_hpo(toy_data, caplog):
         ),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=2,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=2,
             metric="rmse",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             fit_best_model=False,
             space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-        )
+        ))
 
     # The HPO run survived the TypeError on one fold: a result is returned and
     # its raw (negative) RMSE is finite.
@@ -3070,17 +2948,14 @@ def test_optimize_linalgerror_on_all_folds_prunes_trial_not_fatal(toy_data):
         ),
     ):
         opt_res = optimize(
-            "ridge",
-            X,
-            y,
-            n_trials=3,
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
             metric="rmse",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
             fit_best_model=False,
             space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-        )
+        ))
 
     # No completed trial → "no valid result" (None), without the fatal-failure
     # disqualification or an exception escaping Optuna.
@@ -3119,17 +2994,14 @@ def test_optimize_memoryerror_fold_disqualifies_algorithm(toy_data):
     ):
         with pytest.raises(hyperopt.InvalidAlgorithmError, match="disqualified"):
             optimize(
-                "ridge",
-                X,
-                y,
-                n_trials=10,
+                algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=10,
                 metric="rmse",
                 validation_strategy="k_fold",
                 n_folds=3,
                 random_state=42,
                 fit_best_model=False,
                 space_overrides={"ridge": lambda t: {"alpha": 0.1}},
-            )
+            ))
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -3138,7 +3010,7 @@ def test_optimize_memoryerror_fold_disqualifies_algorithm(toy_data):
 def test_optimize_trial_stats_zero_trials_returns_none(toy_data):
     """B2: n_trials=0 → None without exceptions (empty statistics)."""
     X, y = toy_data
-    res = hyperopt.optimize("ridge", X, y, n_trials=0)
+    res = hyperopt.optimize(algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=0))
     assert res is None
 
 

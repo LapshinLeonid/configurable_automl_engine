@@ -21,6 +21,8 @@ import pytest
 from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.training_engine import train_best_model
 from configurable_automl_engine.trainer import ModelTrainer
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _make_regression_df(n: int = 180, seed: int = 42) -> pd.DataFrame:
@@ -150,16 +152,13 @@ def test_tuner_optimize_ordinal_not_pruned() -> None:
     y = df["target"]
 
     opt_res = optimize(
-        "elasticnet",
-        X,
-        y,
-        n_trials=2,
+        algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=2,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides={"elasticnet": DEFAULT_SPACES["elasticnet"]},
         encoding="ordinal",
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 
@@ -191,7 +190,7 @@ def test_train_best_model_ordinal_with_smote(tmp_path: Path) -> None:
 def test_model_trainer_invalid_encoding_strategy() -> None:
     """An invalid ModelTrainer encoding_strategy raises TrainingError."""
     with pytest.raises(Exception, match="Unknown encoding_strategy"):
-        ModelTrainer(algorithm="elasticnet", encoding_strategy="binary")
+        ModelTrainer(make_trainer(algorithm="elasticnet", encoding_strategy="binary"))
 
 
 @pytest.mark.parametrize(
@@ -203,12 +202,12 @@ def test_model_trainer_ordinal_serialization_roundtrip(
     """ModelTrainer with the ordinal strategy saves/loads correctly."""
     df = _make_regression_df(n=60, seed=11)
     trainer = ModelTrainer(
-        algorithm="elasticnet",
+        make_trainer(algorithm="elasticnet",
         hyperparams={"alpha": 0.01},
         metric="r2",
         serialization_format=fmt,
         encoding_strategy="ordinal",
-    )
+    ))
     trainer.fit(df.drop(columns=["target"]), df["target"])
 
     path = (

@@ -28,15 +28,15 @@ from .training_engine.experiment_facade import AutoMLExperiment
 def __getattr__(name: str) -> object:
     """Resolve the lazily exported public API on first access.
 
-    ``optimize_request`` lives in the heavy ``tuner`` module (it imports
+    ``optimize`` lives in the heavy ``tuner`` module (it imports
     Optuna), so it is imported only when the attribute is requested. This
     keeps ``import configurable_automl_engine`` lightweight while exposing
     the real function object, so its annotations stay resolvable.
     """
-    if name == "optimize_request":
-        from .tuner import optimize_request
+    if name == "optimize":
+        from .tuner import optimize
 
-        return optimize_request
+        return optimize
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -51,6 +51,6 @@ __all__ = [
     "TrainResult",
     "TrainerSettings",
     "__version__",
-    "optimize_request",
+    "optimize",
     "train_best_model",
 ]

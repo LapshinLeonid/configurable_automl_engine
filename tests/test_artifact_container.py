@@ -43,6 +43,7 @@ from configurable_automl_engine.common.definitions import SerializationFormat
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
+from tests.trainer_factory import make_trainer
 
 _CONTAINER_LOGGER = "configurable_automl_engine.common.artifact_container"
 
@@ -98,10 +99,12 @@ def trained_trainer() -> ModelTrainer:
     X = pd.DataFrame({"a": rng.random(30), "b": rng.random(30)})
     y = pd.Series(X["a"] * 2 - X["b"] + rng.normal(0, 0.01, 30))
     trainer = ModelTrainer(
-        algorithm="elasticnet",
-        hyperparams={"alpha": 0.1, "l1_ratio": 0.5},
-        metric="r2",
-        random_state=42,
+        make_trainer(
+            algorithm="elasticnet",
+            hyperparams={"alpha": 0.1, "l1_ratio": 0.5},
+            metric="r2",
+            random_state=42,
+        )
     )
     trainer.fit(X, y)
     return trainer

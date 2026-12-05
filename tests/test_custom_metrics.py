@@ -50,9 +50,11 @@ from configurable_automl_engine.training_engine.config_runtime import (
     validate_runtime_config,
 )
 from configurable_automl_engine.hpo.request import HpoRequest
-from configurable_automl_engine.tuner import optimize, optimize_request
+from configurable_automl_engine.tuner import optimize
 
 from . import custom_metric_fixtures as fx
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 FX = "tests.custom_metric_fixtures"
 
@@ -481,9 +483,9 @@ def test_trainer_custom_rmse_matches_builtin(regression_xy, strategy):
     X, y = regression_xy
     X, y = X.iloc[:30], y.iloc[:30]
     common = dict(algorithm="ridge", validation_strategy=strategy, n_folds=3)
-    builtin = ModelTrainer(metric="rmse", additional_metrics=["mae"], **common)
+    builtin = ModelTrainer(make_trainer(metric="rmse", additional_metrics=["mae"], **common))
     custom = ModelTrainer(
-        metric="cm_t_rmse",
+        make_trainer(metric="cm_t_rmse",
         additional_metrics=["cm_t_mae"],
         custom_metrics={
             "cm_t_rmse": {"path": f"{FX}:custom_rmse", "greater_is_better": False},
@@ -494,7 +496,7 @@ def test_trainer_custom_rmse_matches_builtin(regression_xy, strategy):
             },
         },
         **common,
-    )
+    ))
     builtin.fit(X, y)
     custom.fit(X, y)
     assert custom.val_score == pytest.approx(builtin.val_score, rel=1e-12)
@@ -506,22 +508,22 @@ def test_trainer_custom_rmse_matches_builtin(regression_xy, strategy):
 
 def test_trainer_invalid_custom_metrics_raises_training_error():
     with pytest.raises(TrainingError, match="Invalid custom_metrics"):
-        ModelTrainer(custom_metrics={"r2": {"path": f"{FX}:custom_mae"}})
+        ModelTrainer(make_trainer(custom_metrics={"r2": {"path": f"{FX}:custom_mae"}}))
     with pytest.raises(TrainingError, match="greater_is_better"):
-        ModelTrainer(custom_metrics={"cm_x": {"path": f"{FX}:custom_mae"}})
+        ModelTrainer(make_trainer(custom_metrics={"cm_x": {"path": f"{FX}:custom_mae"}}))
 
 
 def test_trainer_failing_additional_custom_metric_is_skipped(regression_xy, caplog):
     X, y = regression_xy
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         additional_metrics=["cm_boom", "mae"],
         validation_strategy="train_test_split",
         custom_metrics={
             "cm_boom": {"path": f"{FX}:raising_metric", "greater_is_better": False}
         },
-    )
+    ))
     with caplog.at_level(logging.WARNING):
         trainer.fit(X, y)
     assert "cm_boom" not in trainer.additional_scores
@@ -531,7 +533,7 @@ def test_trainer_failing_additional_custom_metric_is_skipped(regression_xy, capl
 
 def test_trainer_custom_metrics_property_tolerates_settings_without_field():
     """An artifact of the same format may predate the field: it reads as empty."""
-    trainer = ModelTrainer()
+    trainer = ModelTrainer(make_trainer())
 
     class _OldSettings:
         pass
@@ -544,11 +546,11 @@ def test_trainer_registers_custom_metrics_again_in_fit(regression_xy, monkeypatc
     X, y = regression_xy
     spec = _spec("custom_mae", greater_is_better=False, additive=True)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="cm_refit",
         validation_strategy="train_test_split",
         custom_metrics={"cm_refit": spec},
-    )
+    ))
     # Simulate a fresh process: the registry no longer knows the name.
     monkeypatch.setattr(cm, "_registry", {})
     trainer.fit(X, y)
@@ -568,10 +570,10 @@ def test_optimize_custom_metric_matches_builtin(regression_xy):
         random_state=0,
         fit_best_model=False,
     )
-    builtin = optimize_request(
+    builtin = optimize(
         "ridge", X, y, HpoRequest(algo_name="ridge", metric="rmse", **common)
     )
-    custom = optimize_request(
+    custom = optimize(
         "ridge",
         X,
         y,
@@ -614,7 +616,7 @@ def test_optimize_with_pruning_and_custom_metric(regression_xy):
         pruning={"enable": True, "strategy": "median", "min_steps": 1},
         fit_best_model=False,
     )
-    result = optimize_request("ridge", X, y, request)
+    result = optimize("ridge", X, y, request)
     assert result is not None and result.score < 0
     assert fx.CALLS["metric"] > 0
 
@@ -623,13 +625,10 @@ def test_optimize_invalid_custom_metric_raises(regression_xy):
     X, y = regression_xy
     with pytest.raises(ValueError, match="greater_is_better"):
         optimize(
-            "ridge",
-            X,
-            y,
-            metric="cm_bad",
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", metric="cm_bad",
             custom_metrics={"cm_bad": {"path": f"{FX}:custom_mae"}},
             n_trials=1,
-        )
+        ))
 
 
 # --------------------------------------------------------------------------- #
@@ -752,11 +751,11 @@ def test_pipeline_bbc_with_custom_metric(regression_df, tmp_path):
 def test_artifact_metadata_records_custom_metrics(regression_xy, tmp_path):
     X, y = regression_xy
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="cm_art",
         validation_strategy="train_test_split",
         custom_metrics={"cm_art": _MAPE},
-    )
+    ))
     trainer.fit(X, y)
     trainer.save(tmp_path / "m.pkl")
     meta = trainer.artifact_metadata_
@@ -770,7 +769,7 @@ def test_artifact_metadata_records_custom_metrics(regression_xy, tmp_path):
         }
     }
 
-    plain = ModelTrainer(algorithm="ridge", validation_strategy="train_test_split")
+    plain = ModelTrainer(make_trainer(algorithm="ridge", validation_strategy="train_test_split"))
     plain.fit(X, y)
     plain.save(tmp_path / "plain.pkl")
     assert plain.artifact_metadata_["custom_metrics"] == {}
@@ -781,11 +780,11 @@ def test_artifact_loads_without_the_metric_module(regression_xy, tmp_path):
     """Loading and predicting never import the custom metric module."""
     X, y = regression_xy
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="cm_portable",
         validation_strategy="train_test_split",
         custom_metrics={"cm_portable": _MAPE},
-    )
+    ))
     trainer.fit(X, y)
     path = tmp_path / "m.pkl"
     trainer.save(path)

@@ -1,14 +1,13 @@
 """The direct Python API and the engine config share the same defaults.
 
-``tuner.optimize`` and ``ModelTrainer`` expose the settings of the
-``general`` config section as keyword arguments. A direct call without these
-arguments must behave like a config run without the corresponding keys, so
-their defaults are compared with the ``GeneralCfg`` field defaults here.
+``HpoRequest`` (the input of ``tuner.optimize``) and ``TrainerConfig`` (the
+input of ``trainer_params.build_trainer_settings``) hold the settings of the
+``general`` config section. A direct call without these settings must behave
+like a config run without the corresponding keys, so their defaults are
+compared with the ``GeneralCfg`` field defaults here.
 """
 
 from __future__ import annotations
-
-import inspect
 
 import numpy as np
 import pytest
@@ -16,12 +15,13 @@ import pytest
 from configurable_automl_engine.hpo.complexity_guard import ComplexityGuardConfig
 from configurable_automl_engine.models import create_model
 from configurable_automl_engine.trainer import ModelTrainer, train_model
+from configurable_automl_engine.trainer_params import TrainerConfig
 from configurable_automl_engine.training_engine.config_parser import (
     ComplexityGuardCfg,
     GeneralCfg,
 )
-from configurable_automl_engine.tuner import optimize
 from configurable_automl_engine.hpo.request import HpoRequest, as_complexity_guard_config
+from tests.trainer_factory import make_trainer
 
 
 def _general_default(field: str) -> object:
@@ -30,13 +30,15 @@ def _general_default(field: str) -> object:
     return getattr(value, "value", value)
 
 
-def _param_default(func: object, name: str) -> object:
-    """The default of a function parameter as a plain value."""
-    value = inspect.signature(func).parameters[name].default  # type: ignore[arg-type]
+def _resolve_default(obj: object, path: str) -> object:
+    """Resolve a dotted attribute path on a settings object, unwrapping enums."""
+    value: object = obj
+    for part in path.split("."):
+        value = getattr(value, part)
     return getattr(value, "value", value)
 
 
-# (general field, optimize parameter, ModelTrainer parameter)
+# (general field, HpoRequest attribute path, TrainerConfig field)
 SHARED_SETTINGS = [
     ("validation_strategy", "validation_strategy", "validation_strategy"),
     ("n_folds", "n_folds", "n_folds"),
@@ -44,58 +46,64 @@ SHARED_SETTINGS = [
     ("categorical_encoding", None, "encoding_strategy"),
     (
         "high_cardinality_threshold",
+        "encoding.high_cardinality_threshold",
         "high_cardinality_threshold",
-        "high_cardinality_threshold",
     ),
     (
         "high_cardinality_encoding",
-        "high_cardinality_encoding",
+        "encoding.high_cardinality_encoding",
         "high_cardinality_encoding",
     ),
-    ("hashing_n_components", "hashing_n_components", "hashing_n_components"),
+    (
+        "hashing_n_components",
+        "encoding.hashing_n_components",
+        "hashing_n_components",
+    ),
     (
         "target_encoding_smoothing",
-        "target_encoding_smoothing",
+        "encoding.target_encoding_smoothing",
         "target_encoding_smoothing",
     ),
     (
         "target_encoding_fallback",
-        "target_encoding_fallback",
+        "encoding.target_encoding_fallback",
         "target_encoding_fallback",
     ),
-    ("inf_policy", "inf_policy", "inf_policy"),
-    ("datetime_policy", "datetime_policy", "datetime_policy"),
-    ("drop_id_like_columns", "drop_id_like_columns", "drop_id_like_columns"),
+    ("inf_policy", "policies.inf_policy", "inf_policy"),
+    ("datetime_policy", "policies.datetime_policy", "datetime_policy"),
+    ("drop_id_like_columns", "policies.drop_id_like_columns", "drop_id_like_columns"),
     ("serialization_format", None, "serialization_format"),
     ("comparison_metric", "metric", "metric"),
 ]
 
 
-@pytest.mark.parametrize("field, opt_param, _trainer_param", SHARED_SETTINGS)
-def test_optimize_defaults_match_config(
-    field: str, opt_param: str | None, _trainer_param: str | None
+@pytest.mark.parametrize("field, hpo_path, _trainer_param", SHARED_SETTINGS)
+def test_hpo_request_defaults_match_config(
+    field: str, hpo_path: str | None, _trainer_param: str | None
 ) -> None:
-    """``optimize()`` defaults equal the ``general`` config defaults."""
-    if opt_param is None:
-        pytest.skip(f"optimize() has no counterpart of general.{field}")
-    assert _param_default(optimize, opt_param) == _general_default(field)
+    """``HpoRequest`` defaults equal the ``general`` config defaults."""
+    if hpo_path is None:
+        pytest.skip(f"HpoRequest has no counterpart of general.{field}")
+    assert _resolve_default(HpoRequest(algo_name="ridge"), hpo_path) == (
+        _general_default(field)
+    )
 
 
-@pytest.mark.parametrize("field, _opt_param, trainer_param", SHARED_SETTINGS)
-def test_model_trainer_defaults_match_config(
-    field: str, _opt_param: str | None, trainer_param: str | None
+@pytest.mark.parametrize("field, _hpo_path, trainer_param", SHARED_SETTINGS)
+def test_trainer_config_defaults_match_config(
+    field: str, _hpo_path: str | None, trainer_param: str | None
 ) -> None:
-    """``ModelTrainer`` defaults equal the ``general`` config defaults."""
+    """``TrainerConfig`` defaults equal the ``general`` config defaults."""
     if trainer_param is None:
-        pytest.skip(f"ModelTrainer has no counterpart of general.{field}")
-    assert _param_default(ModelTrainer, trainer_param) == _general_default(field)
+        pytest.skip(f"TrainerConfig has no counterpart of general.{field}")
+    assert _resolve_default(TrainerConfig(), trainer_param) == _general_default(field)
 
 
 def test_optimize_complexity_guard_defaults_match_config() -> None:
     """``complexity_guard_cfg=None`` means the ``general.complexity_guard`` defaults."""
     request = HpoRequest(algo_name="random_forest")
     expected = ComplexityGuardConfig.from_dict(ComplexityGuardCfg())
-    # optimize(complexity_guard_cfg=None) normalizes through the same helper.
+    # ``make_hpo_request(complexity_guard_cfg=None)`` uses the same helper.
     assert as_complexity_guard_config(None) == expected
     assert request.complexity_guard == expected
     assert request.complexity_guard.mode == "apply"
@@ -138,7 +146,7 @@ def test_model_trainer_accepts_hpo_result_params(
     X = rng.random((60, 3))
     y = 2 * X[:, 0] + 0.1 * rng.random(60)
 
-    trainer = ModelTrainer(algorithm=algorithm, hyperparams=dict(params), metric="r2")
+    trainer = ModelTrainer(make_trainer(algorithm=algorithm, hyperparams=dict(params), metric="r2"))
     trainer.fit(X, y)
     assert trainer.pipeline is not None
     assert trainer.hyperparams == params

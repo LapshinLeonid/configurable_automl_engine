@@ -17,6 +17,7 @@ import pytest
 
 from configurable_automl_engine.training_engine import train_best_model
 from configurable_automl_engine.trainer import ModelTrainer
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _make_regression_df(n: int = 180, seed: int = 42) -> pd.DataFrame:
@@ -172,15 +173,12 @@ def test_tuner_optimize_categorical_not_pruned() -> None:
     y = df["target"]
 
     opt_res = optimize(
-        "elasticnet",
-        X,
-        y,
-        n_trials=2,
+        algo_name="elasticnet", X=X, y=y, request=make_hpo_request(algo_name="elasticnet", n_trials=2,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides={"elasticnet": DEFAULT_SPACES["elasticnet"]},
-    )
+    ))
     assert opt_res is not None
     model, params, score = opt_res.model, opt_res.params, opt_res.score
 

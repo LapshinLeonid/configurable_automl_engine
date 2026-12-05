@@ -36,6 +36,7 @@ from configurable_automl_engine.hpo.types import (
     HPO_WORST_SCORE,
     WORST_SCORE_THRESHOLD,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _data(n: int = 48) -> tuple[pd.DataFrame, pd.Series]:
@@ -451,16 +452,13 @@ def test_repeat_diagnostics_reach_trial_user_attrs() -> None:
     y = 2.0 * X[:, 0] - X[:, 1] + 0.05 * rng.normal(size=48)
 
     result = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=1,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
         validation_strategy="k_fold",
         n_folds=3,
         n_repeats=2,
         random_state=42,
         fit_best_model=False,
-    )
+    ))
 
     assert result is not None
     attrs = result.trials[0].user_attrs

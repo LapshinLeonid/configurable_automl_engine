@@ -46,6 +46,7 @@ from configurable_automl_engine.common.metrics import (
 )
 from configurable_automl_engine.validation import iter_splits
 from tests.trainer_helpers import score_with_trainer, trainer_preprocessor
+from tests.trainer_factory import make_trainer
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Helpers
@@ -133,11 +134,11 @@ def test_val_score_is_holdout_not_train_score():
     """
     X, y = _noisy_regression()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         random_state=42,
         validation_strategy="train_test_split",
-    ).fit(X, y)
+    )).fit(X, y)
 
     train_r2 = float(r2_score(y, trainer.predict(X)))
     assert trainer.val_score is not None
@@ -150,12 +151,12 @@ def test_val_score_matches_manual_iter_splits_for_holdout():
     """train_test_split: val_score matches the manual hold-out recomputation."""
     X, y = _noisy_regression(n=80, p=6, seed=3)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="train_test_split",
         test_size=0.25,
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     manual = _manual_fold_score(
         X,
@@ -175,12 +176,12 @@ def test_val_score_matches_manual_iter_splits_for_kfold():
     """k_fold: val_score is the fold average, matching the manual recomputation."""
     X, y = _noisy_regression(n=80, p=6, seed=5)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     manual = _manual_fold_score(
         X,
@@ -206,12 +207,12 @@ def test_val_score_matches_cross_val_score():
     """
     X, y = _noisy_regression(n=80, p=6, seed=5)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="mae",
         validation_strategy="k_fold",
         n_folds=4,
         random_state=7,
-    ).fit(X, y)
+    )).fit(X, y)
 
     cv = KFold(n_splits=4, shuffle=True, random_state=7)
     # Guarantee the folds match: iter_splits returns data subsets
@@ -248,13 +249,13 @@ def test_additional_scores_use_same_validation_method():
     """
     X, y = _noisy_regression(n=80, p=6, seed=11)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         additional_metrics=["r2", "rmse"],
         validation_strategy="train_test_split",
         test_size=0.2,
         random_state=3,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.additional_scores["r2"] == pytest.approx(
         trainer.val_score, rel=1e-12
@@ -286,13 +287,13 @@ def test_additional_scores_kfold_mean_over_folds():
     """k_fold: additional_scores are the fold average, not a train score."""
     X, y = _noisy_regression(n=60, p=5, seed=2)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         additional_metrics=["mse"],
         validation_strategy="k_fold",
         n_folds=3,
         random_state=5,
-    ).fit(X, y)
+    )).fit(X, y)
 
     # mse is an error: the val score is positive, while the full-data train-MSE
     # is systematically lower (overfitting).
@@ -511,29 +512,29 @@ def test_auto_split_test_size_forwarded_to_hpo_and_fit(tmp_path):
 def test_unknown_validation_strategy_rejected_at_init():
     """An unknown validation_strategy → TrainingError at initialization."""
     with pytest.raises(TrainingError, match="Unknown validation_strategy"):
-        ModelTrainer(validation_strategy="magic_split")
+        ModelTrainer(make_trainer(validation_strategy="magic_split"))
     # Enum values are normalized too; a case-mismatched string is fine
-    assert ModelTrainer(validation_strategy="K_FOLD").validation_strategy == "k_fold"
+    assert ModelTrainer(make_trainer(validation_strategy="K_FOLD")).validation_strategy == "k_fold"
 
 
 def test_invalid_n_folds_rejected_at_init():
     """n_folds < 1 is rejected; for k_fold, n_folds < 2 is rejected."""
     with pytest.raises(TrainingError, match="n_folds"):
-        ModelTrainer(n_folds=0)
+        ModelTrainer(make_trainer(n_folds=0))
     with pytest.raises(TrainingError, match="n_folds"):
-        ModelTrainer(validation_strategy="k_fold", n_folds=1)
+        ModelTrainer(make_trainer(validation_strategy="k_fold", n_folds=1))
 
 
 def test_invalid_test_size_rejected_at_init():
     """test_size outside (0, 1) for a fraction, or < 1 for an integer, is rejected."""
     with pytest.raises(TrainingError, match="test_size"):
-        ModelTrainer(test_size=0.0)
+        ModelTrainer(make_trainer(test_size=0.0))
     with pytest.raises(TrainingError, match="test_size"):
-        ModelTrainer(test_size=1.5)
+        ModelTrainer(make_trainer(test_size=1.5))
     with pytest.raises(TrainingError, match="test_size"):
-        ModelTrainer(test_size=0)  # an integer < 1
+        ModelTrainer(make_trainer(test_size=0))  # an integer < 1
     with pytest.raises(TrainingError, match="test_size must be a number"):
-        ModelTrainer(test_size="big")  # a non-numeric value
+        ModelTrainer(make_trainer(test_size="big"))  # a non-numeric value
 
 
 def test_validation_split_init_failure_wrapped(caplog):
@@ -543,7 +544,7 @@ def test_validation_split_init_failure_wrapped(caplog):
     ``_score_on_validation_splits`` (e.g. a make_cv validator failure).
     """
     X, y = _noisy_regression(n=40, p=3, seed=1)
-    trainer = ModelTrainer(algorithm="ridge", metric="r2")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2"))
 
     def broken_iter_splits(*args, **kwargs):
         raise ValueError("splits exploded")
@@ -568,7 +569,7 @@ def test_all_folds_fail_raises_and_resets_state():
     scorer: the state of the previous training must not persist.
     """
     X, y = _noisy_regression(n=60, p=4, seed=1)
-    trainer = ModelTrainer(algorithm="ridge", metric="r2").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2")).fit(X, y)
     assert trainer.pipeline is not None
     assert trainer.val_score is not None
 
@@ -604,8 +605,8 @@ def test_single_additional_metric_failure_skipped_with_warning(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge", metric="r2", additional_metrics=["mae", "rmse"]
-        ).fit(X, y)
+            make_trainer(algorithm="ridge", metric="r2", additional_metrics=["mae", "rmse"]
+        )).fit(X, y)
 
     assert trainer.val_score is not None
     assert "rmse" in trainer.additional_scores
@@ -623,8 +624,8 @@ def test_minimum_two_samples():
     X = pd.DataFrame({"a": [1.0, 2.0]})
     y = pd.Series([1.0, 2.0])
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="train_test_split"
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="train_test_split"
+    )).fit(X, y)
     assert trainer.val_score is not None
     assert trainer.pipeline is not None
 
@@ -641,12 +642,12 @@ def test_kfold_fallback_to_split_on_small_data(caplog):
 
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine.validation"):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=5,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert trainer.val_score is not None
     assert "Falling back to 'train_test_split'" in caplog.text
@@ -661,7 +662,7 @@ def test_constant_target_rejected_before_training():
     """
     X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]})
     y = pd.Series([5.0, 5.0, 5.0, 5.0])
-    trainer = ModelTrainer(algorithm="ridge", metric="nrmse")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="nrmse"))
     with pytest.raises(TrainingError, match="constant"):
         trainer.fit(X, y)
     assert trainer.pipeline is None
@@ -675,8 +676,8 @@ def test_deterministic_splits_when_random_state_none():
     can be brittle.
     """
     X, y = _noisy_regression(n=80, p=5, seed=9)
-    t1 = ModelTrainer(algorithm="ridge", metric="r2", random_state=None).fit(X, y)
-    t2 = ModelTrainer(algorithm="ridge", metric="r2", random_state=None).fit(X, y)
+    t1 = ModelTrainer(make_trainer(algorithm="ridge", metric="r2", random_state=None)).fit(X, y)
+    t2 = ModelTrainer(make_trainer(algorithm="ridge", metric="r2", random_state=None)).fit(X, y)
 
     assert t1.val_score == pytest.approx(t2.val_score, rel=1e-9)
     assert t1.additional_scores == t2.additional_scores
@@ -691,7 +692,7 @@ def test_old_flat_pickle_is_refused_on_load(tmp_path):
     it and says to save the model again.
     """
     X, y = _noisy_regression(n=60, p=4, seed=4)
-    trainer = ModelTrainer(algorithm="ridge", metric="r2").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2")).fit(X, y)
     old = ModelTrainer.__new__(ModelTrainer)
     old.__dict__.update(
         {
@@ -712,12 +713,12 @@ def test_serialization_round_trip_preserves_validation_attrs(tmp_path):
     """A save/load round-trip preserves the new validation attributes."""
     X, y = _noisy_regression(n=60, p=4, seed=6)
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         validation_strategy="k_fold",
         n_folds=3,
         test_size=0.25,
-    ).fit(X, y)
+    )).fit(X, y)
 
     path = tmp_path / "trainer.pkl"
     trainer.save(path)
@@ -734,8 +735,8 @@ def test_val_score_reset_between_fits():
     """A repeat fit with a different validation method recomputes val_score."""
     X, y = _noisy_regression(n=80, p=5, seed=8)
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="train_test_split"
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="train_test_split"
+    )).fit(X, y)
     split_score = trainer.val_score
 
     trainer.settings = dataclasses.replace(
@@ -765,8 +766,8 @@ def test_loo_r2_val_score_is_pooled_not_nan():
     X = pd.DataFrame(rng.randn(12, 3))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(12))
     trainer = ModelTrainer(
-        algorithm="ridge", metric="r2", validation_strategy="loo"
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="r2", validation_strategy="loo"
+    )).fit(X, y)
 
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -786,12 +787,12 @@ def test_kfold_rmse_val_score_equals_oof_rmse():
     X = pd.DataFrame(rng.randn(40, 4))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(40))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="rmse",
         validation_strategy="k_fold",
         n_folds=5,
         random_state=42,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.val_score is not None
     assert trainer.oof_score_ is not None
@@ -810,12 +811,12 @@ def test_mae_val_score_remains_fold_mean():
     X = pd.DataFrame(rng.randn(40, 4))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(40))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="mae",
         validation_strategy="k_fold",
         n_folds=5,
         random_state=42,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.val_score is not None
     # For a per-sample mean, the pooled value equals the fold mean: MAE_oof
@@ -837,13 +838,13 @@ def test_kfold_non_additive_additional_metric_is_pooled():
     X = pd.DataFrame(rng.randn(40, 4))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(40))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="rmse",
         additional_metrics=["r2", "mae"],
         validation_strategy="k_fold",
         n_folds=5,
         random_state=42,
-    ).fit(X, y)
+    )).fit(X, y)
 
     # r2 (non-additive): the additional score is the pooled value over the OOF
     # vector — it equals r2_score(y, y_pred_oof) exactly.
@@ -868,11 +869,11 @@ def test_loo_non_additive_additional_metric_is_finite():
     X = pd.DataFrame(rng.randn(12, 3))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(12))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="rmse",
         additional_metrics=["r2"],
         validation_strategy="loo",
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert np.isfinite(trainer.additional_scores["r2"])
     oof = np.asarray(trainer.oof_predictions_)
@@ -896,8 +897,8 @@ def test_loo_explained_variance_val_score_is_pooled_not_constant():
     X = pd.DataFrame(rng.randn(12, 3))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(12))
     trainer = ModelTrainer(
-        algorithm="ridge", metric="explained_variance", validation_strategy="loo"
-    ).fit(X, y)
+        make_trainer(algorithm="ridge", metric="explained_variance", validation_strategy="loo"
+    )).fit(X, y)
 
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -926,10 +927,10 @@ def test_loo_median_absolute_error_val_score_is_pooled_not_mae():
     X = pd.DataFrame(rng.randn(12, 3))
     y = pd.Series(X.iloc[:, 0] * 2.0 + rng.randn(12))
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="neg_median_absolute_error",
         validation_strategy="loo",
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert trainer.val_score is not None
     assert np.isfinite(trainer.val_score)
@@ -977,12 +978,12 @@ def test_trainer_pooled_fallback_warns_once_per_algorithm(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert trainer.val_score is not None
     assert "Pooled evaluation of the metric is not available" in caplog.text
@@ -997,12 +998,12 @@ def test_trainer_no_fallback_warning_on_pooled_path(caplog):
     X, y = _noisy_regression(n=60, p=4, seed=1)
     with caplog.at_level(logging.WARNING):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
     assert trainer.val_score is not None
     assert "Pooled evaluation of the metric is not available" not in caplog.text
 
@@ -1049,12 +1050,12 @@ def test_trainer_primary_no_finite_oof_pairs_warns(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert trainer.val_score is not None
     assert "Pooled evaluation of the metric is not available" in caplog.text
@@ -1094,13 +1095,13 @@ def test_trainer_additional_metric_pooled_fallback_warns(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             additional_metrics=["rmse"],
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert trainer.val_score is not None
     assert "rmse" in trainer.additional_scores
@@ -1135,13 +1136,13 @@ def test_trainer_additional_metric_no_finite_oof_pairs_warns(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge",
+            make_trainer(algorithm="ridge",
             metric="r2",
             additional_metrics=["rmse"],
             validation_strategy="k_fold",
             n_folds=3,
             random_state=42,
-        ).fit(X, y)
+        )).fit(X, y)
 
     assert "rmse" in trainer.additional_scores
     assert "Pooled evaluation of the metric is not available" in caplog.text

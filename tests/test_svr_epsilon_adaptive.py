@@ -43,6 +43,7 @@ from configurable_automl_engine.tuner import InvalidDataError, optimize
 from configurable_automl_engine.hpo.search_space import (
     _apply_dynamic_space,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ def test_tuner_svr_default_space_all_trials_within_adaptive_bounds(monkeypatch):
     seen: list[float] = []
     _mock_optimize_infra(monkeypatch, seen)
 
-    opt_res = optimize("svr", X, y, n_trials=6, random_state=42)
+    opt_res = optimize(algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=6, random_state=42))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -219,13 +220,10 @@ def test_tuner_svr_dict_override_without_epsilon_gets_adaptive(monkeypatch):
 
     space = {"C": SearchSpaceEntry.model_validate([1e-2, 100.0, "float_log"])}
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=5,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=5,
         random_state=42,
         space_overrides={"svr": space},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -249,13 +247,10 @@ def test_tuner_svr_user_epsilon_override_has_priority(monkeypatch):
 
     user_eps = SearchSpaceEntry.model_validate([0.5, 1.0, "float_log"])
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=5,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=5,
         random_state=42,
         space_overrides={"svr": {"epsilon": user_eps}},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -279,13 +274,10 @@ def test_tuner_svr_callable_override_unchanged(monkeypatch):
         return {"epsilon": trial.suggest_float("epsilon", 0.2, 0.3)}
 
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=4,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=4,
         random_state=42,
         space_overrides={"svr": custom_space},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -311,10 +303,7 @@ def test_tuner_svr_initial_params_epsilon_valid_in_adaptive_range(monkeypatch):
     _mock_optimize_infra(monkeypatch, seen)
 
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=3,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=3,
         random_state=42,
         initial_params={
             "C": 1.0,
@@ -322,7 +311,7 @@ def test_tuner_svr_initial_params_epsilon_valid_in_adaptive_range(monkeypatch):
             "kernel": "rbf",
             "gamma": "scale",
         },
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -345,13 +334,10 @@ def test_tuner_svr_constant_y_with_user_epsilon_works(monkeypatch):
 
     user_eps = SearchSpaceEntry.model_validate([0.5, 1.0, "float_log"])
     opt_res = optimize(
-        "svr",
-        X,
-        y,
-        n_trials=4,
+        algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=4,
         random_state=42,
         space_overrides={"svr": {"epsilon": user_eps}},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -370,7 +356,7 @@ def test_tuner_svr_constant_y_falls_back(monkeypatch):
     seen: list[float] = []
     _mock_optimize_infra(monkeypatch, seen)
 
-    opt_res = optimize("svr", X, y, n_trials=4, random_state=42)
+    opt_res = optimize(algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=4, random_state=42))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -396,7 +382,7 @@ def test_tuner_svr_nan_y_falls_back(monkeypatch):
     _mock_optimize_infra(monkeypatch, seen)
 
     with pytest.raises(InvalidDataError, match="non-finite"):
-        optimize("svr", X, y, n_trials=4, random_state=42)
+        optimize(algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=4, random_state=42))
     # No trial ran: the validation happens before the search.
     assert not seen
 
@@ -410,13 +396,10 @@ def test_tuner_other_algorithms_unaffected(monkeypatch):
     _mock_optimize_infra(monkeypatch, seen)
 
     opt_res = optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=3,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=3,
         random_state=42,
         space_overrides={"ridge": {"alpha": SearchSpaceEntry.model_validate([0.1, 1.0, "float_log"])}},
-    )
+    ))
     assert opt_res is not None
     _, params, _ = opt_res.model, opt_res.params, opt_res.score
 

@@ -16,6 +16,7 @@ import pytest
 
 from configurable_automl_engine.common.validation_utils import apply_inf_policy
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
+from tests.trainer_factory import make_trainer
 
 
 def _frame_with_inf() -> tuple[pd.DataFrame, pd.Series]:
@@ -109,7 +110,7 @@ def test_apply_inf_policy_unknown_policy():
 def test_predict_on_training_frame_with_inf(caplog):
     """Fit on a frame with inf, then predict on the same frame."""
     X, y = _frame_with_inf()
-    trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
 
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
         preds = trainer.predict(X)
@@ -123,7 +124,7 @@ def test_predict_on_training_frame_with_inf(caplog):
 
 def test_predict_ndarray_with_inf():
     X, y = _frame_with_inf()
-    trainer = ModelTrainer(algorithm="ridge").fit(X, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge")).fit(X, y)
     X_arr = X.to_numpy()
     preds = trainer.predict(X_arr)
     assert np.isfinite(preds).all()
@@ -135,9 +136,9 @@ def test_predict_ndarray_with_inf():
 def test_inf_policy_error_raises_in_fit_and_predict():
     X, y = _frame_with_inf()
     with pytest.raises(TrainingError, match="[Ii]nfinite"):
-        ModelTrainer(algorithm="ridge", inf_policy="error").fit(X, y)
+        ModelTrainer(make_trainer(algorithm="ridge", inf_policy="error")).fit(X, y)
 
-    trainer = ModelTrainer(algorithm="ridge", inf_policy="error").fit(
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", inf_policy="error")).fit(
         X.replace([np.inf, -np.inf], np.nan), y
     )
     with pytest.raises(TrainingError, match="[Ii]nfinite") as exc:
@@ -153,7 +154,7 @@ def test_predict_inf_in_dropped_extra_column_is_ignored(caplog):
     """Extra columns are dropped before the check — no warning for them."""
     X, y = _frame_with_inf()
     clean = X.replace([np.inf, -np.inf], np.nan)
-    trainer = ModelTrainer(algorithm="ridge", inf_policy="error").fit(clean, y)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", inf_policy="error")).fit(clean, y)
     X_extra = clean.assign(extra=np.inf)
     with caplog.at_level(logging.WARNING, logger="configurable_automl_engine"):
         preds = trainer.predict(X_extra)

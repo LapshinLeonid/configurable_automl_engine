@@ -27,6 +27,7 @@ from configurable_automl_engine.tuner import (
     HyperoptError,
     optimize,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _small_frame() -> tuple[pd.DataFrame, pd.Series]:
@@ -59,14 +60,11 @@ def test_gpr_direct_optimize_uses_default_space():
     """
     X, y = _small_frame()
     result = optimize(
-        "gaussian_process_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="gaussian_process_regression", X=X, y=y, request=make_hpo_request(algo_name="gaussian_process_regression", n_trials=2,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
-    )
+    ))
     assert result is not None
     assert result.params is not None
     assert "kernel_type" in result.params
@@ -87,14 +85,11 @@ def test_gpr_optimize_beats_constant_baseline():
     X, y = _small_frame()
     baseline = float(np.var(y))
     result = optimize(
-        "gaussian_process_regression",
-        X,
-        y,
-        n_trials=3,
+        algo_name="gaussian_process_regression", X=X, y=y, request=make_hpo_request(algo_name="gaussian_process_regression", n_trials=3,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
-    )
+    ))
     assert result is not None
     # R² below/at 0 would be the "mean predictor" regression.
     assert result.score > 0.0
@@ -109,14 +104,11 @@ def test_gpr_final_params_reconstruct_model():
     """
     X, y = _small_frame()
     result = optimize(
-        "gaussian_process_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="gaussian_process_regression", X=X, y=y, request=make_hpo_request(algo_name="gaussian_process_regression", n_trials=2,
         random_state=0,
         metric="r2",
         validation_strategy="train_test_split",
-    )
+    ))
     assert result is not None
     model = create_model("gaussian_process_regression", **result.params)
     assert hasattr(model, "kernel")
@@ -129,7 +121,7 @@ def test_gpr_unknown_algo_still_rejected():
     """A wrong algorithm name still raises HyperoptError."""
     X, y = _small_frame()
     try:
-        optimize("no_such_gpr", X, y, n_trials=1)
+        optimize(algo_name="no_such_gpr", X=X, y=y, request=make_hpo_request(algo_name="no_such_gpr", n_trials=1))
     except HyperoptError:
         pass
     else:

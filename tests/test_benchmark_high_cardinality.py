@@ -32,6 +32,7 @@ from configurable_automl_engine.preprocessing import (
     build_preprocessor,
 )
 from configurable_automl_engine.trainer import ModelTrainer
+from tests.trainer_factory import make_trainer
 
 #: Rows of the performance-test frame. 3000 rows reproduce the original
 #: n×n blow-up (a dense 3000×3001 float64 matrix ≈ 72 MB per fit) while
@@ -139,11 +140,11 @@ def test_trainer_high_cardinality_id_scenario_within_bounds():
     tracemalloc.start()
     t0 = time.monotonic()
     ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         categorical_features=[],
         numerical_features=list(control.columns),
-    ).fit(control, y_control)
+    )).fit(control, y_control)
     control_wall = time.monotonic() - t0
     _, control_peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
@@ -154,13 +155,13 @@ def test_trainer_high_cardinality_id_scenario_within_bounds():
     tracemalloc.start()
     t0 = time.monotonic()
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": 0.1},
         categorical_features=["id"],
         numerical_features=["num"],
         high_cardinality_threshold=50,
         high_cardinality_encoding="frequency",
-    ).fit(df_id, y_id)
+    )).fit(df_id, y_id)
     id_wall = time.monotonic() - t0
     _, id_peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()

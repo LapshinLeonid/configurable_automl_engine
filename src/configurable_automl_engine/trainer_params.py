@@ -1,16 +1,18 @@
-"""Validation of the ``ModelTrainer`` constructor arguments.
+"""Validation of the ``ModelTrainer`` configuration.
 
 Every helper validates (and, where documented, normalizes) one group of the
-constructor arguments and raises ``TrainingError``, so invalid values are
+configuration fields and raises ``TrainingError``, so invalid values are
 rejected at initialization time, before training starts.
-``build_trainer_settings`` calls the helpers in its validation order and
-returns the frozen ``TrainerSettings`` that ``ModelTrainer`` keeps. The
-module must not import ``configurable_automl_engine.trainer``.
+``build_trainer_settings`` takes a single :class:`TrainerConfig` and calls
+the helpers in its validation order, returning the frozen
+``TrainerSettings`` that ``ModelTrainer`` keeps. The module must not import
+``configurable_automl_engine.trainer``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import cast
 
 from configurable_automl_engine.common.custom_metrics import CustomMetricSpec
@@ -350,128 +352,200 @@ def _validate_target_transform(
     )
 
 
-def build_trainer_settings(
-    *,
-    algorithm: object,
-    hyperparams: object,
-    metric: str,
-    random_state: int | None,
-    serialization_format: SerializationFormat,
-    categorical_features: list[str] | None,
-    numerical_features: list[str] | None,
-    id_column: str | None,
-    encoding_strategy: str,
-    high_cardinality_threshold: int | None,
-    high_cardinality_encoding: str | None,
-    hashing_n_components: int,
-    target_encoding_smoothing: float,
-    target_encoding_fallback: float | None,
-    additional_metrics: Iterable[str] | None,
-    preprocessing_override: PreprocessingOverride | ParamsInput | None,
-    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None,
-    feature_selection_active: object,
-    validation_strategy: ValidationStrategy | str,
-    n_folds: int,
-    test_size: float,
-    oversampling: OversamplingSettings,
-    policies: InputPolicies,
-    warn_id_like: bool,
-    target_transform: TargetTransform | str = TargetTransform.none,
-    target_transform_skew_threshold: float | None = None,
-    custom_metrics: Mapping[str, CustomMetricSpec | Mapping[str, object]] | None = None,
-    allow_auto_target_transform: bool = False,
-    n_repeats: int = 1,
-    split_aggregation: str = "median",
-) -> TrainerSettings:
-    """Validate the ``ModelTrainer`` constructor arguments into settings.
+@dataclass(frozen=True, slots=True)
+class TrainerConfig:
+    """The raw configuration of a ``ModelTrainer`` before validation.
 
-    The helpers run in a fixed validation order, so the first invalid
-    argument is reported. The arguments are not mutated.
+    This is the single configuration object accepted by
+    :func:`build_trainer_settings`: every field is the value a caller would
+    otherwise pass as a separate ``ModelTrainer`` constructor argument, and
+    the defaults live here (one place). ``build_trainer_settings`` validates
+    the fields into a frozen
+    :class:`~configurable_automl_engine.trainer_state.TrainerSettings`, which
+    is the only argument of ``ModelTrainer``.
+
+    Attributes:
+        algorithm: The algorithm name (default ``'elasticnet'``).
+        hyperparams: The hyperparameters of the model (``None`` — empty).
+        metric: The primary metric key (default ``'r2'``).
+        random_state: The seed of the splits and the model (default 42).
+        data_oversampling: Whether the oversampler step is enabled.
+        data_oversampling_multiplier: The oversampling sample multiplier.
+        data_oversampling_algorithm: The oversampling algorithm name.
+        data_oversampling_target_bins: The number of regression quantile bins.
+        data_oversampling_add_noise: Whether Gaussian noise is added.
+        data_oversampling_noise_level: The noise intensity.
+        serialization_format: The artifact storage format.
+        categorical_features: The categorical column names.
+        numerical_features: The numerical column names.
+        id_column: The identifier column excluded from training.
+        encoding_strategy: The categorical encoding strategy.
+        additional_metrics: The additional quality metrics.
+        custom_metrics: The custom metric declarations.
+        preprocessing_override: The explicit preprocessing preset override.
+        high_cardinality_threshold: The high-cardinality mode threshold.
+        high_cardinality_encoding: The high-cardinality encoding strategy.
+        hashing_n_components: The number of columns per hashed column.
+        target_encoding_smoothing: The target-encoding smoothing.
+        target_encoding_fallback: The target-encoding unknown-category value.
+        feature_selection_cfg: The feature selection configuration.
+        feature_selection_active: The explicit feature selection activity
+            flag (``None`` — resolved from the configuration).
+        validation_strategy: The validation strategy of the final model.
+        n_folds: The number of folds of ``'k_fold'``.
+        test_size: The hold-out size of ``'train_test_split'``.
+        inf_policy: The ±inf policy of the input diagnostics.
+        datetime_policy: The datetime-column policy.
+        drop_id_like_columns: Whether ID-like columns are dropped.
+        warn_id_like: Whether the ID-like WARNING is emitted.
+        target_transform: The target transformation of the ``model`` step.
+        target_transform_skew_threshold: The ``'auto'`` decision threshold.
+        n_repeats: The number of repeated validation splits.
+        split_aggregation: How the per-repeat estimates are combined.
+        allow_auto_target_transform: Engine-internal flag enabling the
+            ``'auto'`` target transform placeholder.
+    """
+
+    algorithm: str = "elasticnet"
+    hyperparams: ParamsInput | None = None
+    metric: str = "r2"
+    random_state: int | None = 42
+    data_oversampling: bool = False
+    data_oversampling_multiplier: float = 1.0
+    data_oversampling_algorithm: str = "random"
+    data_oversampling_target_bins: int = 8
+    data_oversampling_add_noise: bool = False
+    data_oversampling_noise_level: float = 0.01
+    serialization_format: SerializationFormat = SerializationFormat.pickle
+    categorical_features: list[str] | None = None
+    numerical_features: list[str] | None = None
+    id_column: str | None = None
+    encoding_strategy: str = "one_hot"
+    additional_metrics: Iterable[str] | None = None
+    custom_metrics: Mapping[str, CustomMetricSpec | Mapping[str, object]] | None = None
+    preprocessing_override: PreprocessingOverride | ParamsInput | None = None
+    high_cardinality_threshold: int | None = 50
+    high_cardinality_encoding: str | None = "frequency"
+    hashing_n_components: int = 16
+    target_encoding_smoothing: float = 20.0
+    target_encoding_fallback: float | None = None
+    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None = None
+    feature_selection_active: object = None
+    validation_strategy: ValidationStrategy | str = "auto"
+    n_folds: int = 5
+    test_size: float = 0.2
+    inf_policy: str = "as_missing"
+    datetime_policy: str = "expand"
+    drop_id_like_columns: bool = False
+    warn_id_like: bool = True
+    target_transform: TargetTransform | str = TargetTransform.none
+    target_transform_skew_threshold: float | None = None
+    n_repeats: int = 1
+    split_aggregation: str = "median"
+    allow_auto_target_transform: bool = False
+
+
+def build_trainer_settings(config: TrainerConfig) -> TrainerSettings:
+    """Validate a ``TrainerConfig`` into frozen ``TrainerSettings``.
+
+    The helpers run in a fixed validation order, so the first invalid field
+    is reported. The configuration is not mutated.
 
     Args:
-        allow_auto_target_transform: Engine-internal flag: accept the
-            ``target_transform='auto'`` placeholder in the trainer settings
-            (the engine's no-hold-out mode, where the concrete method is
-            resolved fold-locally inside every fit). Direct callers keep
-            the strict default (``auto`` rejected).
+        config: The raw trainer configuration (see :class:`TrainerConfig`).
 
     Returns:
         TrainerSettings: The validated and normalized settings.
 
     Raises:
-        TrainingError: If an argument is invalid.
+        TrainingError: If a configuration field is invalid.
     """
-    algorithm = _validate_algorithm(algorithm)
-    hyperparams = _validate_hyperparams(hyperparams)
+    algorithm = _validate_algorithm(config.algorithm)
+    hyperparams = _validate_hyperparams(config.hyperparams)
     _validate_input_policies(
-        inf_policy=policies.inf_policy,
-        datetime_policy=policies.datetime_policy,
-        drop_id_like_columns=policies.drop_id_like_columns,
-        warn_id_like=warn_id_like,
+        inf_policy=config.inf_policy,
+        datetime_policy=config.datetime_policy,
+        drop_id_like_columns=config.drop_id_like_columns,
+        warn_id_like=config.warn_id_like,
     )
-    encoding = _validate_encoding_strategy(encoding_strategy)
+    encoding = _validate_encoding_strategy(config.encoding_strategy)
     _validate_high_cardinality(
-        high_cardinality_threshold=high_cardinality_threshold,
-        high_cardinality_encoding=high_cardinality_encoding,
-        hashing_n_components=hashing_n_components,
-        target_encoding_smoothing=target_encoding_smoothing,
+        high_cardinality_threshold=config.high_cardinality_threshold,
+        high_cardinality_encoding=config.high_cardinality_encoding,
+        hashing_n_components=config.hashing_n_components,
+        target_encoding_smoothing=config.target_encoding_smoothing,
     )
-    metrics = _normalize_additional_metrics(additional_metrics)
-    custom = _validate_custom_metrics(custom_metrics)
-    override = _validate_preprocessing_override(preprocessing_override)
-    fs_cfg = _validate_feature_selection_cfg(feature_selection_cfg)
-    fs_active = _validate_feature_selection_active(feature_selection_active)
-    strategy = _validate_validation_strategy(validation_strategy, n_folds)
-    test_size = _validate_test_size(test_size)
-    n_repeats = _validate_n_repeats(n_repeats)
-    split_aggregation = _validate_split_aggregation(split_aggregation)
+    metrics = _normalize_additional_metrics(config.additional_metrics)
+    custom = _validate_custom_metrics(config.custom_metrics)
+    override = _validate_preprocessing_override(config.preprocessing_override)
+    fs_cfg = _validate_feature_selection_cfg(config.feature_selection_cfg)
+    fs_active = _validate_feature_selection_active(config.feature_selection_active)
+    strategy = _validate_validation_strategy(config.validation_strategy, config.n_folds)
+    test_size = _validate_test_size(config.test_size)
+    n_repeats = _validate_n_repeats(config.n_repeats)
+    split_aggregation = _validate_split_aggregation(config.split_aggregation)
     _validate_oversampling(
-        multiplier=oversampling.multiplier,
-        algorithm=oversampling.algorithm,
-        target_bins=oversampling.target_bins,
-        noise_level=oversampling.noise_level,
+        multiplier=config.data_oversampling_multiplier,
+        algorithm=config.data_oversampling_algorithm,
+        target_bins=config.data_oversampling_target_bins,
+        noise_level=config.data_oversampling_noise_level,
     )
-    _validate_feature_lists(categorical_features, numerical_features)
+    _validate_feature_lists(config.categorical_features, config.numerical_features)
     target_transform_enum = _validate_target_transform(
-        target_transform, allow_auto=allow_auto_target_transform
+        config.target_transform, allow_auto=config.allow_auto_target_transform
     )
-    _validate_skew_threshold(target_transform_skew_threshold)
+    _validate_skew_threshold(config.target_transform_skew_threshold)
     return TrainerSettings(
         algorithm=algorithm,
         hyperparams=hyperparams,
-        metric=metric.lower(),
-        random_state=random_state,
-        serialization_format=serialization_format,
+        metric=config.metric.lower(),
+        random_state=config.random_state,
+        serialization_format=config.serialization_format,
         categorical_features=(
-            None if categorical_features is None else list(categorical_features)
+            None
+            if config.categorical_features is None
+            else list(config.categorical_features)
         ),
         numerical_features=(
-            None if numerical_features is None else list(numerical_features)
+            None
+            if config.numerical_features is None
+            else list(config.numerical_features)
         ),
-        id_column=id_column,
+        id_column=config.id_column,
         encoding=EncodingSettings(
             encoding=encoding,
-            high_cardinality_threshold=high_cardinality_threshold,
+            high_cardinality_threshold=config.high_cardinality_threshold,
             high_cardinality_encoding=cast(
-                EncodingStrategy | None, high_cardinality_encoding
+                EncodingStrategy | None, config.high_cardinality_encoding
             ),
-            hashing_n_components=hashing_n_components,
-            target_encoding_smoothing=target_encoding_smoothing,
-            target_encoding_fallback=target_encoding_fallback,
+            hashing_n_components=config.hashing_n_components,
+            target_encoding_smoothing=config.target_encoding_smoothing,
+            target_encoding_fallback=config.target_encoding_fallback,
         ),
-        policies=policies,
-        warn_id_like=warn_id_like,
+        policies=InputPolicies(
+            inf_policy=config.inf_policy,
+            datetime_policy=config.datetime_policy,
+            drop_id_like_columns=config.drop_id_like_columns,
+        ),
+        warn_id_like=config.warn_id_like,
         additional_metrics=metrics,
         preprocessing_override=override,
         feature_selection_cfg=fs_cfg,
         feature_selection_active=fs_active,
         validation_strategy=strategy,
-        n_folds=n_folds,
+        n_folds=config.n_folds,
         test_size=test_size,
-        oversampling=oversampling,
+        oversampling=OversamplingSettings(
+            enable=config.data_oversampling,
+            multiplier=config.data_oversampling_multiplier,
+            algorithm=config.data_oversampling_algorithm,
+            target_bins=config.data_oversampling_target_bins,
+            add_noise=config.data_oversampling_add_noise,
+            noise_level=config.data_oversampling_noise_level,
+        ),
         custom_metrics=custom,
         target_transform=target_transform_enum,
-        target_transform_skew_threshold=target_transform_skew_threshold,
+        target_transform_skew_threshold=config.target_transform_skew_threshold,
         n_repeats=n_repeats,
         split_aggregation=split_aggregation,
     )

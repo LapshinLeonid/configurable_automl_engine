@@ -35,6 +35,7 @@ from configurable_automl_engine.training_engine.hpo_phases import _hpo_phase_wor
 from configurable_automl_engine.training_engine.config_parser import AlgoCfg
 from tests.data_factory import create_mock_df
 from tests.hpo_spec_factory import make_phase_spec
+from tests.hpo_spec_factory import make_hpo_request
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -199,10 +200,7 @@ def test_tuner_limit_suppresses_svr_adaptive_epsilon():
             from configurable_automl_engine.tuner import optimize
 
             opt_res = optimize(
-                "svr",
-                X,
-                y,
-                n_trials=2,
+                algo_name="svr", X=X, y=y, request=make_hpo_request(algo_name="svr", n_trials=2,
                 metric="rmse",
                 validation_strategy="k_fold",
                 n_folds=2,
@@ -210,7 +208,7 @@ def test_tuner_limit_suppresses_svr_adaptive_epsilon():
                 fit_best_model=False,
                 space_overrides={"svr": {"C": [0.1, 1.0, "float_log"]}},
                 limit_hyperparameters=limit,
-            )
+            ))
 
         assert opt_res is not None
         return seen

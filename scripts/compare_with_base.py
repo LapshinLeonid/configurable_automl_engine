@@ -409,9 +409,15 @@ def _trainer_frame(seed: int = 11, n: int = 90) -> tuple[Any, Any]:
 
 def _scenario_trainer(name: str, ctx: dict[str, Any]) -> dict[str, Any]:
     from configurable_automl_engine.trainer import ModelTrainer
+    from configurable_automl_engine.trainer_params import (
+        TrainerConfig,
+        build_trainer_settings,
+    )
 
     X, y = _trainer_frame()
-    trainer = ModelTrainer(**_trainer_cases()[name])
+    trainer = ModelTrainer(
+        build_trainer_settings(TrainerConfig(**_trainer_cases()[name]))
+    )
     trainer.fit(X, y)
     path = Path(ctx["workdir"]) / f"trainer_{name}.pkl"
     trainer.save(path)
@@ -462,6 +468,7 @@ def _scenario_train_model(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def _scenario_optimize(algo: str, pruning: bool, ctx: dict[str, Any]) -> dict[str, Any]:
+    from configurable_automl_engine.hpo.request import HpoRequest
     from configurable_automl_engine.tuner import optimize
 
     X, y = _trainer_frame(seed=21, n=80)
@@ -469,13 +476,16 @@ def _scenario_optimize(algo: str, pruning: bool, ctx: dict[str, Any]) -> dict[st
         algo,
         X,
         y,
-        metric="rmse",
-        validation_strategy="k_fold",
-        n_folds=3,
-        n_trials=5,
-        random_state=13,
-        pruning={"enable": True, "strategy": "median"} if pruning else None,
-        collect_oof=True,
+        HpoRequest(
+            algo_name=algo,
+            metric="rmse",
+            validation_strategy="k_fold",
+            n_folds=3,
+            n_trials=5,
+            random_state=13,
+            pruning={"enable": True, "strategy": "median"} if pruning else None,
+            collect_oof=True,
+        ),
     )
     if res is None:
         return {"result": None}

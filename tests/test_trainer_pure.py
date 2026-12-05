@@ -25,7 +25,6 @@ from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.settings import (
     EncodingSettings,
     InputPolicies,
-    OversamplingSettings,
 )
 from configurable_automl_engine.feature_selection import (
     FeatureSelectionCfg,
@@ -54,7 +53,10 @@ from configurable_automl_engine.trainer_feature_selection import (
     _resolve_feature_selection_active,
     _run_feature_selection_auto_check,
 )
-from configurable_automl_engine.trainer_params import build_trainer_settings
+from configurable_automl_engine.trainer_params import (
+    TrainerConfig,
+    build_trainer_settings,
+)
 from configurable_automl_engine.trainer_scoring import (
     _align_oof_vector,
     _finalize_oof,
@@ -62,6 +64,7 @@ from configurable_automl_engine.trainer_scoring import (
 )
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
 from tests.purity import assert_pure
+from tests.trainer_factory import make_trainer
 
 ENCODING = EncodingSettings(encoding="one_hot")
 
@@ -469,12 +472,10 @@ def _settings(**overrides: Any) -> Any:
         "validation_strategy": "K_FOLD",
         "n_folds": 3,
         "test_size": 0.2,
-        "oversampling": OversamplingSettings(),
-        "policies": InputPolicies(),
         "warn_id_like": True,
     }
     values.update(overrides)
-    return build_trainer_settings(**values)
+    return build_trainer_settings(TrainerConfig(**values))
 
 
 def test_build_trainer_settings() -> None:
@@ -576,12 +577,12 @@ def test_fitted_trainer_state_is_small_and_documented_attributes_readable() -> N
         np.arange(len(X)) * 40, "D"
     )
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="rmse",
         additional_metrics=["mae"],
         validation_strategy="k_fold",
         n_folds=3,
-    ).fit(X, y)
+    )).fit(X, y)
 
     assert len(vars(trainer)) <= 25, sorted(vars(trainer))
     assert np.isfinite(trainer.val_score)

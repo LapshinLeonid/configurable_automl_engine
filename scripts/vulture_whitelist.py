@@ -39,7 +39,6 @@ _.get_last_clip_counts  # Public Winsorizer diagnostics API.
 _.ensemble_model  # Public ExperimentFacade API.
 _.export  # Public ExperimentFacade API.
 _.explain  # Public ExperimentFacade API.
-_.from_settings  # Public ModelTrainer constructor from a settings object.
 
 # --- Test-support accessors (read only by the test suite) -------------------
 

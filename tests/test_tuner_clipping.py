@@ -16,6 +16,8 @@ from configurable_automl_engine.tuner import optimize
 from configurable_automl_engine.common.validation_utils import get_effective_train_size
 from configurable_automl_engine.common.definitions import ValidationStrategy
 from configurable_automl_engine.trainer import ModelTrainer, train_model, TrainingError
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def test_clip_search_space_logic():
@@ -86,14 +88,11 @@ def test_optimize_integration_clipping(monkeypatch):
 
     # Run the optimization
     opt_res = optimize(
-        "nearest_neighbors_regression",
-        X,
-        y,
-        n_trials=2,
+        algo_name="nearest_neighbors_regression", X=X, y=y, request=make_hpo_request(algo_name="nearest_neighbors_regression", n_trials=2,
         space_overrides=overrides,
         validation_strategy="train_test_split",
         random_state=42,
-    )
+    ))
     assert opt_res is not None
     _, best_params, _ = opt_res.model, opt_res.params, opt_res.score
 
@@ -192,7 +191,7 @@ def test_model_trainer_no_longer_splits_internally():
     df = pd.DataFrame({"feature1": np.random.rand(10), "target": np.random.rand(10)})
 
     # Initialization without test_size (it is no longer in the signature)
-    trainer = ModelTrainer(algorithm="ridge")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge"))
 
     with patch.object(
         ModelTrainer, "_fit_internal", wraps=trainer._fit_internal
@@ -246,14 +245,11 @@ def test_optimize_calls_clipping_with_effective_size(
     # Neff = floor(20 * (1 - 1/2)) = 10
     try:
         optimize(
-            algo_name="ridge",
-            X=X,
-            y=y,
-            validation_strategy="k_fold",
+            algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", validation_strategy="k_fold",
             n_folds=2,
             n_trials=1,
             space_overrides=space_overrides,
-        )
+        ))
     except Exception:
         pass  # Only the clipping call matters here
 
@@ -265,7 +261,7 @@ def test_optimize_calls_clipping_with_effective_size(
 
 def test_model_trainer_raises_error_on_empty_data():
     """Checks that TrainingError is raised when empty data is passed."""
-    trainer = ModelTrainer(algorithm="ridge")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge"))
 
     # Scenario 1: empty DataFrame
     empty_df = pd.DataFrame()

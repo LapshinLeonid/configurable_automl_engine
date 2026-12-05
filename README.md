@@ -73,7 +73,7 @@ for the inclusion rules, versioning policy and contract-change process.
   processes mode. See "Custom metrics" in `API_REFERENCE.md`.
 * **Dynamic Hyperparameter Optimization** — an Optuna wrapper with a built-in
   search space for every algorithm (`{}` is a valid algorithm config).
-  See [`optimize`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#optimizealgo_name-x-y-).
+  See [`optimize`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#optimizealgo_name-x-y-request).
 * **Extensible Model Factory** — 18 scikit-learn/XGBoost regressors (17 without
   the optional `xgboost` package); `glm` and `tweedieregressor` are two names
   for the same `TweedieRegressor`. See [Algorithms section](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/API_REFERENCE.md#algorithms-section).

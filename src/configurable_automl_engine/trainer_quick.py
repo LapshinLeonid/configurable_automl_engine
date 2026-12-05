@@ -25,6 +25,11 @@ from configurable_automl_engine.common.types import (
     TargetInput,
 )
 from configurable_automl_engine.feature_selection import FeatureSelectionCfg
+from configurable_automl_engine.trainer_params import (
+    TrainerConfig,
+    build_trainer_settings,
+)
+from configurable_automl_engine.trainer_state import TrainerSettings
 
 
 class _Trainer(Protocol):
@@ -48,21 +53,70 @@ class _Trainer(Protocol):
 class _TrainerFactory(Protocol):
     """Constructor interface of the trainer class used by the facade."""
 
-    def __call__(
-        self,
-        *,
-        algorithm: str,
-        hyperparams: ParamsInput,
-        metric: str,
-        random_state: int | None,
-        data_oversampling: bool,
-        data_oversampling_multiplier: float,
-        data_oversampling_algorithm: str,
-        feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None,
-        feature_selection_active: bool | None,
-    ) -> _Trainer:
-        """Build a trainer with the facade's keyword arguments."""
+    def __call__(self, settings: TrainerSettings) -> _Trainer:
+        """Build a trainer from validated settings."""
         ...  # pragma: no cover - protocol definition
+
+
+def _facade_trainer_settings(
+    *,
+    algorithm: str,
+    hyperparams: Params,
+    metric: str,
+    random_state: int | None,
+    data_oversampling: bool,
+    data_oversampling_multiplier: float,
+    data_oversampling_algorithm: str,
+    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None,
+    feature_selection_active: bool | None,
+) -> TrainerSettings:
+    """Validate the facade's arguments into the trainer settings."""
+    return build_trainer_settings(
+        TrainerConfig(
+            algorithm=algorithm,
+            hyperparams=hyperparams,
+            metric=metric,
+            random_state=random_state,
+            data_oversampling=data_oversampling,
+            data_oversampling_multiplier=data_oversampling_multiplier,
+            data_oversampling_algorithm=data_oversampling_algorithm,
+            feature_selection_cfg=feature_selection_cfg,
+            feature_selection_active=feature_selection_active,
+        )
+    )
+
+
+def _log_training_finished(
+    *,
+    enable_logging: bool,
+    log_path: str | Path | None,
+    algo_key: str,
+    metric: str,
+    val_score: float,
+    trainer: _Trainer,
+) -> None:
+    """Write the "Training finished" message when logging is enabled.
+
+    ``setup_logging`` attaches a file handler only once per process: when one
+    is already registered, the first path wins and this argument does not
+    re-route existing output (see the docstring of ``run_train_model``).
+    """
+    if not enable_logging:
+        return
+    if log_path is not None:
+        setup_logging(logfile=Path(log_path))
+    logger = logging.getLogger(__name__)
+    # Metric type follows the user-facing representation: errors (RMSE/MAE,
+    # including neg_ metrics whose value is inverted back) are labeled as
+    # "Error (Natural)", while score metrics (R² and similar) are labeled
+    # as "Score".
+    metric_type = "Error (Natural)" if is_error_metric(metric) else "Score"
+    logger.info(
+        f"Training finished: Algorithm={algo_key}, "
+        f"Metric={metric.upper()} ({metric_type}), "
+        f"Value={val_score:.4f} "
+        f"(validation={trainer.validation_strategy})"
+    )
 
 
 def run_train_model(
@@ -196,42 +250,30 @@ def run_train_model(
 
     # Create and train the ModelTrainer
     trainer = trainer_cls(
-        algorithm=algo,
-        hyperparams=hyperparams,
-        metric=metric,
-        random_state=rs,
-        data_oversampling=data_os,
-        data_oversampling_multiplier=data_os_mult,
-        data_oversampling_algorithm=data_os_alg,
-        feature_selection_cfg=fs_cfg,
-        feature_selection_active=fs_active,
+        _facade_trainer_settings(
+            algorithm=algo,
+            hyperparams=hyperparams,
+            metric=metric,
+            random_state=rs,
+            data_oversampling=data_os,
+            data_oversampling_multiplier=data_os_mult,
+            data_oversampling_algorithm=data_os_alg,
+            feature_selection_cfg=fs_cfg,
+            feature_selection_active=fs_active,
+        )
     )
     trainer.fit(cast(Frame, X), cast(Target | str, y))
     val_score = trainer.val_score
     if val_score is None:
         raise TrainingError("Model did not return a metric value")
 
-    # Logging (if enable_logging=True)
-    if enable_logging:
-        # Initialize file logging when an explicit log path is provided.
-        # ``setup_logging`` attaches a file handler only once per process:
-        # when one is already registered, the first path wins and this
-        # argument does not re-route existing output (see the docstring).
-        if log_path is not None:
-            setup_logging(logfile=Path(log_path))
-        # Get the logger and write the message
-        logger = logging.getLogger(__name__)
-        # Metric type follows the user-facing representation: errors (RMSE/MAE,
-        # including neg_ metrics whose value is inverted back) are labeled as
-        # "Error (Natural)", while score metrics (R² and similar) are labeled
-        # as "Score".
-        metric_type = "Error (Natural)" if is_error_metric(metric) else "Score"
-
-        logger.info(
-            f"Training finished: Algorithm={algo_key}, "
-            f"Metric={metric.upper()} ({metric_type}), "
-            f"Value={val_score:.4f} "
-            f"(validation={trainer.validation_strategy})"
-        )
+    _log_training_finished(
+        enable_logging=enable_logging,
+        log_path=log_path,
+        algo_key=algo_key,
+        metric=metric,
+        val_score=val_score,
+        trainer=trainer,
+    )
 
     return float(val_score)

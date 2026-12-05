@@ -48,6 +48,7 @@ import pandas as pd
 
 from configurable_automl_engine.hpo.complexity_guard import ComplexityGuardConfig
 from configurable_automl_engine.hpo.default_spaces import DEFAULT_SPACES
+from configurable_automl_engine.hpo.request import HpoRequest
 from configurable_automl_engine.tuner import optimize
 
 __all__ = [
@@ -294,13 +295,16 @@ def run_case(ds: Dataset) -> GuardResult:
                     algo,
                     X,
                     y,
-                    n_trials=ds.n_trials,
-                    random_state=42,
-                    validation_strategy="k_fold",
-                    n_folds=5,
-                    space_overrides={algo: overrides[algo]},
-                    complexity_guard_cfg=_guard_cfg(mode),
-                    fit_best_model=False,
+                    HpoRequest(
+                        algo_name=algo,
+                        n_trials=ds.n_trials,
+                        random_state=42,
+                        validation_strategy="k_fold",
+                        n_folds=5,
+                        space_overrides={algo: overrides[algo]},
+                        complexity_guard=_guard_cfg(mode),
+                        fit_best_model=False,
+                    ),
                 )
                 elapsed = time.monotonic() - t0
                 if res is not None and res.score is not None:

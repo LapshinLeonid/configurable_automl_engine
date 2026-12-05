@@ -22,6 +22,7 @@ from configurable_automl_engine.experiment.ensemble import (
     EnsembleModel,
 )
 from configurable_automl_engine.trainer import ModelTrainer
+from tests.trainer_factory import make_trainer
 
 
 class _DummyPredictor:
@@ -53,7 +54,7 @@ def test_public_input_aliases_accept_documented_shapes() -> None:
 
 def test_model_trainer_satisfies_predictor_protocol() -> None:
     """A ``ModelTrainer`` structurally matches the ``Predictor`` protocol."""
-    assert isinstance(ModelTrainer(), Predictor)
+    assert isinstance(ModelTrainer(make_trainer()), Predictor)
 
 
 def test_ensemble_model_satisfies_predictor_protocol() -> None:
@@ -70,7 +71,7 @@ def test_ensemble_model_satisfies_predictor_protocol() -> None:
 def test_hyperparams_accept_read_only_mapping() -> None:
     """A read-only mapping is copied into a mutable parameter dict."""
     params: ParamsInput = MappingProxyType({"alpha": 0.5})
-    trainer = ModelTrainer(hyperparams=params)
+    trainer = ModelTrainer(make_trainer(hyperparams=params))
     assert trainer.hyperparams == {"alpha": 0.5}
     assert not isinstance(trainer.hyperparams, MappingProxyType)
 
@@ -78,4 +79,4 @@ def test_hyperparams_accept_read_only_mapping() -> None:
 def test_hyperparams_rejects_non_mapping() -> None:
     """A non-mapping hyperparameters value is rejected."""
     with pytest.raises(TrainingError, match="hyperparams must be a dictionary"):
-        ModelTrainer(hyperparams=[("alpha", 0.5)])  # type: ignore[arg-type]
+        ModelTrainer(make_trainer(hyperparams=[("alpha", 0.5)]))  # type: ignore[arg-type]

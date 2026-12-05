@@ -48,6 +48,7 @@ from configurable_automl_engine.training_engine.config_parser import (
 )
 from configurable_automl_engine.tuner import HyperoptError, optimize
 from tests.hpo_spec_factory import make_phase_spec
+from tests.hpo_spec_factory import make_hpo_request
 
 
 def _algo_params() -> list[Any]:
@@ -121,10 +122,7 @@ def _direct(
     limit: bool,
 ) -> None:
     optimize(
-        algo,
-        X,
-        y,
-        n_trials=1,
+        algo_name=algo, X=X, y=y, request=make_hpo_request(algo_name=algo, n_trials=1,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=7,
@@ -134,7 +132,7 @@ def _direct(
         numerical_features=list(X.columns),
         categorical_features=[],
         fit_best_model=False,
-    )
+    ))
 
 
 def _engine(
@@ -172,15 +170,12 @@ def test_direct_optimize_default_space_every_algorithm(algo: str) -> None:
     """``optimize(algo, X, y)`` without overrides runs for every algorithm."""
     X, y = _frame()
     result = optimize(
-        algo,
-        X,
-        y,
-        n_trials=2,
+        algo_name=algo, X=X, y=y, request=make_hpo_request(algo_name=algo, n_trials=2,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=0,
         fit_best_model=False,
-    )
+    ))
     assert result is not None
     assert result.score is not None and np.isfinite(result.score)
     completed = [t.value for t in result.trials if t.value is not None]
@@ -368,7 +363,7 @@ def test_unknown_algorithm_without_space_raises(
     monkeypatch.setattr(hpo_runner, "_get_estimator", lambda algo: True)
     X, y = _frame()
     with pytest.raises(HyperoptError) as err:
-        optimize("fake_algo", X, y, n_trials=1)
+        optimize(algo_name="fake_algo", X=X, y=y, request=make_hpo_request(algo_name="fake_algo", n_trials=1))
     message = str(err.value)
     assert message.startswith("No search space for algorithm 'fake_algo'")
     assert "space_overrides" in message

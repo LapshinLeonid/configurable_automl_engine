@@ -43,6 +43,7 @@ from configurable_automl_engine.training_engine.config_parser import (
     Config,
 )
 from configurable_automl_engine.validation import RANDOM_STATE
+from tests.trainer_factory import make_trainer
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -427,11 +428,11 @@ def test_holdout_score_is_winner_evaluated_on_reserved_rows(tmp_path):
     # The same pipeline the engine uses for the hold-out estimate: train on
     # the train part only, predict the reserved rows.
     ref = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         hyperparams={"alpha": result["params"]["alpha"]},
         metric="r2",
         random_state=42,
-    ).fit(X_tr, y_tr)
+    )).fit(X_tr, y_tr)
     manual = float(r2_score(y_ho, ref.predict(X_ho)))
     assert result["holdout_score"] == pytest.approx(manual, rel=1e-6)
     # The estimate is out-of-sample: a model that saw the hold-out rows in
@@ -498,7 +499,7 @@ def test_persist_artifact_adds_oof_and_trials_keys():
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
     prepared = prepare_dataset(cfg, df, "target")
 
-    trainer = ModelTrainer(algorithm="ridge", metric="r2", random_state=42)
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2", random_state=42))
     trainer.fit(prepared.X, prepared.y)
     oof_pred = np.asarray(trainer.oof_predictions_, dtype=float).reshape(-1)
     y_arr = np.asarray(prepared.y, dtype=float).reshape(-1)

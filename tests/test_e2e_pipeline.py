@@ -49,6 +49,7 @@ from configurable_automl_engine.hpo.default_spaces import DEFAULT_SPACES
 from configurable_automl_engine.tuner import (
     optimize,
 )
+from tests.hpo_spec_factory import make_hpo_request
 
 # All 11 algorithms — used for integrity test
 ALGORITHMS_UNDER_TEST: list[str] = [
@@ -209,15 +210,12 @@ def test_algorithm_quality_baseline(algo_name: str) -> None:
     y_series = _adjust_for_positive_target(algo_name, y_series)
 
     opt_res = optimize(
-        algo_name,
-        X_df,
-        y_series,
-        n_trials=_n_trials_for(algo_name),
+        algo_name=algo_name, X=X_df, y=y_series, request=make_hpo_request(algo_name=algo_name, n_trials=_n_trials_for(algo_name),
         random_state=42,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides=_build_space_overrides(algo_name),
-    )
+    ))
     assert opt_res is not None
     best_model, best_params, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -252,15 +250,12 @@ def test_decision_tree_quality() -> None:
     y_series = pd.Series(y, name="target")
 
     opt_res = optimize(
-        "decision_tree",
-        X_df,
-        y_series,
-        n_trials=35,
+        algo_name="decision_tree", X=X_df, y=y_series, request=make_hpo_request(algo_name="decision_tree", n_trials=35,
         random_state=42,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides=_build_space_overrides("decision_tree"),
-    )
+    ))
     assert opt_res is not None
     best_model, best_params, best_score = opt_res.model, opt_res.params, opt_res.score
 
@@ -292,15 +287,12 @@ def test_search_space_integrity(algo_name: str) -> None:
     y_series = _adjust_for_positive_target(algo_name, y_series)
 
     opt_res = optimize(
-        algo_name,
-        X_df,
-        y_series,
-        n_trials=_n_trials_for(algo_name),
+        algo_name=algo_name, X=X_df, y=y_series, request=make_hpo_request(algo_name=algo_name, n_trials=_n_trials_for(algo_name),
         random_state=42,
         metric="r2",
         validation_strategy="train_test_split",
         space_overrides=_build_space_overrides(algo_name),
-    )
+    ))
     assert opt_res is not None
     best_model, _, _ = opt_res.model, opt_res.params, opt_res.score
 

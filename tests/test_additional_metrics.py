@@ -31,6 +31,7 @@ from configurable_automl_engine.training_engine.config_parser import (
     Config,
     GeneralCfg,
 )
+from tests.trainer_factory import make_trainer
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  1. Configuration validation
@@ -213,10 +214,10 @@ def test_trainer_computes_additional_scores(simple_regression_data):
     """Additional metrics are computed for the final model."""
     X, y = simple_regression_data
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         metric="r2",
         additional_metrics=["rmse", "mae", "mse"],
-    )
+    ))
     trainer.fit(X, y)
 
     assert set(trainer.additional_scores.keys()) == {"rmse", "mae", "mse"}
@@ -232,7 +233,7 @@ def test_trainer_additional_scores_match_main_metric_when_same(
 ):
     """For the same metric the value matches the main one (r2)."""
     X, y = simple_regression_data
-    trainer = ModelTrainer(algorithm="ridge", metric="r2", additional_metrics=["r2"])
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2", additional_metrics=["r2"]))
     trainer.fit(X, y)
     assert trainer.additional_scores["r2"] == trainer.val_score
 
@@ -241,8 +242,8 @@ def test_trainer_error_metric_additional_values(simple_regression_data):
     """Errors (rmse) in additional metrics are returned unsigned, like val_score."""
     X, y = simple_regression_data
     trainer = ModelTrainer(
-        algorithm="ridge", metric="rmse", additional_metrics=["r2", "nrmse"]
-    )
+        make_trainer(algorithm="ridge", metric="rmse", additional_metrics=["r2", "nrmse"]
+    ))
     trainer.fit(X, y)
     assert trainer.val_score >= 0
     assert trainer.additional_scores["r2"] <= 1.0
@@ -257,8 +258,8 @@ def test_trainer_non_finite_additional_value_kept():
     X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0, 5.0]})
     y = pd.Series([5.0, 5.0, 5.0, 5.0, 6.0])
     trainer = ModelTrainer(
-        algorithm="ridge", metric="mse", additional_metrics=["nrmse"]
-    )
+        make_trainer(algorithm="ridge", metric="mse", additional_metrics=["nrmse"]
+    ))
     trainer.fit(X, y)
     assert trainer.val_score is not None  # training finished normally
 
@@ -285,8 +286,8 @@ def test_trainer_additional_metric_failure_skipped_with_warning(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge", metric="r2", additional_metrics=["mae", "rmse"]
-        )
+            make_trainer(algorithm="ridge", metric="r2", additional_metrics=["mae", "rmse"]
+        ))
         trainer.fit(X, y)
 
     assert trainer.val_score is not None
@@ -317,8 +318,8 @@ def test_trainer_additional_metric_none_skipped_with_warning(caplog):
         ),
     ):
         trainer = ModelTrainer(
-            algorithm="ridge", metric="mse", additional_metrics=["r2", "rmse"]
-        )
+            make_trainer(algorithm="ridge", metric="mse", additional_metrics=["r2", "rmse"]
+        ))
         trainer.fit(X, y)
 
     assert trainer.val_score is not None
@@ -330,7 +331,7 @@ def test_trainer_additional_metric_none_skipped_with_warning(caplog):
 def test_trainer_no_additional_metrics_by_default(simple_regression_data):
     """Without the parameter additional_scores is empty and behavior is unchanged."""
     X, y = simple_regression_data
-    trainer = ModelTrainer(algorithm="ridge", metric="r2")
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", metric="r2"))
     trainer.fit(X, y)
     assert trainer.additional_scores == {}
     assert trainer.val_score is not None
@@ -350,13 +351,13 @@ def test_trainer_invalid_additional_metrics_type_rejected(bad_value):
     with pytest.raises(
         TrainingError, match="additional_metrics must be an iterable of strings"
     ):
-        ModelTrainer(additional_metrics=bad_value)  # type: ignore[arg-type]
+        ModelTrainer(make_trainer(additional_metrics=bad_value))  # type: ignore[arg-type]
 
 
 def test_trainer_additional_metrics_accepts_tuple(simple_regression_data):
     """A tuple of strings is accepted and normalized like a list."""
     X, y = simple_regression_data
-    trainer = ModelTrainer(algorithm="ridge", additional_metrics=("R2", "mae"))
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", additional_metrics=("R2", "mae")))
     assert trainer.additional_metrics == ["r2", "mae"]
     trainer.fit(X, y)
     assert set(trainer.additional_scores.keys()) == {"r2", "mae"}
@@ -365,7 +366,7 @@ def test_trainer_additional_metrics_accepts_tuple(simple_regression_data):
 def test_trainer_additional_metrics_accepts_set(simple_regression_data):
     """A set of strings is accepted (order does not matter)."""
     X, y = simple_regression_data
-    trainer = ModelTrainer(algorithm="ridge", additional_metrics={"rmse", "mse"})
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", additional_metrics={"rmse", "mse"}))
     assert sorted(trainer.additional_metrics) == ["mse", "rmse"]
     trainer.fit(X, y)
     assert set(trainer.additional_scores.keys()) == {"rmse", "mse"}
@@ -375,9 +376,9 @@ def test_trainer_additional_metrics_accepts_generator(simple_regression_data):
     """A generator of strings is accepted and materialized into a list."""
     X, y = simple_regression_data
     trainer = ModelTrainer(
-        algorithm="ridge",
+        make_trainer(algorithm="ridge",
         additional_metrics=(m for m in ["r2", "mae"]),
-    )
+    ))
     assert trainer.additional_metrics == ["r2", "mae"]
     trainer.fit(X, y)
     assert set(trainer.additional_scores.keys()) == {"r2", "mae"}
@@ -385,7 +386,7 @@ def test_trainer_additional_metrics_accepts_generator(simple_regression_data):
 
 def test_trainer_additional_metrics_accepts_empty_tuple():
     """An empty tuple is equivalent to no metrics."""
-    trainer = ModelTrainer(additional_metrics=())
+    trainer = ModelTrainer(make_trainer(additional_metrics=()))
     assert trainer.additional_metrics == []
     assert trainer.additional_scores == {}
 
@@ -393,7 +394,7 @@ def test_trainer_additional_metrics_accepts_empty_tuple():
 def test_trainer_additional_metrics_lowercased(simple_regression_data):
     """Additional metric names are normalized to lowercase."""
     X, y = simple_regression_data
-    trainer = ModelTrainer(algorithm="ridge", additional_metrics=["R2", "MAE"])
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", additional_metrics=["R2", "MAE"]))
     assert trainer.additional_metrics == ["r2", "mae"]
     trainer.fit(X, y)
     assert set(trainer.additional_scores.keys()) == {"r2", "mae"}
@@ -581,8 +582,8 @@ def test_fit_and_save_forwards_additional_metrics(tmp_path, tiny_df):
     """_fit_and_save forwards additional_metrics to ModelTrainer."""
 
     class FakeTrainer:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
+        def __init__(self, settings):
+            self.settings = settings
             self.additional_scores = {"r2": 0.5}
 
         def fit(self, X, y):
@@ -611,15 +612,15 @@ def test_fit_and_save_forwards_additional_metrics(tmp_path, tiny_df):
         )
 
     assert isinstance(trainer, FakeTrainer)
-    assert trainer.kwargs["additional_metrics"] == ["r2", "mae"]
+    assert trainer.settings.additional_metrics == ["r2", "mae"]
 
 
 def test_fit_and_save_forwards_empty_additional_metrics(tmp_path, tiny_df):
     """When no additional metrics are set, an empty list is passed."""
 
     class FakeTrainer:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
+        def __init__(self, settings):
+            self.settings = settings
             self.additional_scores = {}
 
         def fit(self, X, y):
@@ -646,7 +647,7 @@ def test_fit_and_save_forwards_empty_additional_metrics(tmp_path, tiny_df):
             cfg,
         )
 
-    assert trainer.kwargs["additional_metrics"] == []
+    assert trainer.settings.additional_metrics == []
 
 
 # ──────────────────────────────────────────────────────────────────────────────

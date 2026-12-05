@@ -2,6 +2,7 @@ import pytest
 import pandas as pd
 import numpy as np
 from configurable_automl_engine.trainer import ModelTrainer
+from tests.trainer_factory import make_trainer
 
 # Algorithms covered by the fit/predict smoke test (full registry names)
 ALGORITHMS = [
@@ -32,7 +33,7 @@ def test_every_algorithm_can_fit_and_predict(algo, small_dataset):
     y = small_dataset[target_column]
     # 2. Initialize the trainer
     # IMPORTANT: Make sure ModelTrainer accepts the 'algorithm' argument
-    trainer = ModelTrainer(algorithm=algo)
+    trainer = ModelTrainer(make_trainer(algorithm=algo))
     # 3. Train
     trainer.fit(X, y)
     # 4. Predict

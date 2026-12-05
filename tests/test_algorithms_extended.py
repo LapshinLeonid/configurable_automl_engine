@@ -8,6 +8,7 @@ from sklearn.datasets import load_diabetes
 from sklearn.metrics import r2_score
 
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
+from tests.trainer_factory import make_trainer
 
 
 ALGORITHMS = [
@@ -42,7 +43,7 @@ X_nan.iloc[0:20, 0] = np.nan
 @pytest.mark.parametrize("algo", ALGORITHMS)
 def test_fit_and_score_with_nan(algo):
     X = X_nan
-    trainer = ModelTrainer(algorithm=algo).fit(X, y_full)
+    trainer = ModelTrainer(make_trainer(algorithm=algo)).fit(X, y_full)
     preds = trainer.predict(X)
     score = r2_score(y_full, preds)
     assert len(preds) == len(y_full)
@@ -65,7 +66,7 @@ def test_invalid_hyperparams(algo, bad_param):
     # validation scoring; all folds fail → fail-fast
     # TrainingError before the final training, preserving the error text.
     with pytest.raises(TrainingError):
-        ModelTrainer(algorithm=algo, hyperparams=bad_param).fit(X_full, y_full)
+        ModelTrainer(make_trainer(algorithm=algo, hyperparams=bad_param)).fit(X_full, y_full)
 
 
 # ---------------------------------------------------------------------
@@ -76,7 +77,7 @@ def test_mismatch_dimensions_raises(algo):
     X2 = X_full.iloc[:10]
     y2 = y_full.iloc[:9]
     with pytest.raises(TrainingError):
-        ModelTrainer(algorithm=algo).fit(X2, y2)
+        ModelTrainer(make_trainer(algorithm=algo)).fit(X2, y2)
 
 
 # ---------------------------------------------------------------------
@@ -87,7 +88,7 @@ def test_too_few_records(algo):
     X_small = X_full.iloc[:1]
     y_small = y_full.iloc[:1]
     with pytest.raises(TrainingError):
-        ModelTrainer(algorithm=algo).fit(X_small, y_small)
+        ModelTrainer(make_trainer(algorithm=algo)).fit(X_small, y_small)
 
 
 # ---------------------------------------------------------------------
@@ -95,7 +96,7 @@ def test_too_few_records(algo):
 # ---------------------------------------------------------------------
 @pytest.mark.parametrize("algo", ALGORITHMS)
 def test_save_and_load(tmp_path: Path, algo):
-    trainer = ModelTrainer(algorithm=algo).fit(X_nan, y_full)
+    trainer = ModelTrainer(make_trainer(algorithm=algo)).fit(X_nan, y_full)
     pkl = tmp_path / f"{algo}.pkl"
     trainer.save(pkl)
     restored = ModelTrainer.load(pkl)

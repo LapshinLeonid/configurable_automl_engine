@@ -61,6 +61,7 @@ from configurable_automl_engine.training_engine.data_prep import (
     _fallback_transform_for_full_y,
     prepare_dataset,
 )
+from tests.trainer_factory import make_trainer
 
 # ──────────────────────────────────────────────────────────────────────────────
 # helpers
@@ -649,9 +650,9 @@ def test_e2e_auto_negative_skewed_resolves_to_yeo_johnson(tmp_path: Path) -> Non
 
 def test_trainer_rejects_auto_placeholder() -> None:
     with pytest.raises(TrainingError, match="must be resolved"):
-        ModelTrainer(algorithm="ridge", target_transform="auto")
+        ModelTrainer(make_trainer(algorithm="ridge", target_transform="auto"))
     with pytest.raises(TrainingError, match="must be resolved"):
-        ModelTrainer(algorithm="ridge", target_transform=TargetTransform.auto)
+        ModelTrainer(make_trainer(algorithm="ridge", target_transform=TargetTransform.auto))
 
 
 # ──────────────────────────────────────────────────────────────────────────────

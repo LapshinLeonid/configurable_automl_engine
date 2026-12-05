@@ -50,6 +50,10 @@ from configurable_automl_engine.preprocessing_presets import (
     merge_preprocessing_overrides,
 )
 from configurable_automl_engine.trainer import ModelTrainer
+from configurable_automl_engine.trainer_params import (
+    TrainerConfig,
+    build_trainer_settings,
+)
 from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
     Config,
@@ -145,56 +149,62 @@ def _build_trainer(
     split_aggregation = general.split_aggregation if repeat_scoring else "median"
     oversampling = cfg.oversampling
     return ModelTrainer(
-        algorithm=algo_name,
-        hyperparams=trainer_params,
-        metric=metric_name_sklearn,
-        # The engine seed: the ModelTrainer's data splits and model seeds
-        # follow ``general.random_state`` (None — a non-reproducible fit).
-        random_state=random_state,
-        data_oversampling=oversampling.enable,
-        data_oversampling_multiplier=oversampling.multiplier,
-        data_oversampling_algorithm=oversampling.algorithm,
-        data_oversampling_target_bins=oversampling.target_bins,
-        data_oversampling_add_noise=oversampling.add_noise,
-        data_oversampling_noise_level=oversampling.noise_level,
-        serialization_format=general.serialization_format,
-        encoding_strategy=general.categorical_encoding,
-        additional_metrics=general.additional_metrics,
-        custom_metrics=general.custom_metrics,
-        # The run-level default (general.preprocessing) and the
-        # per-algorithm block are merged into the single public
-        # ``preprocessing_override`` argument of ModelTrainer: the
-        # algorithm level wins per field.
-        preprocessing_override=merge_preprocessing_overrides(
-            general.preprocessing, algo_cfg.preprocessing
-        ),
-        high_cardinality_threshold=general.high_cardinality_threshold,
-        high_cardinality_encoding=general.high_cardinality_encoding,
-        hashing_n_components=general.hashing_n_components,
-        target_encoding_smoothing=general.target_encoding_smoothing,
-        target_encoding_fallback=general.target_encoding_fallback,
-        feature_selection_cfg=general.feature_selection,
-        feature_selection_active=cast(bool | None, fs_active),
-        validation_strategy=validation_strategy,
-        n_folds=n_folds,
-        test_size=test_size,
-        n_repeats=n_repeats,
-        split_aggregation=split_aggregation,
-        # The final fit treats the data exactly as the pipeline entry
-        # point: prepare_dataset has already applied the policies, so
-        # re-validation is a no-op; the ID-like WARNING is suppressed
-        # because it was already reported there once.
-        inf_policy=general.inf_policy,
-        datetime_policy=general.datetime_policy,
-        drop_id_like_columns=general.drop_id_like_columns,
-        warn_id_like=False,
-        target_transform=target_transform,
-        target_transform_skew_threshold=(general.target_transform_skew_threshold),
-        # The engine's no-hold-out mode keeps the 'auto' placeholder in the
-        # settings: the concrete method is resolved fold-locally inside
-        # every fit (AutoTargetTransformer). The strict public contract
-        # ('auto' rejected) is preserved for direct callers.
-        _allow_auto_target_transform=target_transform is TargetTransform.auto,
+        build_trainer_settings(
+            TrainerConfig(
+                algorithm=algo_name,
+                hyperparams=trainer_params,
+                metric=metric_name_sklearn,
+                # The engine seed: the ModelTrainer's data splits and model seeds
+                # follow ``general.random_state`` (None — a non-reproducible fit).
+                random_state=random_state,
+                data_oversampling=oversampling.enable,
+                data_oversampling_multiplier=oversampling.multiplier,
+                data_oversampling_algorithm=oversampling.algorithm,
+                data_oversampling_target_bins=oversampling.target_bins,
+                data_oversampling_add_noise=oversampling.add_noise,
+                data_oversampling_noise_level=oversampling.noise_level,
+                serialization_format=general.serialization_format,
+                encoding_strategy=general.categorical_encoding,
+                additional_metrics=general.additional_metrics,
+                custom_metrics=general.custom_metrics,
+                # The run-level default (general.preprocessing) and the
+                # per-algorithm block are merged into the single public
+                # ``preprocessing_override`` argument of ModelTrainer: the
+                # algorithm level wins per field.
+                preprocessing_override=merge_preprocessing_overrides(
+                    general.preprocessing, algo_cfg.preprocessing
+                ),
+                high_cardinality_threshold=general.high_cardinality_threshold,
+                high_cardinality_encoding=general.high_cardinality_encoding,
+                hashing_n_components=general.hashing_n_components,
+                target_encoding_smoothing=general.target_encoding_smoothing,
+                target_encoding_fallback=general.target_encoding_fallback,
+                feature_selection_cfg=general.feature_selection,
+                feature_selection_active=cast(bool | None, fs_active),
+                validation_strategy=validation_strategy,
+                n_folds=n_folds,
+                test_size=test_size,
+                n_repeats=n_repeats,
+                split_aggregation=split_aggregation,
+                # The final fit treats the data exactly as the pipeline entry
+                # point: prepare_dataset has already applied the policies, so
+                # re-validation is a no-op; the ID-like WARNING is suppressed
+                # because it was already reported there once.
+                inf_policy=general.inf_policy,
+                datetime_policy=general.datetime_policy,
+                drop_id_like_columns=general.drop_id_like_columns,
+                warn_id_like=False,
+                target_transform=target_transform,
+                target_transform_skew_threshold=(
+                    general.target_transform_skew_threshold
+                ),
+                # The engine's no-hold-out mode keeps the 'auto' placeholder in the
+                # settings: the concrete method is resolved fold-locally inside
+                # every fit (AutoTargetTransformer). The strict public contract
+                # ('auto' rejected) is preserved for direct callers.
+                allow_auto_target_transform=target_transform is TargetTransform.auto,
+            )
+        )
     )
 
 

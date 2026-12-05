@@ -42,6 +42,8 @@ from configurable_automl_engine.preprocessing_presets import (
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_data import build_trainer_preprocessor
 from configurable_automl_engine.tuner import optimize
+from tests.trainer_factory import make_trainer
+from tests.hpo_spec_factory import make_hpo_request
 
 # ──────────────────────────────────────────────────────────────────────────
 #  OutlierSpec: string and object forms, validation
@@ -431,9 +433,9 @@ def test_isotonic_trains_with_outliers_iqr():
         np.arange(len(X), dtype=float) + np.nan_to_num(X["a"].to_numpy(), nan=0.0)
     )
     trainer = ModelTrainer(
-        algorithm="isotonic_regression",
+        make_trainer(algorithm="isotonic_regression",
         preprocessing_override={"outliers": "iqr"},
-    ).fit(X, y)
+    )).fit(X, y)
     assert trainer.preprocessing_preset.outliers == IqrOutliers()
     pre = trainer.pipeline.named_steps["preprocessor"]
     assert _num_pipeline_steps(pre) == ["winsorizer", "imputer"]
@@ -491,10 +493,7 @@ def test_hpo_and_final_model_apply_outliers_identically():
         }
     }
     optimize(
-        "ridge",
-        X,
-        y,
-        n_trials=1,
+        algo_name="ridge", X=X, y=y, request=make_hpo_request(algo_name="ridge", n_trials=1,
         validation_strategy="k_fold",
         n_folds=3,
         random_state=7,
@@ -505,8 +504,8 @@ def test_hpo_and_final_model_apply_outliers_identically():
         numerical_features=["a", "b"],
         categorical_features=[],
         fit_best_model=False,
-    )
-    trainer = ModelTrainer(algorithm="ridge", preprocessing_override=override).fit(X, y)
+    ))
+    trainer = ModelTrainer(make_trainer(algorithm="ridge", preprocessing_override=override)).fit(X, y)
     resolved = resolve_preprocessing_preset("ridge", override)
     assert trainer.preprocessing_preset == resolved
     assert resolved.outliers == QuantileOutliers(
@@ -530,10 +529,10 @@ def test_regression_without_outliers_pipeline_and_predictions_identical():
     X_tr, X_te = X.iloc[:60], X.iloc[60:]
     y_tr = y.iloc[:60]
 
-    trainer_old = ModelTrainer(algorithm="ridge", random_state=42).fit(X_tr, y_tr)
+    trainer_old = ModelTrainer(make_trainer(algorithm="ridge", random_state=42)).fit(X_tr, y_tr)
     trainer_new = ModelTrainer(
-        algorithm="ridge", random_state=42, preprocessing_override={"outliers": "none"}
-    ).fit(X_tr, y_tr)
+        make_trainer(algorithm="ridge", random_state=42, preprocessing_override={"outliers": "none"}
+    )).fit(X_tr, y_tr)
 
     steps_old = [name for name, _ in trainer_old.pipeline.steps]
     steps_new = [name for name, _ in trainer_new.pipeline.steps]

@@ -24,6 +24,7 @@ import pytest
 
 from configurable_automl_engine.common.dependency_utils import is_installed
 from configurable_automl_engine.training_engine.component import train_best_model
+from tests.hpo_spec_factory import make_hpo_request
 
 # Optuna INFO logs (every trial) clutter the test output — keep warnings+.
 logging.getLogger("optuna").setLevel(logging.WARNING)
@@ -150,10 +151,7 @@ def test_e2e_large_wide_one_hot_spaces_unchanged():
     X, y = df.drop(columns=["target"]), df["target"]
     for algo in ("random_forest", "xgboosting"):
         res = optimize(
-            algo,
-            X,
-            y,
-            n_trials=2,
+            algo_name=algo, X=X, y=y, request=make_hpo_request(algo_name=algo, n_trials=2,
             random_state=42,
             # 2-fold CV: n_samples_eff = 4000/2 = 2000 >= 300, so the
             # 'medium' mode can fire ONLY via the n/p ratio — the
@@ -164,7 +162,7 @@ def test_e2e_large_wide_one_hot_spaces_unchanged():
             space_overrides={algo: dict(DEFAULT_SPACES[algo])},
             complexity_guard_cfg={"mode": "apply"},
             fit_best_model=False,
-        )
+        ))
         assert res is not None, f"{algo}: no valid result"
         # The guard produced NO restrictions: the spaces were unchanged.
         assert not res.complexity_guard, (
