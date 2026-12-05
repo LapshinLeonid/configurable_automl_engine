@@ -25,7 +25,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from configurable_automl_engine.preprocessing import build_preprocessor
+from configurable_automl_engine.preprocessing import (
+    ColumnGroups,
+    EncodingPlan,
+    HighCardinalityPlan,
+    build_preprocessor,
+)
 from configurable_automl_engine.trainer import ModelTrainer
 
 #: Rows of the performance-test frame. 3000 rows reproduce the original
@@ -69,9 +74,7 @@ def test_high_cardinality_preprocessing_within_bounds_on_control():
     tracemalloc.start()
     t0 = time.monotonic()
     pre_control = build_preprocessor(
-        list(control.columns),
-        categorical_features=[],
-        numerical_features=list(control.columns),
+        ColumnGroups(feature_names=list(control.columns), categorical_features=[], numerical_features=list(control.columns)),
     )
     pre_control.fit_transform(control)
     control_wall = time.monotonic() - t0
@@ -86,12 +89,9 @@ def test_high_cardinality_preprocessing_within_bounds_on_control():
     tracemalloc.start()
     t0 = time.monotonic()
     pre_id = build_preprocessor(
-        list(df_id.columns),
-        categorical_features=["id"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=50,
-        high_cardinality_encoding="frequency",
+        ColumnGroups(feature_names=list(df_id.columns), categorical_features=["id"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=50, encoding="frequency"),
     )
     out_id = pre_id.fit_transform(df_id)
     id_wall = time.monotonic() - t0
@@ -120,10 +120,8 @@ def test_sparse_one_hot_id_no_dense_blow_up():
     """
     df = _id_frame()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["id"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["id"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = pre.fit_transform(df)
     assert hasattr(out, "nnz"), "expected a sparse output for the high-cardinality one-hot"

@@ -2028,6 +2028,19 @@ The dimensionality and the storage format of the preprocessed matrix are logged 
 
 The engine config, `ModelTrainer` and `tuner.optimize` enable the automatic high-cardinality mode **by default**: `general.high_cardinality_threshold=50` with `general.high_cardinality_encoding="frequency"`. Columns whose number of unique values strictly exceeds the threshold are encoded with `high_cardinality_encoding`, while the remaining categorical columns keep `categorical_encoding`. The split is computed at fit time from the training data only (via `SplitCategoricalEncoder`), so the decision never depends on validation/test observations. A threshold of `0` marks every non-empty column as high-cardinality; a threshold larger than every column's cardinality effectively disables the mode. To disable the automatic mode, set **both** `high_cardinality_threshold` and `high_cardinality_encoding` to `null`/`None` explicitly. Only the low-level building blocks `build_preprocessor`/`SplitCategoricalEncoder` keep `None` defaults (the mode is off unless both parameters are passed).
 
+#### Low-level `build_preprocessor` inputs
+
+The low-level building block `build_preprocessor` groups its related parameters into frozen dataclasses (importable from `configurable_automl_engine.preprocessing`):
+
+* `ColumnGroups(feature_names, categorical_features, numerical_features)` — the full feature list and the categorical/numerical blocks.
+* `EncodingPlan(encoding, random_state)` — the categorical strategy and the hashing seed.
+* `HighCardinalityPlan(threshold, encoding, hashing_n_components)` — the automatic high-cardinality split (`threshold`/`encoding` must be set together).
+* `TargetEncodingSettings(smoothing, fallback)` — the target-encoding smoothing and the unknown-category fallback.
+* `OutputSettings(force_dense_output, add_indicator)` — dense output and missing-value indicators.
+* `OutlierPlan(outliers, algorithm, winsorizer_exclude)` — the outlier spec, the algorithm context of the collapsed-column WARNING and the excluded numerical columns.
+
+The numerical imputation strategy and the scaling spec stay flat arguments (`imputation_strategy`, `scaling`); all dataclasses are frozen and carry the documented defaults, so the same preprocessor is built as with the flat form.
+
 #### Edge cases
 
 * Columns with a single unique category or fully missing columns are handled without failures for all strategies (missing values are imputed with the most frequent category before encoding).

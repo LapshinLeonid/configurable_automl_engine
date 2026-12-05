@@ -50,7 +50,13 @@ from configurable_automl_engine.feature_selection import FeatureSelector
 from configurable_automl_engine.isotonic import IsotonicDataTransformer
 from configurable_automl_engine.oversampling import DataOversampler
 from configurable_automl_engine.preprocessing import (
+    ColumnGroups,
+    EncodingPlan,
     EncodingStrategy,
+    HighCardinalityPlan,
+    OutlierPlan,
+    OutputSettings,
+    TargetEncodingSettings,
     _clean_uninformative_features,
     build_preprocessor,
     estimate_n_features_after_preprocessing,
@@ -438,23 +444,30 @@ def build_trainer_preprocessor(
     # incompatible with missing-value indicator columns; an empty algorithm
     # name uses the safe default (True).
     preprocessor = build_preprocessor(
-        feature_names,
-        categorical_features,
-        numerical_features,
-        encoding=cast(EncodingStrategy, encoding.encoding),
+        ColumnGroups(feature_names, categorical_features, numerical_features),
+        encoding=EncodingPlan(cast(EncodingStrategy, encoding.encoding), random_state),
+        high_cardinality=HighCardinalityPlan(
+            encoding.high_cardinality_threshold,
+            encoding.high_cardinality_encoding,
+            encoding.hashing_n_components,
+        ),
+        target_encoding=TargetEncodingSettings(
+            encoding.target_encoding_smoothing,
+            encoding.target_encoding_fallback,
+        ),
+        output=OutputSettings(
+            force_dense_output=requires_dense_input(algorithm),
+            add_indicator=(
+                requires_missing_indicator(algorithm) if algorithm else True
+            ),
+        ),
+        outliers=OutlierPlan(
+            preset.outliers,
+            algorithm or None,
+            winsorizer_exclude,
+        ),
         imputation_strategy=preset.imputation_strategy,
         scaling=preset.scaling,
-        high_cardinality_threshold=encoding.high_cardinality_threshold,
-        high_cardinality_encoding=encoding.high_cardinality_encoding,
-        hashing_n_components=encoding.hashing_n_components,
-        target_encoding_smoothing=encoding.target_encoding_smoothing,
-        target_encoding_fallback=encoding.target_encoding_fallback,
-        random_state=random_state,
-        force_dense_output=requires_dense_input(algorithm),
-        add_indicator=requires_missing_indicator(algorithm) if algorithm else True,
-        outliers=preset.outliers,
-        outlier_algorithm=algorithm or None,
-        winsorizer_exclude=winsorizer_exclude,
     )
     return TrainerPreprocessor(preprocessor=preprocessor, preset=preset)
 

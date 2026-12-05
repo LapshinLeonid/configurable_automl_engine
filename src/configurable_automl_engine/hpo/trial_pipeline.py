@@ -38,7 +38,13 @@ from configurable_automl_engine.models import (
 )
 from configurable_automl_engine.oversampling import DataOversampler
 from configurable_automl_engine.preprocessing import (
+    ColumnGroups,
+    EncodingPlan,
     EncodingStrategy,
+    HighCardinalityPlan,
+    OutlierPlan,
+    OutputSettings,
+    TargetEncodingSettings,
     _clean_uninformative_features,
     build_preprocessor,
     detect_feature_types,
@@ -252,23 +258,28 @@ def _build_trial_preprocessor(
         return None, categorical, numerical
     encoding = request.encoding
     preprocessor = build_preprocessor(
-        list(X.columns),
-        cats,
-        nums,
-        encoding=encoding_strategy,
+        ColumnGroups(list(X.columns), cats, nums),
+        encoding=EncodingPlan(encoding_strategy, request.random_state),
+        high_cardinality=HighCardinalityPlan(
+            encoding.high_cardinality_threshold,
+            encoding.high_cardinality_encoding,
+            encoding.hashing_n_components,
+        ),
+        target_encoding=TargetEncodingSettings(
+            encoding.target_encoding_smoothing,
+            encoding.target_encoding_fallback,
+        ),
+        output=OutputSettings(
+            force_dense_output=requires_dense_input(algo),
+            add_indicator=_missing_indicator_enabled(algo),
+        ),
+        outliers=OutlierPlan(
+            preset.outliers,
+            algo,
+            request.winsorizer_exclude,
+        ),
         imputation_strategy=preset.imputation_strategy,
         scaling=preset.scaling,
-        high_cardinality_threshold=encoding.high_cardinality_threshold,
-        high_cardinality_encoding=encoding.high_cardinality_encoding,
-        hashing_n_components=encoding.hashing_n_components,
-        target_encoding_smoothing=encoding.target_encoding_smoothing,
-        target_encoding_fallback=encoding.target_encoding_fallback,
-        random_state=request.random_state,
-        force_dense_output=requires_dense_input(algo),
-        add_indicator=_missing_indicator_enabled(algo),
-        outliers=preset.outliers,
-        outlier_algorithm=algo,
-        winsorizer_exclude=request.winsorizer_exclude,
     )
     return preprocessor, categorical, numerical
 

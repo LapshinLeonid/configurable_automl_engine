@@ -602,16 +602,19 @@ def test_hashing_preprocessor_output_is_sparse() -> None:
     csr_matrix (not a dense float64 matrix), saving memory on large tables."""
     from scipy import sparse
 
-    from configurable_automl_engine.preprocessing import build_preprocessor
+    from configurable_automl_engine.preprocessing import (
+        ColumnGroups,
+        EncodingPlan,
+        HighCardinalityPlan,
+        build_preprocessor,
+    )
 
     df = _make_regression_df(n=150, seed=21)
     X = df.drop(columns=["target"])
     pre = build_preprocessor(
-        list(X.columns),
-        categorical_features=["color", "size", "high_card"],
-        numerical_features=["num"],
-        encoding="hashing",
-        hashing_n_components=16,
+        ColumnGroups(feature_names=list(X.columns), categorical_features=["color", "size", "high_card"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="hashing"),
+        high_cardinality=HighCardinalityPlan(hashing_n_components=16),
     )
     out = pre.fit_transform(X, df["target"])
     assert sparse.issparse(out)

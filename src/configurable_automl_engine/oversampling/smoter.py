@@ -8,7 +8,7 @@ density-weighted. The module must not import the other oversampling modules.
 import numpy as np
 from sklearn.neighbors import NearestNeighbors
 
-from configurable_automl_engine.common.types import Array
+from configurable_automl_engine.common.types import Array, IntArray
 
 
 class _SMOTERGenerator:
@@ -103,19 +103,7 @@ class _SMOTERGenerator:
         X_synth: list[Array] = []
         y_synth: list[Array] = []
 
-        # ADASYN-style density: for every row, the share of its k-NN
-        # neighbors (over the whole dataset) that belong to OTHER bins.
-        # Rows whose neighborhood is dominated by other bins are "harder"
-        # and receive proportionally more synthetic clones.
-        density: Array | None = None
-        if self.density_weighted and len(X) >= 2:
-            k_global = min(5, len(X) - 1)
-            nn_global = NearestNeighbors(n_neighbors=k_global + 1).fit(X)
-            neigh_global = nn_global.kneighbors(X, return_distance=False)[:, 1:]
-            # Neighbor "belongs to another bin" when its bin differs from
-            # the row's; missing-target rows (code -1) count as different.
-            other = y_binned[neigh_global] != y_binned[:, None]
-            density = other.sum(axis=1) / k_global
+        density = self._compute_density(X, y_binned)
 
         for _bin, n in n_to_generate.items():
             if n <= 0:
@@ -135,45 +123,87 @@ class _SMOTERGenerator:
             if not queryable.any():
                 continue
             pool_idx = np.flatnonzero(queryable)
-            n_gen = int(n)
-            if self.density_weighted and density is not None:
-                # ADASYN: distribute the bin's synthetic budget among the
-                # queryable parents proportionally to their density.
-                parents_mask = np.zeros(len(bin_X), dtype=bool)
-                parents_mask[pool_idx] = True
-                w = density[mask][parents_mask]
-                w_sum = w.sum()
-                if w_sum <= 0:
-                    # No queryable parent has a cross-bin neighbor (constant
-                    # or well-separated features): fall back to the uniform
-                    # parent selection of SMOTE.
-                    chosen = rng.randint(0, len(pool_idx), size=n_gen)
-                    rows = pool_idx[chosen]
-                else:
-                    w = w / w_sum
-                    counts = rng.multinomial(n_gen, w)
-                    rows = np.repeat(pool_idx, counts)
-            else:
-                chosen = rng.randint(0, len(pool_idx), size=n_gen)
-                rows = pool_idx[chosen]
-            neigh_chosen = neigh[rows, 0]
-            gaps = rng.uniform(0.0, 1.0, size=len(rows)).reshape(-1, 1)
-            feat_diff = bin_X[neigh_chosen] - bin_X[rows]
-            new_X = bin_X[rows] + gaps * feat_diff
-            # Categorical and binary indicator columns (one-hot / hashing
-            # output, missing-value indicators, raw 0/1 flags): the SMOTENC
-            # rule — a column differing between the parents keeps the first
-            # parent's value. Interpolating an indicator would create
-            # fractional levels ("0.5 red + 0.5 blue") that are not a valid
-            # category and may combine mutually exclusive categories.
-            copy_cols = self.categorical_features | self.binary_indicator_features
-            if copy_cols:
-                new_X = new_X.copy()
-                for col in copy_cols:
-                    new_X[:, col] = bin_X[rows, col]
-            new_y = bin_y[rows] + gaps.ravel() * (bin_y[neigh_chosen] - bin_y[rows])
+            density_in_bin = None if density is None else density[mask]
+            rows = self._select_parents(rng, pool_idx, int(n), density_in_bin)
+            new_X, new_y = self._generate_batch(rng, bin_X, bin_y, neigh, rows)
             X_synth.append(new_X)
             y_synth.append(new_y)
         if not X_synth:
             return np.empty((0, X.shape[1])), np.empty(0)
         return np.vstack(X_synth), np.concatenate(y_synth)
+
+    def _compute_density(self, X: Array, y_binned: Array) -> Array | None:
+        """Per-row share of cross-bin k-NN neighbors (ADASYN density).
+
+        Rows whose neighborhood (over the whole dataset) is dominated by
+        other bins are "harder" and receive proportionally more synthetic
+        clones. Returns ``None`` when density weighting is disabled or the
+        dataset is too small to form a neighborhood.
+        """
+        if not (self.density_weighted and len(X) >= 2):
+            return None
+        k_global = min(5, len(X) - 1)
+        nn_global = NearestNeighbors(n_neighbors=k_global + 1).fit(X)
+        neigh_global = nn_global.kneighbors(X, return_distance=False)[:, 1:]
+        # Neighbor "belongs to another bin" when its bin differs from the
+        # row's; missing-target rows (code -1) count as different.
+        other = y_binned[neigh_global] != y_binned[:, None]
+        return np.asarray(other.sum(axis=1) / k_global, dtype=float)
+
+    def _select_parents(
+        self,
+        rng: np.random.RandomState,
+        pool_idx: IntArray,
+        n_gen: int,
+        density_in_bin: Array | None,
+    ) -> IntArray:
+        """Choose the ``n_gen`` parent rows to interpolate from.
+
+        Uniform random choice by default. With density weighting the bin's
+        budget is distributed proportionally to each queryable parent's
+        cross-bin density; when no queryable parent has a cross-bin neighbor
+        (constant or well-separated features) it falls back to the uniform
+        choice of SMOTE.
+        """
+        if self.density_weighted and density_in_bin is not None:
+            parents_mask = np.zeros(len(density_in_bin), dtype=bool)
+            parents_mask[pool_idx] = True
+            w = density_in_bin[parents_mask]
+            w_sum = w.sum()
+            if w_sum > 0:
+                counts = rng.multinomial(n_gen, np.asarray(w / w_sum, dtype=np.float64))
+                return np.repeat(pool_idx, counts)
+        chosen = rng.randint(0, len(pool_idx), size=n_gen)
+        return pool_idx[chosen]
+
+    def _generate_batch(
+        self,
+        rng: np.random.RandomState,
+        bin_X: Array,
+        bin_y: Array,
+        neigh: IntArray,
+        rows: IntArray,
+    ) -> tuple[Array, Array]:
+        """Interpolate ``rows`` with their nearest bin neighbor.
+
+        The features and the target are interpolated with the same gap; the
+        categorical and binary indicator columns keep the first parent's
+        value (the SMOTENC rule) instead of a fractional blend.
+        """
+        neigh_chosen = neigh[rows, 0]
+        gaps = rng.uniform(0.0, 1.0, size=len(rows)).reshape(-1, 1)
+        feat_diff = bin_X[neigh_chosen] - bin_X[rows]
+        new_X = bin_X[rows] + gaps * feat_diff
+        # Categorical and binary indicator columns (one-hot / hashing
+        # output, missing-value indicators, raw 0/1 flags): the SMOTENC
+        # rule — a column differing between the parents keeps the first
+        # parent's value. Interpolating an indicator would create
+        # fractional levels ("0.5 red + 0.5 blue") that are not a valid
+        # category and may combine mutually exclusive categories.
+        copy_cols = self.categorical_features | self.binary_indicator_features
+        if copy_cols:
+            new_X = new_X.copy()
+            for col in copy_cols:
+                new_X[:, col] = bin_X[rows, col]
+        new_y = bin_y[rows] + gaps.ravel() * (bin_y[neigh_chosen] - bin_y[rows])
+        return new_X, new_y

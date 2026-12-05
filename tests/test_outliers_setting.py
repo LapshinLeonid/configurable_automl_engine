@@ -18,7 +18,12 @@ from pydantic import ValidationError
 from sklearn.model_selection import KFold
 
 from configurable_automl_engine.common.settings import EncodingSettings
-from configurable_automl_engine.preprocessing.builder import build_preprocessor
+from configurable_automl_engine.preprocessing.builder import (
+    ColumnGroups,
+    OutlierPlan,
+    OutputSettings,
+    build_preprocessor,
+)
 from configurable_automl_engine.preprocessing.features import (
     estimate_n_features_after_preprocessing,
 )
@@ -220,13 +225,18 @@ def _num_pipeline_steps(pre: Any) -> list[str]:
 
 def test_winsorizer_absent_by_default():
     """Without ``outliers`` the winsorizer step is absent (not a no-op)."""
-    pre = build_preprocessor(["a", "b"], [], ["a", "b"])
+    pre = build_preprocessor(
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+    )
     assert _num_pipeline_steps(pre) == ["imputer", "scaler"]
 
 
 def test_winsorizer_absent_for_none_method():
     """``outliers='none'`` keeps the step absent from the pipeline."""
-    pre = build_preprocessor(["a", "b"], [], ["a", "b"], outliers="none")
+    pre = build_preprocessor(
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+        outliers=OutlierPlan(outliers="none"),
+    )
     assert _num_pipeline_steps(pre) == ["imputer", "scaler"]
 
 
@@ -234,11 +244,9 @@ def test_winsorizer_comes_before_imputer_and_indicator_integrity():
     """The winsorizer step precedes the imputer; indicators stay exactly 0/1."""
     X = _num_df()
     pre = build_preprocessor(
-        ["a", "b"],
-        [],
-        ["a", "b"],
-        outliers="quantile",
-        add_indicator=True,
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+        output=OutputSettings(add_indicator=True),
+        outliers=OutlierPlan(outliers="quantile"),
         scaling="none",
     )
     assert _num_pipeline_steps(pre) == ["winsorizer", "imputer"]
@@ -254,12 +262,10 @@ def test_mean_imputation_sees_clipped_column():
     """With mean imputation the imputed value is the mean of the clipped column."""
     X = _num_df()
     pre = build_preprocessor(
-        ["a", "b"],
-        [],
-        ["a", "b"],
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+        output=OutputSettings(add_indicator=True),
+        outliers=OutlierPlan(outliers="quantile"),
         imputation_strategy="mean",
-        outliers="quantile",
-        add_indicator=True,
         scaling="none",
     )
     wins = Winsorizer(method="quantile")
@@ -289,7 +295,11 @@ def test_cv_fold_bounds_equal_fold_training_bounds_no_leakage():
     manual_bounds: list[tuple[float, float]] = []
     kf = KFold(n_splits=3, shuffle=True, random_state=0)
     for train_idx, val_idx in kf.split(X):
-        pre = build_preprocessor(["a"], [], ["a"], outliers="quantile", scaling="none")
+        pre = build_preprocessor(
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        outliers=OutlierPlan(outliers="quantile"),
+        scaling="none",
+    )
         pre.fit(X.iloc[train_idx], y.iloc[train_idx])
         wins = pre.named_transformers_["num"].named_steps["winsorizer"]
         fold_bounds.append((float(wins.lower_bounds_[0]), float(wins.upper_bounds_[0])))
@@ -306,7 +316,9 @@ def test_winsorizer_nan_passes_through():
     """NaN values pass through the winsorizer unchanged (they reach the imputer)."""
     X = _num_df()
     pre = build_preprocessor(
-        ["a", "b"], [], ["a", "b"], outliers="quantile", scaling="none"
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+        outliers=OutlierPlan(outliers="quantile"),
+        scaling="none",
     )
     out = pre.fit_transform(X)
     a = out[:, 0]
@@ -317,11 +329,8 @@ def test_collapsed_columns_warning_prefixed_with_algorithm(caplog):
     """The collapsed-columns WARNING is prefixed with the algorithm name."""
     X = pd.DataFrame({"flat": [5.0] * 10, "a": np.arange(10.0)})
     pre = build_preprocessor(
-        ["flat", "a"],
-        [],
-        ["flat", "a"],
-        outliers="quantile",
-        outlier_algorithm="ridge",
+        ColumnGroups(feature_names=["flat", "a"], categorical_features=[], numerical_features=["flat", "a"]),
+        outliers=OutlierPlan(outliers="quantile", algorithm="ridge"),
         scaling="none",
     )
     import logging
@@ -337,7 +346,11 @@ def test_collapsed_columns_warning_prefixed_with_algorithm(caplog):
 def test_collapsed_columns_warning_without_algorithm_unchanged(caplog):
     """Without an algorithm context the WARNING keeps its plain prefix."""
     X = pd.DataFrame({"flat": [5.0] * 10})
-    pre = build_preprocessor(["flat"], [], ["flat"], outliers="iqr", scaling="none")
+    pre = build_preprocessor(
+        ColumnGroups(feature_names=["flat"], categorical_features=[], numerical_features=["flat"]),
+        outliers=OutlierPlan(outliers="iqr"),
+        scaling="none",
+    )
     import logging
 
     with caplog.at_level(
@@ -356,13 +369,20 @@ def test_collapsed_columns_warning_without_algorithm_unchanged(caplog):
 def test_builder_rejects_invalid_outliers_spec():
     """An invalid outliers spec is rejected with a ValueError."""
     with pytest.raises(ValueError, match="outliers"):
-        build_preprocessor(["a"], [], ["a"], outliers={"method": "quantile", "k": 1})
-    with pytest.raises(ValueError, match="outliers"):
-        build_preprocessor(["a"], [], ["a"], outliers="winsorize")
+        build_preprocessor(
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        outliers=OutlierPlan(outliers={"method": "quantile", "k": 1}),
+    )
     with pytest.raises(ValueError, match="outliers"):
         build_preprocessor(
-            ["a"], [], ["a"], outliers={"method": "quantile", "lower_quantile": 2.0}
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        outliers=OutlierPlan(outliers="winsorize"),
+    )
+    with pytest.raises(ValueError, match="outliers"):
+        build_preprocessor(
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        outliers=OutlierPlan(outliers={"method": "quantile", "lower_quantile": 2.0}),
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -533,7 +553,10 @@ def test_pipeline_pickle_roundtrip_with_winsorizer():
     import pickle
 
     X = _num_df()
-    pre = build_preprocessor(["a", "b"], [], ["a", "b"], outliers="quantile")
+    pre = build_preprocessor(
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
+        outliers=OutlierPlan(outliers="quantile"),
+    )
     pre.fit(X)
     restored = pickle.loads(pickle.dumps(pre))
     np.testing.assert_allclose(pre.transform(X), restored.transform(X))

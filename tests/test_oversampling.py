@@ -15,6 +15,7 @@ from configurable_automl_engine.oversampling import (
     CONTINUOUS_TARGET_MIN_BINS,
     CONTINUOUS_TARGET_QUANTILES,
     DataOversampler,
+    _SMOTERGenerator,
     _bin_continuous_target,
     _bin_regression_target,
     _binary_indicator_columns,
@@ -1882,7 +1883,10 @@ def test_preprocessed_flags_and_missing_indicators_not_noised(scaling, algorithm
     """Raw 0/1 flags and missing-value indicators keep their two levels
     after the real preprocessor, whatever the scaler, so the noise skips them
     while the continuous column is still noised."""
-    from configurable_automl_engine.preprocessing import build_preprocessor
+    from configurable_automl_engine.preprocessing import (
+        ColumnGroups,
+        build_preprocessor,
+    )
 
     rng = np.random.default_rng(0)
     n = 120
@@ -1895,7 +1899,10 @@ def test_preprocessed_flags_and_missing_indicators_not_noised(scaling, algorithm
     )
     X.loc[rng.random(n) < 0.2, "x"] = np.nan
     y = rng.normal(size=n)
-    pre = build_preprocessor(list(X.columns), [], ["x", "flag", "rare"], scaling=scaling)
+    pre = build_preprocessor(
+        ColumnGroups(feature_names=list(X.columns), categorical_features=[], numerical_features=["x", "flag", "rare"]),
+        scaling=scaling,
+    )
     Xt = np.asarray(pre.fit_transform(X, y), dtype=float)
     names = list(pre.get_feature_names_out())
     two_valued = [i for i, nm in enumerate(names) if nm != "num__x"]
@@ -2021,13 +2028,14 @@ def test_smoter_indicators_come_from_parents(algorithm):
 def test_smoter_after_scaler_indicator_levels_valid(algorithm):
     """A one-hot block scaled by StandardScaler (two non-0/1 levels) is
     still recognized as indicators and stays on the observed levels."""
-    from configurable_automl_engine.preprocessing import build_preprocessor
+    from configurable_automl_engine.preprocessing import (
+        ColumnGroups,
+        build_preprocessor,
+    )
 
     df = _make_onehot_frame(n=80, seed=9)
     pre = build_preprocessor(
-        list(df.columns.drop("target")),
-        [],
-        ["num", *ONEHOT_COLS],
+        ColumnGroups(feature_names=list(df.columns.drop("target")), categorical_features=[], numerical_features=["num", *ONEHOT_COLS]),
         scaling="standard",
     )
     Xt = np.asarray(pre.fit_transform(df.drop(columns="target"), df["target"]), dtype=float)
@@ -2072,3 +2080,70 @@ def test_smoter_rare_segment_stays_in_segment(algorithm):
     # The green segment's synthetic rows keep the green block exactly.
     green_synth = synth[synth["color_green"] > 0]
     assert (green_synth["color_red"] == 0.0).all()
+
+
+def _smoter_characterization_inputs():
+    """Fixed generator inputs for the characterizing golden test."""
+    X = np.array(
+        [
+            [0.0, 1.0, 1.0],
+            [0.0, 2.0, 0.0],
+            [1.0, 3.0, 1.0],
+            [1.0, 4.0, 0.0],
+            [2.0, 5.0, 1.0],
+            [2.0, 6.0, 0.0],
+            [3.0, 7.0, 1.0],
+            [3.0, 8.0, 0.0],
+        ],
+        dtype=float,
+    )
+    y = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    y_binned = np.array([0, 1, 0, 1, 0, 1, -1, -1])
+    return X, y, y_binned
+
+
+@pytest.mark.parametrize(
+    "density_weighted, expected_x, expected_y",
+    [
+        (
+            False,
+            [
+                [2.0, 3.536012, 1.0],
+                [0.0, 2.197317, 1.0],
+                [2.0, 4.687963, 1.0],
+                [2.0, 5.883833, 0.0],
+                [2.0, 4.267648, 0.0],
+            ],
+            [3.536012, 2.197317, 4.687963, 5.883833, 4.267648],
+        ),
+        (
+            True,
+            [
+                [0.0, 2.463988, 1.0],
+                [1.0, 4.197317, 1.0],
+                [1.0, 3.312037, 1.0],
+                [2.0, 4.267648, 0.0],
+                [2.0, 4.79777, 0.0],
+            ],
+            [2.463988, 4.197317, 3.312037, 4.267648, 4.79777],
+        ),
+    ],
+)
+def test_smoter_generator_characterization_fixed_random_state(
+    density_weighted, expected_x, expected_y
+):
+    """Golden synthetic batch for a fixed ``random_state`` (refactor guard).
+
+    The exact generated rows are pinned so that decomposing
+    ``fit_resample`` cannot reorder the random draws.
+    """
+    X, y, y_binned = _smoter_characterization_inputs()
+    generator = _SMOTERGenerator(
+        random_state=42,
+        categorical_features=[0],
+        binary_indicator_features=[2],
+        density_weighted=density_weighted,
+    )
+    X_synth, y_synth = generator.fit_resample(X, y, y_binned, {0: 3, 1: 2})
+    np.testing.assert_allclose(X_synth, np.asarray(expected_x), atol=1e-6)
+    np.testing.assert_allclose(y_synth, np.asarray(expected_y), atol=1e-6)

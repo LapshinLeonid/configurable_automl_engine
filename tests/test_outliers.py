@@ -484,3 +484,41 @@ def test_nan_parameters_raise_value_error(kwargs):
     wins = Winsorizer(**kwargs)
     with pytest.raises(ValueError, match="must not be NaN"):
         wins.fit(X)
+
+
+def test_winsorizer_fit_characterization_bounds():
+    """Golden per-column bounds for both methods (refactor guard).
+
+    The fitted bounds for a fixed input with a collapsed column, an all-NaN
+    column and an excluded column are pinned so that extracting the bound
+    computation cannot silently change the result.
+    """
+    X = pd.DataFrame(
+        {
+            "a": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 100.0],
+            "b": [5.0] * 10,
+            "c": [np.nan] * 10,
+            "d": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+        }
+    )
+
+    quantile = Winsorizer(
+        method="quantile",
+        lower_quantile=0.1,
+        upper_quantile=0.9,
+        exclude=["b"],
+    ).fit(X)
+    np.testing.assert_allclose(
+        quantile.lower_bounds_, [1.9, -np.inf, -np.inf, 0.9], atol=1e-9
+    )
+    np.testing.assert_allclose(
+        quantile.upper_bounds_, [18.099999999999966, np.inf, np.inf, 8.1], atol=1e-9
+    )
+
+    iqr = Winsorizer(method="iqr", iqr_multiplier=1.5, exclude=["b"]).fit(X)
+    np.testing.assert_allclose(
+        iqr.lower_bounds_, [-3.5, -np.inf, -np.inf, -4.5], atol=1e-9
+    )
+    np.testing.assert_allclose(
+        iqr.upper_bounds_, [14.5, np.inf, np.inf, 13.5], atol=1e-9
+    )

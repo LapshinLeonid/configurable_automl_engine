@@ -319,36 +319,38 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
         exclude_mask = self._exclude_mask()
         if self.method == "quantile":
             self._warn_small_sample(arr.shape[0])
+        lower, upper, degenerate = self._compute_bounds(arr, exclude_mask)
+        self.lower_bounds_ = lower
+        self.upper_bounds_ = upper
+        self._log_bounds(exclude_mask, degenerate)
+        return self
 
+    def _compute_bounds(
+        self, arr: FloatArray, exclude_mask: BoolArray
+    ) -> tuple[FloatArray, FloatArray, BoolArray]:
+        """Compute the per-column clipping bounds and the degenerate mask.
+
+        An excluded column is bounded by construction and always gets the
+        ``(-inf, +inf)`` interval without being flagged. An all-NaN or
+        collapsed (``lower == upper``) column is widened to ``(-inf, +inf)``
+        as well and flagged so it can be reported.
+
+        Args:
+            arr: The 2D float input, already validated by :meth:`_to_2d_float`.
+            exclude_mask: Per-column exclusion mask from :meth:`_exclude_mask`.
+
+        Returns:
+            The ``(lower, upper, degenerate)`` arrays of length
+            ``n_features_in_``.
+        """
         lower = np.empty(self.n_features_in_, dtype=float)
         upper = np.empty(self.n_features_in_, dtype=float)
-        # Degenerate (all-NaN or collapsed) columns: tracked separately from
-        # the excluded ones, because only they deserve a WARNING.
         degenerate = np.zeros(self.n_features_in_, dtype=bool)
         for col in range(self.n_features_in_):
             if exclude_mask[col]:
-                # An excluded column (datetime-derived components etc.) is
-                # bounded by construction: clipping would only lose
-                # information, so the degenerate interval keeps every value.
                 q_lo, q_hi = -np.inf, np.inf
             else:
-                with warnings.catch_warnings():
-                    # An all-NaN column makes nanquantile return NaN; the
-                    # degenerate bounds below handle it without the noise.
-                    warnings.filterwarnings(
-                        "ignore",
-                        message="All-NaN slice encountered",
-                        category=RuntimeWarning,
-                    )
-                    if self.method == "quantile":
-                        q_lo = np.nanquantile(arr[:, col], self.lower_quantile)
-                        q_hi = np.nanquantile(arr[:, col], self.upper_quantile)
-                    else:
-                        q1 = np.nanquantile(arr[:, col], 0.25)
-                        q3 = np.nanquantile(arr[:, col], 0.75)
-                        iqr = q3 - q1
-                        q_lo = q1 - self.iqr_multiplier * iqr
-                        q_hi = q3 + self.iqr_multiplier * iqr
+                q_lo, q_hi = self._column_bounds(arr[:, col])
             if np.isnan(q_lo) or np.isnan(q_hi):
                 # All-NaN column: clipping to (-inf, +inf) changes nothing.
                 q_lo, q_hi = -np.inf, np.inf
@@ -361,15 +363,51 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
                 degenerate[col] = True
             lower[col] = q_lo
             upper[col] = q_hi
+        return lower, upper, degenerate
 
-        self.lower_bounds_ = lower
-        self.upper_bounds_ = upper
+    def _column_bounds(self, column: FloatArray) -> tuple[float, float]:
+        """Return the raw ``(lower, upper)`` bounds of one column.
 
-        prefix = (
-            f"Winsorizer (algorithm {self.algorithm_name!r}): "
-            if self.algorithm_name
-            else "Winsorizer: "
-        )
+        The ``"quantile"`` method clips to
+        ``[lower_quantile, upper_quantile]``; ``"iqr"`` clips to
+        ``[Q1 - iqr_multiplier * IQR, Q3 + iqr_multiplier * IQR]``. An
+        all-NaN column yields NaN bounds, which the caller widens.
+
+        Args:
+            column: A single 1D float column.
+
+        Returns:
+            The raw lower and upper bounds (possibly NaN for an all-NaN
+            column).
+        """
+        with warnings.catch_warnings():
+            # An all-NaN column makes nanquantile return NaN; the caller
+            # handles it without the noise.
+            warnings.filterwarnings(
+                "ignore",
+                message="All-NaN slice encountered",
+                category=RuntimeWarning,
+            )
+            if self.method == "quantile":
+                q_lo = np.nanquantile(column, self.lower_quantile)
+                q_hi = np.nanquantile(column, self.upper_quantile)
+            else:
+                q1 = np.nanquantile(column, 0.25)
+                q3 = np.nanquantile(column, 0.75)
+                iqr = q3 - q1
+                q_lo = q1 - self.iqr_multiplier * iqr
+                q_hi = q3 + self.iqr_multiplier * iqr
+        return float(q_lo), float(q_hi)
+
+    def _log_bounds(self, exclude_mask: BoolArray, degenerate: BoolArray) -> None:
+        """Report the collapsed columns (WARNING) and the excluded ones (DEBUG).
+
+        Args:
+            exclude_mask: Per-column exclusion mask from :meth:`_exclude_mask`.
+            degenerate: Per-column all-NaN/collapsed mask from
+                :meth:`_compute_bounds`.
+        """
+        prefix = self._warning_prefix()
         collapsed_names = self._column_labels(degenerate)
         if collapsed_names:
             logger.warning(
@@ -387,7 +425,12 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
                 len(excluded_names),
                 ", ".join(excluded_names),
             )
-        return self
+
+    def _warning_prefix(self) -> str:
+        """Return the WARNING prefix, optionally naming the algorithm."""
+        if self.algorithm_name:
+            return f"Winsorizer (algorithm {self.algorithm_name!r}): "
+        return "Winsorizer: "
 
     def _warn_small_sample(self, n_rows: int) -> None:
         """Warn once when the quantile bounds cannot isolate any outlier.
@@ -417,11 +460,7 @@ class Winsorizer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
             if key in _small_sample_warned:
                 return
             _small_sample_warned.add(key)
-        prefix = (
-            f"Winsorizer (algorithm {self.algorithm_name!r}): "
-            if self.algorithm_name
-            else "Winsorizer: "
-        )
+        prefix = self._warning_prefix()
         logger.warning(
             "%squantile bounds [%s, %s] on %d training rows fall between the "
             "extreme value and its neighbour: the minimum and maximum of every "

@@ -20,7 +20,11 @@ import pytest
 
 from configurable_automl_engine.common.settings import EncodingSettings
 from configurable_automl_engine.hpo.request import HpoRequest
-from configurable_automl_engine.preprocessing.builder import build_preprocessor
+from configurable_automl_engine.preprocessing.builder import (
+    ColumnGroups,
+    OutlierPlan,
+    build_preprocessor,
+)
 from configurable_automl_engine.preprocessing.outliers import Winsorizer
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_data import build_trainer_preprocessor
@@ -213,12 +217,9 @@ def test_builder_excludes_datetime_columns_and_clips_the_rest():
     unchanged (one-to-one winsorizer)."""
     df, _ = _datetime_frame()
     pre = build_preprocessor(
-        list(df.columns),
-        [],
-        ["a", "ts_year", "ts_month", "ts_day", "b"],
-        outliers="quantile",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=["a", "ts_year", "ts_month", "ts_day", "b"]),
+        outliers=OutlierPlan(outliers="quantile", winsorizer_exclude=["ts_year", "ts_month", "ts_day"]),
         scaling="none",
-        winsorizer_exclude=["ts_year", "ts_month", "ts_day"],
     )
     assert _num_pipeline_steps(pre) == ["winsorizer", "imputer"]
     out = pre.fit_transform(df)
@@ -237,10 +238,8 @@ def test_builder_without_exclude_clips_datetime_columns():
     """Without ``winsorizer_exclude`` the bounded components are clipped."""
     df, _ = _datetime_frame()
     pre = build_preprocessor(
-        list(df.columns),
-        [],
-        ["a", "ts_year", "ts_month", "ts_day", "b"],
-        outliers="quantile",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=["a", "ts_year", "ts_month", "ts_day", "b"]),
+        outliers=OutlierPlan(outliers="quantile"),
         scaling="none",
     )
     out = pre.fit_transform(df)
@@ -258,13 +257,10 @@ def test_builder_logs_the_excluded_columns(caplog):
         logging.INFO, logger="configurable_automl_engine.preprocessing.builder"
     ):
         pre = build_preprocessor(
-            list(df.columns),
-            [],
-            ["a", "ts_year", "ts_month", "ts_day", "b"],
-            outliers="quantile",
-            scaling="none",
-            winsorizer_exclude=["ts_year", "ts_month", "ts_day"],
-        )
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=["a", "ts_year", "ts_month", "ts_day", "b"]),
+        outliers=OutlierPlan(outliers="quantile", winsorizer_exclude=["ts_year", "ts_month", "ts_day"]),
+        scaling="none",
+    )
         pre.fit(df)
     infos = [
         r
@@ -278,12 +274,9 @@ def test_builder_exclude_unknown_name_raises():
     """A numerical name missing from ``feature_names`` raises a ValueError."""
     with pytest.raises(ValueError, match="Unknown winsorizer_exclude"):
         build_preprocessor(
-            ["a"],
-            [],
-            ["a", "ts_month"],
-            outliers="quantile",
-            winsorizer_exclude=["ts_month"],
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a", "ts_month"]),
+        outliers=OutlierPlan(outliers="quantile", winsorizer_exclude=["ts_month"]),
+    )
 
 
 def test_builder_exclude_non_numerical_name_is_ignored():
@@ -295,12 +288,9 @@ def test_builder_exclude_non_numerical_name_is_ignored():
         }
     )
     pre = build_preprocessor(
-        ["a", "cat"],
-        ["cat"],
-        ["a"],
-        outliers="quantile",
+        ColumnGroups(feature_names=["a", "cat"], categorical_features=["cat"], numerical_features=["a"]),
+        outliers=OutlierPlan(outliers="quantile", winsorizer_exclude=["cat"]),
         scaling="none",
-        winsorizer_exclude=["cat"],
     )
     out = pre.fit_transform(df)
     wins = pre.named_transformers_["num"].named_steps["winsorizer"]
@@ -311,10 +301,8 @@ def test_builder_exclude_non_numerical_name_is_ignored():
 def test_builder_exclude_without_outliers_is_harmless():
     """``winsorizer_exclude`` without ``outliers`` keeps the step absent."""
     pre = build_preprocessor(
-        ["a"],
-        [],
-        ["a"],
-        winsorizer_exclude=["a"],
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        outliers=OutlierPlan(winsorizer_exclude=["a"]),
     )
     assert _num_pipeline_steps(pre) == ["imputer", "scaler"]
 

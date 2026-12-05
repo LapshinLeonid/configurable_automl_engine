@@ -178,10 +178,18 @@ def test_robust_presets_beat_the_mean_standard_baseline(n_rows):
     from sklearn.model_selection import KFold, cross_val_score
     from sklearn.pipeline import make_pipeline
 
-    from configurable_automl_engine.preprocessing.builder import build_preprocessor
+    from configurable_automl_engine.preprocessing.builder import (
+        ColumnGroups,
+        OutlierPlan,
+        build_preprocessor,
+    )
 
     configs = {
-        "baseline": {"imputation_strategy": "mean", "scaling": "standard"},
+        "baseline": {
+            "imputation_strategy": "mean",
+            "scaling": "standard",
+            "outliers": None,
+        },
         "iqr": {
             "imputation_strategy": "median",
             "scaling": "standard",
@@ -203,7 +211,12 @@ def test_robust_presets_beat_the_mean_standard_baseline(n_rows):
         scores = []
         for seed in range(10):
             X, y = _spiky_x_dataset(n_rows, seed)
-            pre = build_preprocessor(["a", "b"], [], ["a", "b"], **cfg)
+            pre = build_preprocessor(
+                ColumnGroups(["a", "b"], [], ["a", "b"]),
+                outliers=OutlierPlan(outliers=cfg["outliers"]),
+                imputation_strategy=cfg["imputation_strategy"],
+                scaling=cfg["scaling"],
+            )
             scores.append(
                 -cross_val_score(
                     make_pipeline(pre, Ridge()),

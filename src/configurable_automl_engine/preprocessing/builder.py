@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 from sklearn.base import TransformerMixin
@@ -61,34 +62,133 @@ logger = logging.getLogger(__name__)
 _DEFAULT_SCALING = StandardScaling()
 
 
+@dataclass(frozen=True)
+class ColumnGroups:
+    """The feature columns grouped by the role they play in the pipeline.
+
+    Attributes:
+        feature_names: Full list of feature names in column order.
+        categorical_features: Names of the columns encoded with the selected
+            categorical strategy.
+        numerical_features: Names of the columns subject to winsorization,
+            imputation and scaling.
+    """
+
+    feature_names: Sequence[str]
+    categorical_features: Sequence[str] = ()
+    numerical_features: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class EncodingPlan:
+    """The categorical encoding choice and its reproducibility seed.
+
+    Attributes:
+        encoding: Categorical encoding strategy (``'one_hot'``,
+            ``'ordinal'``, ``'target'``, ``'frequency'`` or ``'hashing'``).
+        random_state: Seed for the deterministic hashing encoding.
+    """
+
+    encoding: EncodingStrategy = "one_hot"
+    random_state: int | None = 42
+
+
+@dataclass(frozen=True)
+class HighCardinalityPlan:
+    """The automatic high-cardinality split of the categorical block.
+
+    Attributes:
+        threshold: Cardinality threshold (``>= 0``); ``None`` disables the
+            automatic mode. Must be set together with ``encoding``.
+        encoding: Encoding strategy for the high-cardinality columns; ``None``
+            disables the automatic mode.
+        hashing_n_components: Number of binary columns per categorical column
+            for ``encoding='hashing'`` (``>= 1``).
+    """
+
+    threshold: int | None = None
+    encoding: EncodingStrategy | None = None
+    hashing_n_components: int = 16
+
+
+@dataclass(frozen=True)
+class TargetEncodingSettings:
+    """The smoothing parameters of the target encoding.
+
+    Attributes:
+        smoothing: Smoothing parameter (``>= 0``); with ``m=0`` the pure
+            per-category mean is used.
+        fallback: Fallback value for unknown categories; ``None`` uses the
+            global mean of the target variable.
+    """
+
+    smoothing: float = 20.0
+    fallback: float | None = None
+
+
+@dataclass(frozen=True)
+class OutputSettings:
+    """The shape of the preprocessed matrix.
+
+    Attributes:
+        force_dense_output: Return a dense matrix instead of a sparse one.
+        add_indicator: Add binary missing-value indicators for the numerical
+            features.
+    """
+
+    force_dense_output: bool = False
+    add_indicator: bool = True
+
+
+@dataclass(frozen=True)
+class OutlierPlan:
+    """The outlier-handling configuration of the numerical block.
+
+    Attributes:
+        outliers: Outlier-handling spec: ``None`` (no step), a string
+            shorthand (``'none'``/``'quantile'``/``'iqr'``) or an
+            ``OutlierSpec`` object.
+        algorithm: Algorithm name used only to prefix the WARNING about
+            collapsed columns; ``None`` leaves the message unprefixed.
+        winsorizer_exclude: Names of the numerical columns that are never
+            clipped even when the winsorizer is enabled.
+    """
+
+    outliers: OutlierSpec | None = None
+    algorithm: str | None = None
+    winsorizer_exclude: Sequence[str] | None = None
+
+
+#: Module-level defaults of the grouped arguments. The dataclasses are frozen,
+#: so a shared default cannot be mutated by a caller. Function-call defaults
+#: are avoided because ``ruff`` flags them (B008).
+_DEFAULT_ENCODING = EncodingPlan()
+_DEFAULT_HIGH_CARDINALITY = HighCardinalityPlan()
+_DEFAULT_TARGET_ENCODING = TargetEncodingSettings()
+_DEFAULT_OUTPUT = OutputSettings()
+_DEFAULT_OUTLIERS = OutlierPlan()
+
+
 def build_preprocessor(
-    feature_names: list[str],
-    categorical_features: list[str],
-    numerical_features: list[str],
-    encoding: EncodingStrategy = "one_hot",
+    columns: ColumnGroups,
+    encoding: EncodingPlan = _DEFAULT_ENCODING,
+    high_cardinality: HighCardinalityPlan = _DEFAULT_HIGH_CARDINALITY,
+    target_encoding: TargetEncodingSettings = _DEFAULT_TARGET_ENCODING,
+    output: OutputSettings = _DEFAULT_OUTPUT,
+    outliers: OutlierPlan = _DEFAULT_OUTLIERS,
     imputation_strategy: ImputationStrategy = "mean",
     scaling: ScalingSpec = _DEFAULT_SCALING,
-    high_cardinality_threshold: int | None = None,
-    high_cardinality_encoding: EncodingStrategy | None = None,
-    hashing_n_components: int = 16,
-    target_encoding_smoothing: float = 20.0,
-    target_encoding_fallback: float | None = None,
-    random_state: int | None = 42,
-    force_dense_output: bool = False,
-    add_indicator: bool = True,
-    outliers: OutlierSpec | None = None,
-    outlier_algorithm: str | None = None,
-    winsorizer_exclude: Sequence[str] | None = None,
 ) -> ColumnTransformer:
     """Build a ColumnTransformer for separate processing of data types.
 
     Supported categorical strategies (details in API_REFERENCE.md,
     "Categorical encoding"): ``'one_hot'`` (default, sparse one-hot),
-    ``'ordinal'``, ``'target'``, ``'frequency'``, ``'hashing'``. With
-    ``high_cardinality_threshold``/``high_cardinality_encoding`` set, columns
-    above the cardinality threshold are encoded with the high-cardinality
-    strategy and the rest with ``encoding``; the split is computed from the
-    training data inside :class:`SplitCategoricalEncoder`.
+    ``'ordinal'``, ``'target'``, ``'frequency'``, ``'hashing'``. With a
+    high-cardinality plan that sets both ``threshold`` and ``encoding``,
+    columns above the cardinality threshold are encoded with the
+    high-cardinality strategy and the rest with ``encoding.encoding``; the
+    split is computed from the training data inside
+    :class:`SplitCategoricalEncoder`.
 
     Leakage guards: target/frequency statistics are computed only from the
     training part (on each CV fold the preprocessor is refitted), and target
@@ -97,84 +197,42 @@ def build_preprocessor(
 
     Numerical features are winsorized (``outliers``), imputed
     (``imputation_strategy``) and scaled (``scaling``) per the adaptive
-    preprocessing preset; binary missing-value indicators are added by
-    default (``add_indicator=True``) so the model can tell apart a measured
-    value from an imputed one. The winsorization step comes strictly BEFORE
-    the imputer: otherwise the mean/median imputation would see the extreme
-    values and the 0/1 missing-value indicator columns would get clipped.
-    With the default ``outliers=None`` (``method='none'``) the step is
-    absent from the pipeline. Indicators are created only for features that
-    had missing values on train, so the output width depends on the data.
+    preprocessing preset; binary missing-value indicators are added when
+    ``output.add_indicator`` is set (the default) so the model can tell apart
+    a measured value from an imputed one. The winsorization step comes
+    strictly BEFORE the imputer: otherwise the mean/median imputation would
+    see the extreme values and the 0/1 missing-value indicator columns would
+    get clipped. With the default ``outliers=None`` (``method='none'``) the
+    step is absent from the pipeline. Indicators are created only for
+    features that had missing values on train, so the output width depends on
+    the data.
 
     Columns are selected by name (:class:`ColumnNameSelector`): the column
     order in ``fit``/``transform`` does not matter; missing/duplicated
     columns raise an explicit error. ``np.ndarray`` inputs use a positional
-    fallback in the training order of ``feature_names``. With
+    fallback in the training order of ``columns.feature_names``. With
     ``encoding='ordinal'`` the integer codes are NOT scaled — for linear
     models the incomparable scale of high-cardinality codes can dominate the
     numerical features.
 
     Args:
-        feature_names: Full list of feature names in column order.
-        categorical_features: Names of the columns encoded with the selected strategy.
-        numerical_features: Names of the columns subject to imputation and scaling.
-        encoding: Categorical encoding strategy (see above).
+        columns: The feature columns grouped by role (full name list,
+            categorical and numerical blocks).
+        encoding: The categorical encoding choice and its hashing seed.
+        high_cardinality: The automatic high-cardinality split of the
+            categorical block.
+        target_encoding: The smoothing parameters of the target encoding.
+        output: The shape of the preprocessed matrix (dense output and
+            missing-value indicators).
+        outliers: The outlier-handling configuration of the numerical block.
         imputation_strategy: ``'mean'`` (default) or ``'median'`` (robust to
-            outliers). Imputation is performed with ``add_indicator=True``.
+            outliers). Imputation is performed with the configured missing
+            indicators.
         scaling: The scaler configuration: a string shorthand (``'standard'``
             (default), ``'robust'``, ``'quantile'`` or ``'none'``) or a
             :class:`~configurable_automl_engine.preprocessing_presets.ScalingSpec`
-            object (``StandardScaling`` / ``RobustScaling`` with
-            ``quantile_range``/``with_centering`` / ``QuantileScaling`` with
-            ``output_distribution``/``n_quantiles``/``subsample`` /
-            ``NoScaling``). The
-            shorthand is normalized to its object form; validation happens
-            through the model.
-        high_cardinality_threshold: Cardinality threshold (``>= 0``);
-            ``None`` — the automatic mode is disabled (the engine config
-            enables it with threshold 50 + ``'frequency'``).
-        high_cardinality_encoding: Encoding strategy for high-cardinality
-            columns; must be set together with the threshold.
-        hashing_n_components: Number of binary columns per categorical column
-            for ``encoding='hashing'`` (``>= 1``).
-        target_encoding_smoothing: Smoothing parameter of target encoding
-            (``>= 0``); with ``m=0`` the pure per-category mean is used.
-        target_encoding_fallback: Fallback value of target encoding for unknown
-            categories. ``None`` — the global mean of the target variable.
-        random_state: Seed for deterministic hashing encoding.
-        force_dense_output: Forcibly return a dense matrix instead of a sparse
-            one. Enabled for algorithms that reject ``scipy.sparse``
-            (GPR/Isotonic/ARD; see
-            :func:`~configurable_automl_engine.models.requires_dense_input`):
-            with ``sparse_threshold=0.0`` ``ColumnTransformer`` converts sparse
-            parts to dense.
-        add_indicator: Whether to add binary missing-value indicators for
-            numerical features. ``True`` by default; disabled for strictly
-            one-dimensional algorithms (``isotonic_regression``), whose input
-            contract allows exactly one feature (see
-            :func:`~configurable_automl_engine.preprocessing_presets.requires_missing_indicator`).
-        outliers: The outlier-handling configuration: ``None`` (the default,
-            no outlier handling — the winsorization step is absent from the
-            pipeline), a string shorthand (``'none'`` / ``'quantile'`` /
-            ``'iqr'``) or an
-            :class:`~configurable_automl_engine.preprocessing_presets.OutlierSpec`
-            object (``QuantileOutliers`` with ``lower_quantile``/
-            ``upper_quantile``, or ``IqrOutliers`` with ``iqr_multiplier``).
-            The step is inserted before the imputer: the clipping bounds are
-            learned from the raw training column, and the imputed values and
-            the 0/1 indicator columns stay outside the clip.
-        outlier_algorithm: The algorithm name used only to prefix the
-            WARNING about collapsed (constant/all-NaN) columns with the
-            algorithm context. ``None`` — the message is not prefixed.
-        winsorizer_exclude: Names of numerical columns that are never
-            clipped even when the winsorizer is enabled (they get the
-            ``(-inf, +inf)`` bounds). The engine passes the datetime-derived
-            component columns there (see ``datetime_expansion_map``): they
-            are bounded by construction and winsorizing them would only
-            lose information. A name that is not a numerical column is
-            ignored (with a DEBUG line) — the step only ever sees the
-            numerical block. Names of columns outside ``feature_names``
-            raise. ``None``/empty — nothing is excluded.
+            object. The shorthand is normalized to its object form;
+            validation happens through the model.
 
     Returns:
         A ``ColumnTransformer`` that converts the input DataFrame into a numerical
@@ -182,23 +240,18 @@ def build_preprocessor(
         passthrough transformer is returned.
 
     Raises:
-        ValueError: If a column name from ``categorical_features``/
-            ``numerical_features`` is missing in ``feature_names``, or an
-            invalid value of ``encoding``, ``imputation_strategy``,
-            ``scaling`` or ``outliers`` is passed (an invalid scaling/outlier
-            spec is rejected by the corresponding
-            :class:`~configurable_automl_engine.preprocessing_presets.ScalingSpec`
-            / ``OutlierSpec`` model), the high-cardinality parameters are
-            inconsistent, or ``hashing_n_components``/``target_encoding_smoothing``
-            are invalid.
+        ValueError: If a column name from ``columns.categorical_features``/
+            ``columns.numerical_features`` is missing in
+            ``columns.feature_names``, or an invalid encoding/imputation/
+            scaling/outlier configuration is passed, the high-cardinality
+            parameters are inconsistent, or the hashing/target-encoding
+            parameters are invalid.
     """
-    _validate_encoding_options(
-        encoding=encoding,
-        high_cardinality_encoding=high_cardinality_encoding,
-        high_cardinality_threshold=high_cardinality_threshold,
-        hashing_n_components=hashing_n_components,
-        target_encoding_smoothing=target_encoding_smoothing,
-    )
+    feature_names = list(columns.feature_names)
+    categorical_features = list(columns.categorical_features)
+    numerical_features = list(columns.numerical_features)
+
+    _validate_encoding_options(encoding, high_cardinality, target_encoding)
     _validate_imputation_strategy(imputation_strategy)
 
     scaling_spec = _resolve_scaling_spec(scaling)
@@ -206,9 +259,9 @@ def build_preprocessor(
     # discriminator, quantile bounds, extra='forbid'); the string shorthand
     # is normalized to its object form here. None/'none' — no step at all.
     exclude_names = _validate_winsorizer_exclude(
-        winsorizer_exclude, feature_names, numerical_features
+        outliers.winsorizer_exclude, feature_names, numerical_features
     )
-    winsorizer = _build_winsorizer(outliers, outlier_algorithm, exclude_names)
+    winsorizer = _build_winsorizer(outliers.outliers, outliers.algorithm, exclude_names)
 
     _validate_feature_names(feature_names, categorical_features, numerical_features)
 
@@ -216,7 +269,7 @@ def build_preprocessor(
         logger.warning(
             "No features matched for preprocessing. Defaulting to passthrough."
         )
-        return _passthrough_transformer(force_dense_output)
+        return _passthrough_transformer(output.force_dense_output)
 
     transformers: list[tuple[str, TransformerMixin, ColumnNameSelector]] = []
     if categorical_features:
@@ -230,13 +283,7 @@ def build_preprocessor(
             (
                 "cat",
                 _build_categorical_pipeline(
-                    encoding=encoding,
-                    high_cardinality_threshold=high_cardinality_threshold,
-                    high_cardinality_encoding=high_cardinality_encoding,
-                    hashing_n_components=hashing_n_components,
-                    target_encoding_smoothing=target_encoding_smoothing,
-                    target_encoding_fallback=target_encoding_fallback,
-                    random_state=random_state,
+                    encoding, high_cardinality, target_encoding
                 ),
                 cat_selector,
             )
@@ -250,68 +297,62 @@ def build_preprocessor(
                     winsorizer=winsorizer,
                     imputation_strategy=imputation_strategy,
                     scaling_spec=scaling_spec,
-                    random_state=random_state,
-                    add_indicator=add_indicator,
+                    random_state=encoding.random_state,
+                    add_indicator=output.add_indicator,
                 ),
                 num_selector,
             )
         )
 
-    return _build_column_transformer(transformers, force_dense_output)
+    return _build_column_transformer(transformers, output.force_dense_output)
 
 
 def _validate_encoding_options(
-    encoding: EncodingStrategy,
-    high_cardinality_encoding: EncodingStrategy | None,
-    high_cardinality_threshold: int | None,
-    hashing_n_components: int,
-    target_encoding_smoothing: float,
+    encoding: EncodingPlan,
+    high_cardinality: HighCardinalityPlan,
+    target_encoding: TargetEncodingSettings,
 ) -> None:
     """Validate the categorical encoding options.
 
     Args:
-        encoding: Categorical encoding strategy.
-        high_cardinality_encoding: Encoding strategy for high-cardinality
-            columns; must be set together with the threshold.
-        high_cardinality_threshold: Cardinality threshold (``>= 0``).
-        hashing_n_components: Number of binary columns for hashing
-            encoding (``>= 1``).
-        target_encoding_smoothing: Smoothing parameter of target encoding
-            (``>= 0``).
+        encoding: The categorical encoding choice.
+        high_cardinality: The automatic high-cardinality split.
+        target_encoding: The target-encoding smoothing settings.
 
     Raises:
         ValueError: If any encoding option is invalid or inconsistent.
     """
-    if encoding not in _VALID_ENCODING_STRATEGIES:
+    if encoding.encoding not in _VALID_ENCODING_STRATEGIES:
         raise ValueError(
-            f"Unknown encoding strategy: {encoding!r}. "
+            f"Unknown encoding strategy: {encoding.encoding!r}. "
             f"Expected one of {_VALID_ENCODING_STRATEGIES}."
         )
     if (
-        high_cardinality_encoding is not None
-        and high_cardinality_encoding not in _VALID_ENCODING_STRATEGIES
+        high_cardinality.encoding is not None
+        and high_cardinality.encoding not in _VALID_ENCODING_STRATEGIES
     ):
         raise ValueError(
-            f"Unknown high_cardinality_encoding: {high_cardinality_encoding!r}. "
+            f"Unknown high_cardinality_encoding: {high_cardinality.encoding!r}. "
             f"Expected one of {_VALID_ENCODING_STRATEGIES}."
         )
-    if (high_cardinality_threshold is None) != (high_cardinality_encoding is None):
+    if (high_cardinality.threshold is None) != (high_cardinality.encoding is None):
         raise ValueError(
             "high_cardinality_threshold and high_cardinality_encoding must be "
             "set together (both provided or both None)."
         )
-    if high_cardinality_threshold is not None and high_cardinality_threshold < 0:
+    if high_cardinality.threshold is not None and high_cardinality.threshold < 0:
         raise ValueError(
             f"high_cardinality_threshold must be >= 0, got "
-            f"{high_cardinality_threshold}."
+            f"{high_cardinality.threshold}."
         )
-    if hashing_n_components < 1:
+    if high_cardinality.hashing_n_components < 1:
         raise ValueError(
-            f"hashing_n_components must be >= 1, got {hashing_n_components}."
+            "hashing_n_components must be >= 1, got "
+            f"{high_cardinality.hashing_n_components}."
         )
-    if target_encoding_smoothing < 0:
+    if target_encoding.smoothing < 0:
         raise ValueError(
-            f"target_encoding_smoothing must be >= 0, got {target_encoding_smoothing}."
+            f"target_encoding_smoothing must be >= 0, got {target_encoding.smoothing}."
         )
 
 
@@ -378,25 +419,16 @@ def _validate_feature_names(
 
 
 def _build_categorical_pipeline(
-    encoding: EncodingStrategy,
-    high_cardinality_threshold: int | None,
-    high_cardinality_encoding: EncodingStrategy | None,
-    hashing_n_components: int,
-    target_encoding_smoothing: float,
-    target_encoding_fallback: float | None,
-    random_state: int | None,
+    encoding: EncodingPlan,
+    high_cardinality: HighCardinalityPlan,
+    target_encoding: TargetEncodingSettings,
 ) -> Pipeline:
     """Build the categorical preprocessing stage.
 
     Args:
-        encoding: Categorical encoding strategy.
-        high_cardinality_threshold: Cardinality threshold for the split.
-        high_cardinality_encoding: Encoding strategy for high-cardinality
-            columns.
-        hashing_n_components: Number of binary columns for hashing encoding.
-        target_encoding_smoothing: Smoothing parameter of target encoding.
-        target_encoding_fallback: Fallback for unknown target categories.
-        random_state: Seed for deterministic hashing encoding.
+        encoding: The categorical encoding choice and its hashing seed.
+        high_cardinality: The automatic high-cardinality split.
+        target_encoding: The target-encoding smoothing settings.
 
     Returns:
         The pipeline that converts categorical columns to an encoded matrix.
@@ -428,13 +460,13 @@ def _build_categorical_pipeline(
             (
                 "encoder",
                 SplitCategoricalEncoder(
-                    encoding=encoding,
-                    high_cardinality_threshold=high_cardinality_threshold,
-                    high_cardinality_encoding=high_cardinality_encoding,
-                    hashing_n_components=hashing_n_components,
-                    target_encoding_smoothing=target_encoding_smoothing,
-                    target_encoding_fallback=target_encoding_fallback,
-                    random_state=random_state,
+                    encoding=encoding.encoding,
+                    high_cardinality_threshold=high_cardinality.threshold,
+                    high_cardinality_encoding=high_cardinality.encoding,
+                    hashing_n_components=high_cardinality.hashing_n_components,
+                    target_encoding_smoothing=target_encoding.smoothing,
+                    target_encoding_fallback=target_encoding.fallback,
+                    random_state=encoding.random_state,
                 ),
             ),
         ]

@@ -24,9 +24,15 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 from configurable_automl_engine.preprocessing import (
+    ColumnGroups,
+    EncodingPlan,
     FrequencyEncodingTransformer,
     HashingEncodingTransformer,
+    HighCardinalityPlan,
+    OutlierPlan,
+    OutputSettings,
     SplitCategoricalEncoder,
+    TargetEncodingSettings,
     TargetEncodingTransformer,
     build_preprocessor,
 )
@@ -209,12 +215,9 @@ def test_split_encoder_fit_transform_target_cross_fit_no_leakage():
     y = rng.normal(size=n)
 
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=[],
-        encoding="target",
-        high_cardinality_threshold=50,
-        high_cardinality_encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="target"),
+        high_cardinality=HighCardinalityPlan(threshold=50, encoding="target"),
     )
     encoded = pre.fit_transform(df, y)
     # Column order: default ('low'), then HC ('high').
@@ -244,10 +247,8 @@ def test_target_encoding_end_to_end_shape():
     """End-to-end target encoding through the preprocessor: 1 column per category."""
     df, y = _target_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="target"),
     )
     out = pre.fit_transform(df, y)
     assert out.shape == (len(df), 2)  # target-encoded cat + num
@@ -262,10 +263,8 @@ def test_target_encoding_nan_column():
     )
     y = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0])
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="target"),
     )
     out = pre.fit_transform(df, y)
     assert out.shape == (5, 2)
@@ -277,10 +276,8 @@ def test_target_encoding_single_unique_category():
     df = pd.DataFrame({"cat": ["only", "only", "only"], "num": [1.0, 2.0, 3.0]})
     y = pd.Series([1.0, 2.0, 3.0])
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="target"),
     )
     out = pre.fit_transform(df, y)
     assert out.shape == (3, 2)
@@ -296,10 +293,8 @@ def test_target_encoding_all_missing_column():
     df = pd.DataFrame({"cat": [None, None, None], "num": [1.0, 2.0, 3.0]})
     y = pd.Series([1.0, 2.0, 3.0])
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="target"),
     )
     out = pre.fit_transform(df, y)
     assert out.shape == (3, 2)
@@ -505,10 +500,8 @@ def test_frequency_encoding_nan_handled():
     df = pd.DataFrame({"cat": ["a", "b", None, "a"], "num": [1.0, 2.0, 3.0, 4.0]})
     y = pd.Series([1.0, 2.0, 3.0, 4.0])
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="frequency",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="frequency"),
     )
     out = pre.fit_transform(df, y)
     assert out.shape == (4, 2)
@@ -608,12 +601,9 @@ def test_hc_mode_splits_columns():
     """At the threshold the columns split: low -> default, high -> HC strategy."""
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=10,
-        high_cardinality_encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=10, encoding="target"),
     )
     pre.fit(df, y)
     cat_transformer = pre.named_transformers_["cat"]
@@ -634,12 +624,9 @@ def test_hc_mode_threshold_zero():
     """threshold=0: all non-empty columns are treated as high-cardinality."""
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=0,
-        high_cardinality_encoding="frequency",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=0, encoding="frequency"),
     )
     pre.fit(df, y)
     cat_transformer = pre.named_transformers_["cat"]
@@ -655,12 +642,9 @@ def test_hc_mode_threshold_above_all_cardinalities():
     """Threshold above all cardinalities: the HC strategy is not applied."""
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=10_000,
-        high_cardinality_encoding="hashing",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=10_000, encoding="hashing"),
     )
     pre.fit(df, y)
     cat_transformer = pre.named_transformers_["cat"]
@@ -676,13 +660,9 @@ def test_hc_mode_hashing_fixed_dimension():
     """Hashing for HC columns does not depend on cardinality (no blow-up)."""
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=5,
-        high_cardinality_encoding="hashing",
-        hashing_n_components=8,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=5, encoding="hashing", hashing_n_components=8),
     )
     pre.fit(df, y)
     out = pre.transform(df.head(10))
@@ -697,12 +677,9 @@ def test_hc_mode_with_oversampling_ordering():
 
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="target",
-        high_cardinality_threshold=5,
-        high_cardinality_encoding="hashing",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="target"),
+        high_cardinality=HighCardinalityPlan(threshold=5, encoding="hashing"),
     )
     from configurable_automl_engine.oversampling import DataOversampler
 
@@ -721,18 +698,14 @@ def test_hc_consistency_invalid_pair():
     """Only threshold or only the HC strategy is set -> ValueError."""
     with pytest.raises(ValueError, match="must be set together"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            high_cardinality_threshold=5,
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        high_cardinality=HighCardinalityPlan(threshold=5),
+    )
     with pytest.raises(ValueError, match="must be set together"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            high_cardinality_encoding="target",
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        high_cardinality=HighCardinalityPlan(encoding="target"),
+    )
 
 
 # ─────────────────── Parameter validation (FR) ────────────────────
@@ -742,48 +715,38 @@ def test_build_preprocessor_invalid_hc_encoding():
     """Invalid HC strategy -> ValueError."""
     with pytest.raises(ValueError, match="Unknown high_cardinality_encoding"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            high_cardinality_threshold=1,
-            high_cardinality_encoding="binary",
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        high_cardinality=HighCardinalityPlan(threshold=1, encoding="binary"),
+    )
 
 
 def test_build_preprocessor_invalid_hashing_dim():
     """hashing_n_components < 1 -> ValueError."""
     with pytest.raises(ValueError, match="hashing_n_components"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            encoding="hashing",
-            hashing_n_components=0,
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="hashing"),
+        high_cardinality=HighCardinalityPlan(hashing_n_components=0),
+    )
 
 
 def test_build_preprocessor_invalid_smoothing():
     """target_encoding_smoothing < 0 -> ValueError."""
     with pytest.raises(ValueError, match="target_encoding_smoothing"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            encoding="target",
-            target_encoding_smoothing=-1.0,
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="target"),
+        target_encoding=TargetEncodingSettings(smoothing=-1.0),
+    )
 
 
 def test_build_preprocessor_invalid_threshold():
     """Negative threshold -> ValueError."""
     with pytest.raises(ValueError, match="high_cardinality_threshold"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            high_cardinality_threshold=-1,
-            high_cardinality_encoding="target",
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        high_cardinality=HighCardinalityPlan(threshold=-1, encoding="target"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -798,10 +761,8 @@ def test_build_preprocessor_all_strategies_end_to_end(enc):
     """
     df, y = _target_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding=enc,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding=enc),
     )
     out = pre.fit_transform(df, y)
     assert isinstance(pre, ColumnTransformer)
@@ -817,12 +778,9 @@ def test_split_encoder_feature_names():
     """get_feature_names_out returns consistent names."""
     df, y = _hc_df()
     pre = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=10,
-        high_cardinality_encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=10, encoding="target"),
     )
     pre.fit(df, y)
     cat_transformer = pre.named_transformers_["cat"]
@@ -1103,3 +1061,64 @@ def test_split_encoder_pipeline_set_params_propagates():
     pipe.set_params(encoder__encoding="target")
     out = pipe.fit_transform(X, y)
     assert out.shape == (3, 1)  # target: 1 column per input
+
+
+# ───────────────────── build_preprocessor characterization ──────────────────
+
+
+def test_build_preprocessor_characterization_fixed_random_state():
+    """Golden output for a fixed ``random_state`` (refactor guard).
+
+    The exact feature names and the transformed matrix are pinned so that
+    regrouping the builder parameters cannot silently change the pipeline.
+    """
+    rng = np.random.RandomState(7)
+    n = 12
+    low = rng.choice(["red", "green", "blue"], size=n)
+    high = np.array([f"c{i % 5}" for i in range(n)])
+    num = rng.randn(n)
+    num[0] = 100.0
+    num[5] = np.nan
+    df = pd.DataFrame({"cat_low": low, "cat_high": high, "num": num})
+    y = pd.Series(rng.randn(n))
+
+    preprocessor = build_preprocessor(
+        ColumnGroups(
+            feature_names=list(df.columns),
+            categorical_features=["cat_low", "cat_high"],
+            numerical_features=["num"],
+        ),
+        encoding=EncodingPlan(encoding="ordinal", random_state=42),
+        high_cardinality=HighCardinalityPlan(
+            threshold=4, encoding="hashing", hashing_n_components=3
+        ),
+        outliers=OutlierPlan(outliers="iqr"),
+        output=OutputSettings(add_indicator=True),
+    )
+    out = np.asarray(preprocessor.fit_transform(df, y), dtype=float)
+
+    assert list(preprocessor.get_feature_names_out()) == [
+        "cat__cat_low",
+        "cat__cat_high__h0",
+        "cat__cat_high__h1",
+        "cat__cat_high__h2",
+        "num__num",
+        "num__missingindicator_num",
+    ]
+    golden = np.array(
+        [
+            [2.0, 0.0, 0.0, 1.0, 1.890295, -0.301511],
+            [1.0, 0.0, 1.0, 0.0, -0.37416, -0.301511],
+            [0.0, 1.0, 0.0, 0.0, -1.263922, -0.301511],
+            [2.0, 0.0, 0.0, 1.0, 1.890295, -0.301511],
+            [1.0, 1.0, 0.0, 0.0, -0.676864, -0.301511],
+            [0.0, 0.0, 0.0, 1.0, 0.0, 3.316625],
+            [2.0, 0.0, 1.0, 0.0, -0.399678, -0.301511],
+            [1.0, 1.0, 0.0, 0.0, -0.331657, -0.301511],
+            [0.0, 0.0, 0.0, 1.0, 1.029149, -0.301511],
+            [0.0, 1.0, 0.0, 0.0, -0.527206, -0.301511],
+            [0.0, 0.0, 0.0, 1.0, -0.239355, -0.301511],
+            [2.0, 0.0, 1.0, 0.0, -0.996899, -0.301511],
+        ]
+    )
+    np.testing.assert_allclose(out, golden, atol=1e-6)

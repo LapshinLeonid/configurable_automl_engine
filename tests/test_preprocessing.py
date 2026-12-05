@@ -18,7 +18,12 @@ from sklearn.preprocessing import (
 )
 
 from configurable_automl_engine.preprocessing import (
+    ColumnGroups,
     ColumnNameSelector,
+    EncodingPlan,
+    HighCardinalityPlan,
+    OutlierPlan,
+    OutputSettings,
     SplitCategoricalEncoder,
     _clean_uninformative_features,
     _to_string_array,
@@ -61,9 +66,7 @@ def test_build_preprocessor_onehot_for_categorical():
     """build_preprocessor returns a ColumnTransformer with OneHotEncoder for categories."""
     feature_names = ["cat", "num"]
     preprocessor = build_preprocessor(
-        feature_names,
-        categorical_features=["cat"],
-        numerical_features=["num"],
+        ColumnGroups(feature_names=feature_names, categorical_features=["cat"], numerical_features=["num"]),
     )
 
     assert isinstance(preprocessor, ColumnTransformer)
@@ -96,9 +99,7 @@ def test_build_preprocessor_end_to_end_encoding():
         }
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
     )
     out = preprocessor.fit_transform(df)
 
@@ -108,9 +109,7 @@ def test_build_preprocessor_end_to_end_encoding():
 def test_build_preprocessor_no_features_passthrough():
     """A passthrough transformer is returned when no columns match."""
     preprocessor = build_preprocessor(
-        ["some_random_column"],
-        categorical_features=[],
-        numerical_features=[],
+        ColumnGroups(feature_names=["some_random_column"], categorical_features=[], numerical_features=[]),
     )
 
     assert isinstance(preprocessor, ColumnTransformer)
@@ -126,7 +125,7 @@ def test_build_preprocessor_numeric_strings_treated_as_categorical():
     assert cat == ["id_code"]
 
     preprocessor = build_preprocessor(
-        list(df.columns), categorical_features=cat, numerical_features=[]
+        ColumnGroups(feature_names=list(df.columns), categorical_features=cat, numerical_features=[]),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (4, 3)
@@ -152,7 +151,9 @@ def test_build_preprocessor_bool_column_not_crash():
     assert cat == ["flag"]
     assert num == ["num"]
 
-    preprocessor = build_preprocessor(list(df.columns), cat, num)
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=cat, numerical_features=num),
+    )
     out = preprocessor.fit_transform(df)
 
     # bool -> one-hot (2 categories) + 1 numeric column
@@ -175,7 +176,9 @@ def test_build_preprocessor_mixed_object_and_bool():
     assert sorted(cat) == ["color", "flag"]
     assert num == ["num"]
 
-    preprocessor = build_preprocessor(list(df.columns), cat, num)
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=cat, numerical_features=num),
+    )
     out = preprocessor.fit_transform(df)
 
     # color (3 categories) + flag (2 categories) + 1 numeric column
@@ -189,10 +192,8 @@ def test_build_preprocessor_mixed_object_and_bool():
 def test_build_preprocessor_ordinal_uses_ordinal_encoder():
     """build_preprocessor(encoding='ordinal') uses OrdinalEncoder (not OneHotEncoder)."""
     preprocessor = build_preprocessor(
-        ["cat", "num"],
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="ordinal",
+        ColumnGroups(feature_names=["cat", "num"], categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="ordinal"),
     )
 
     assert isinstance(preprocessor, ColumnTransformer)
@@ -213,12 +214,14 @@ def test_build_preprocessor_ordinal_uses_ordinal_encoder():
 def test_build_preprocessor_default_is_onehot():
     """By default (encoding unset / 'one_hot') OneHotEncoder is kept."""
     df = pd.DataFrame({"cat": ["red", "green", "red"], "num": [1.0, 2.0, 3.0]})
-    for kwargs in ({}, {"encoding": "one_hot"}):
+    for plan in (EncodingPlan(), EncodingPlan(encoding="one_hot")):
         preprocessor = build_preprocessor(
-            ["cat", "num"],
-            categorical_features=["cat"],
-            numerical_features=["num"],
-            **kwargs,
+            ColumnGroups(
+                feature_names=["cat", "num"],
+                categorical_features=["cat"],
+                numerical_features=["num"],
+            ),
+            encoding=plan,
         )
         # Internal encoders are created in fit() (sklearn convention).
         preprocessor.fit(df)
@@ -239,10 +242,8 @@ def test_build_preprocessor_ordinal_end_to_end_shape():
         }
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="ordinal",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="ordinal"),
     )
     out = preprocessor.fit_transform(df)
 
@@ -262,7 +263,10 @@ def test_build_preprocessor_ordinal_bool_column():
     cat, num = detect_feature_types(df)
     assert cat == ["flag"]
 
-    preprocessor = build_preprocessor(list(df.columns), cat, num, encoding="ordinal")
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=cat, numerical_features=num),
+        encoding=EncodingPlan(encoding="ordinal"),
+    )
     out = preprocessor.fit_transform(df)
 
     # 1 ordinal (flag) + 1 numeric column
@@ -275,10 +279,8 @@ def test_build_preprocessor_ordinal_unknown_category_no_raise():
     (handle_unknown='use_encoded_value', unknown_value=-1)."""
     df = pd.DataFrame({"cat": ["a", "b", "c"]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=[],
-        encoding="ordinal",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="ordinal"),
     )
     preprocessor.fit(df)
 
@@ -294,21 +296,17 @@ def test_build_preprocessor_invalid_encoding_raises():
     """Invalid encoding value -> ValueError."""
     with pytest.raises(ValueError, match="Unknown encoding strategy"):
         build_preprocessor(
-            ["cat"],
-            categorical_features=["cat"],
-            numerical_features=[],
-            encoding="binary",
-        )
+        ColumnGroups(feature_names=["cat"], categorical_features=["cat"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="binary"),
+    )
 
 
 def test_build_preprocessor_ordinal_single_unique_category():
     """A categorical column with a single unique category yields 1 column."""
     df = pd.DataFrame({"cat": ["only", "only", "only"]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=[],
-        encoding="ordinal",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=[]),
+        encoding=EncodingPlan(encoding="ordinal"),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (3, 1)
@@ -320,10 +318,8 @@ def test_build_preprocessor_ordinal_all_missing_after_impute():
     after most_frequent imputation."""
     df = pd.DataFrame({"cat": [None, None, None], "num": [1.0, 2.0, 3.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="ordinal",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="ordinal"),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (3, 2)
@@ -372,10 +368,8 @@ def test_build_preprocessor_missing_categorical_imputed_consistently():
         }
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["city"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["city"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (6, 3)  # msk, spb + num — no "nan" column
@@ -405,10 +399,8 @@ def test_build_preprocessor_missing_categorical_trained_on_none():
         }
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["city"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["city"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (6, 3)
@@ -434,11 +426,9 @@ def test_get_feature_names_out_with_category_missing_values():
     )
     for enc in ("one_hot", "ordinal", "frequency", "hashing"):
         preprocessor = build_preprocessor(
-            list(df.columns),
-            categorical_features=["city"],
-            numerical_features=["num"],
-            encoding=enc,
-        )
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["city"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding=enc),
+    )
         preprocessor.fit(df)
         names = preprocessor.get_feature_names_out()
         assert len(names) == preprocessor.transform(df.head(1)).shape[1]
@@ -455,10 +445,8 @@ def test_build_preprocessor_all_missing_categorical_imputed():
     """
     df = pd.DataFrame({"cat": [None, None, None], "num": [1.0, 2.0, 3.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = preprocessor.fit_transform(df)
     assert out.shape == (3, 2)
@@ -475,11 +463,9 @@ def test_build_preprocessor_ordinal_empty_features_passthrough():
     """Empty categorical/numerical -> passthrough ('bypass') regardless of encoding."""
     for enc in ("one_hot", "ordinal"):
         preprocessor = build_preprocessor(
-            ["some_random_column"],
-            categorical_features=[],
-            numerical_features=[],
-            encoding=enc,
-        )
+        ColumnGroups(feature_names=["some_random_column"], categorical_features=[], numerical_features=[]),
+        encoding=EncodingPlan(encoding=enc),
+    )
         assert isinstance(preprocessor, ColumnTransformer)
         assert preprocessor.transformers[0][0] == "bypass"
         assert preprocessor.transformers[0][1] == "passthrough"
@@ -500,7 +486,7 @@ def _num_pipeline(preprocessor: ColumnTransformer):
 def test_build_preprocessor_default_imputation_is_mean():
     """By default (scale_sensitive preset) — mean imputation with add_indicator."""
     preprocessor = build_preprocessor(
-        ["a", "b"], categorical_features=[], numerical_features=["a", "b"]
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
     )
     num = _num_pipeline(preprocessor)
     assert isinstance(num.named_steps["imputer"], SimpleImputer)
@@ -513,9 +499,7 @@ def test_build_preprocessor_median_imputation():
     """imputation_strategy='median' → SimpleImputer(strategy='median',
     add_indicator=True)."""
     preprocessor = build_preprocessor(
-        ["a", "b"],
-        categorical_features=[],
-        numerical_features=["a", "b"],
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
         imputation_strategy="median",
     )
     num = _num_pipeline(preprocessor)
@@ -526,9 +510,7 @@ def test_build_preprocessor_median_imputation():
 def test_build_preprocessor_scaling_none_omits_scaler():
     """scaling='none' → the scaling step is absent (trees)."""
     preprocessor = build_preprocessor(
-        ["a", "b"],
-        categorical_features=[],
-        numerical_features=["a", "b"],
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
         scaling="none",
     )
     num = _num_pipeline(preprocessor)
@@ -540,9 +522,7 @@ def test_build_preprocessor_scaling_none_omits_scaler():
 def test_build_preprocessor_scaling_standard_uses_standard_scaler():
     """scaling='standard' → StandardScaler (scale-sensitive models)."""
     preprocessor = build_preprocessor(
-        ["a", "b"],
-        categorical_features=[],
-        numerical_features=["a", "b"],
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
         scaling="standard",
     )
     num = _num_pipeline(preprocessor)
@@ -552,9 +532,7 @@ def test_build_preprocessor_scaling_standard_uses_standard_scaler():
 def test_build_preprocessor_scaling_robust_uses_robust_scaler():
     """scaling='robust' → RobustScaler (GLM with skewed distributions)."""
     preprocessor = build_preprocessor(
-        ["a", "b"],
-        categorical_features=[],
-        numerical_features=["a", "b"],
+        ColumnGroups(feature_names=["a", "b"], categorical_features=[], numerical_features=["a", "b"]),
         scaling="robust",
     )
     num = _num_pipeline(preprocessor)
@@ -564,21 +542,17 @@ def test_build_preprocessor_scaling_robust_uses_robust_scaler():
 def test_build_preprocessor_invalid_imputation_strategy_raises():
     with pytest.raises(ValueError, match="Unknown imputation strategy"):
         build_preprocessor(
-            ["a"],
-            categorical_features=[],
-            numerical_features=["a"],
-            imputation_strategy="mode",
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        imputation_strategy="mode",
+    )
 
 
 def test_build_preprocessor_invalid_scaling_raises():
     with pytest.raises(ValueError, match="Unknown scaling spec"):
         build_preprocessor(
-            ["a"],
-            categorical_features=[],
-            numerical_features=["a"],
-            scaling="quantum",
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        scaling="quantum",
+    )
 
 
 def test_tree_preset_end_to_end_no_scaling():
@@ -588,9 +562,7 @@ def test_tree_preset_end_to_end_no_scaling():
         {"num_a": [1.0, 2.0, np.nan, 4.0], "num_b": [10.0, 20.0, 30.0, np.nan]}
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         imputation_strategy="median",
         scaling="none",
     )
@@ -615,9 +587,7 @@ def test_glm_preset_end_to_end_robust():
         }
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         imputation_strategy="median",
         scaling="robust",
     )
@@ -638,9 +608,7 @@ def test_build_preprocessor_indicator_columns_on_fit_transform():
         {"num_a": [1.0, 2.0, np.nan, 4.0], "num_b": [10.0, 20.0, 30.0, np.nan]}
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         imputation_strategy="mean",
         scaling="none",
     )
@@ -660,9 +628,7 @@ def test_build_preprocessor_indicator_only_for_missing_features():
     """A fully populated feature does not get an indicator (missing-only)."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, np.nan], "num_b": [10.0, 20.0, 30.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling="none",
     )
     out = preprocessor.fit_transform(df)
@@ -677,9 +643,7 @@ def test_build_preprocessor_no_indicators_when_all_features_filled():
     (backward compatibility with the current behavior)."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, 3.0], "num_b": [10.0, 20.0, 30.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling="none",
     )
     out = preprocessor.fit_transform(df)
@@ -694,9 +658,7 @@ def test_build_preprocessor_all_nan_on_transform_indicator_ones():
     df_train = pd.DataFrame({"num_a": [1.0, np.nan, 3.0]})
     df_test = pd.DataFrame({"num_a": [np.nan, np.nan]})
     preprocessor = build_preprocessor(
-        list(df_train.columns),
-        categorical_features=[],
-        numerical_features=list(df_train.columns),
+        ColumnGroups(feature_names=list(df_train.columns), categorical_features=[], numerical_features=list(df_train.columns)),
         imputation_strategy="mean",
         scaling="none",
     )
@@ -714,9 +676,7 @@ def test_build_preprocessor_missing_on_inference_without_indicator():
     df_train = pd.DataFrame({"num_a": [1.0, 2.0, 3.0]})
     df_test = pd.DataFrame({"num_a": [1.0, np.nan, 3.0]})
     preprocessor = build_preprocessor(
-        list(df_train.columns),
-        categorical_features=[],
-        numerical_features=list(df_train.columns),
+        ColumnGroups(feature_names=list(df_train.columns), categorical_features=[], numerical_features=list(df_train.columns)),
         imputation_strategy="mean",
         scaling="none",
     )
@@ -732,9 +692,7 @@ def test_build_preprocessor_indicator_with_all_scaling_types(scaling):
     """Indicators work correctly with scaling='standard'/'robust'/'none'."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, np.nan, 4.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling=scaling,
     )
     out = preprocessor.fit_transform(df)
@@ -770,9 +728,7 @@ def test_build_preprocessor_indicator_end_to_end_with_model():
     y = df["num_a"].fillna(0.0).to_numpy() + df["num_b"].to_numpy()
 
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling="none",
     )
     pipeline = make_pipeline(preprocessor, LinearRegression())
@@ -789,9 +745,7 @@ def test_build_preprocessor_categorical_imputer_without_indicator():
     """The categorical pipeline is unchanged: SimpleImputer(strategy=
     'most_frequent') without add_indicator (indicators only for numeric features)."""
     preprocessor = build_preprocessor(
-        ["cat", "num"],
-        categorical_features=["cat"],
-        numerical_features=["num"],
+        ColumnGroups(feature_names=["cat", "num"], categorical_features=["cat"], numerical_features=["num"]),
     )
     cat_transformers = dict(
         (name, transformer) for name, transformer, _ in preprocessor.transformers
@@ -807,11 +761,9 @@ def test_build_preprocessor_add_indicator_false_omits_indicators():
     strictly univariate algorithms such as isotonic_regression)."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, np.nan, 4.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
+        output=OutputSettings(add_indicator=False),
         scaling="none",
-        add_indicator=False,
     )
     out = preprocessor.fit_transform(df)
 
@@ -842,7 +794,9 @@ def test_preprocessor_reordered_dataframe_transform_identical():
     and the encoder was applied to numeric columns while the scaler to categorical ones.
     """
     df = _mixed_df()
-    preprocessor = build_preprocessor(list(df.columns), ["cat"], ["num"])
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+    )
     train_out = preprocessor.fit_transform(df)
 
     reordered = df[["num", "cat"]]
@@ -855,7 +809,9 @@ def test_preprocessor_reordered_dataframe_transform_identical():
 def test_preprocessor_numpy_positional_fallback():
     """A numpy input in training order is handled positionally."""
     df = _mixed_df()
-    preprocessor = build_preprocessor(list(df.columns), ["cat"], ["num"])
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+    )
     train_out = preprocessor.fit_transform(df)
 
     out = preprocessor.transform(df.to_numpy())
@@ -866,7 +822,9 @@ def test_preprocessor_numpy_positional_fallback():
 def test_preprocessor_missing_column_raises():
     """A missing column on transform raises an explicit error."""
     df = _mixed_df()
-    preprocessor = build_preprocessor(list(df.columns), ["cat"], ["num"])
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+    )
     preprocessor.fit(df)
 
     with pytest.raises(ValueError):
@@ -876,7 +834,9 @@ def test_preprocessor_missing_column_raises():
 def test_preprocessor_extra_columns_ignored():
     """Extra columns on transform do not affect the result."""
     df = _mixed_df()
-    preprocessor = build_preprocessor(list(df.columns), ["cat"], ["num"])
+    preprocessor = build_preprocessor(
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+    )
     train_out = preprocessor.fit_transform(df)
 
     extra = df.copy()
@@ -893,16 +853,12 @@ def test_build_preprocessor_unknown_feature_name_raises():
     """
     with pytest.raises(ValueError, match="Unknown feature name"):
         build_preprocessor(
-            ["cat", "num"],
-            categorical_features=["cat", "missing_col"],
-            numerical_features=["num"],
-        )
+        ColumnGroups(feature_names=["cat", "num"], categorical_features=["cat", "missing_col"], numerical_features=["num"]),
+    )
     with pytest.raises(ValueError, match="Unknown feature name"):
         build_preprocessor(
-            ["cat", "num"],
-            categorical_features=["cat"],
-            numerical_features=["num", "missing_col"],
-        )
+        ColumnGroups(feature_names=["cat", "num"], categorical_features=["cat"], numerical_features=["num", "missing_col"]),
+    )
 
 
 def test_column_name_selector_picklable():
@@ -966,12 +922,9 @@ def test_preprocessor_hc_and_target_reorder_identical():
         df["low"].map({"a": 1.0, "b": 2.0, "c": 3.0}).to_numpy() + rng.normal(0, 0.1, n)
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["low", "high"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        high_cardinality_threshold=10,
-        high_cardinality_encoding="target",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["low", "high"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        high_cardinality=HighCardinalityPlan(threshold=10, encoding="target"),
     )
     preprocessor.fit(df, y)
 
@@ -993,10 +946,8 @@ def test_preprocessor_reorder_all_encoding_strategies(enc):
     df = pd.DataFrame({"cat": ["a", "b", "a", "c"], "num": [1.0, 2.0, 3.0, 4.0]})
     y = pd.Series([1.0, 2.0, 1.0, 3.0])
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding=enc,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding=enc),
     )
     preprocessor.fit(df, y)
 
@@ -1017,11 +968,9 @@ def test_build_preprocessor_hashing_sparse_by_default():
     (the default sparse_threshold=0.3 yields csr with any sparse part)."""
     df = pd.DataFrame({"cat": ["a", "b", "c"] * 4, "num": np.arange(12.0)})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="hashing",
-        hashing_n_components=8,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="hashing"),
+        high_cardinality=HighCardinalityPlan(hashing_n_components=8),
     )
     out = preprocessor.fit_transform(df)
     assert sparse.issparse(out)
@@ -1035,12 +984,10 @@ def test_build_preprocessor_force_dense_output():
     required for GPR/Isotonic/ARD, which reject scipy.sparse."""
     df = pd.DataFrame({"cat": ["a", "b", "c"] * 4, "num": np.arange(12.0)})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="hashing",
-        hashing_n_components=8,
-        force_dense_output=True,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="hashing"),
+        high_cardinality=HighCardinalityPlan(hashing_n_components=8),
+        output=OutputSettings(force_dense_output=True),
     )
     out = preprocessor.fit_transform(df)
     assert isinstance(out, np.ndarray)
@@ -1051,11 +998,9 @@ def test_build_preprocessor_force_dense_output():
 def test_build_preprocessor_force_dense_passthrough():
     """force_dense_output does not break the passthrough branch (no matching columns)."""
     preprocessor = build_preprocessor(
-        ["some_random_column"],
-        categorical_features=[],
-        numerical_features=[],
-        encoding="hashing",
-        force_dense_output=True,
+        ColumnGroups(feature_names=["some_random_column"], categorical_features=[], numerical_features=[]),
+        encoding=EncodingPlan(encoding="hashing"),
+        output=OutputSettings(force_dense_output=True),
     )
     assert isinstance(preprocessor, ColumnTransformer)
     assert preprocessor.transformers[0][0] == "bypass"
@@ -1097,10 +1042,8 @@ def test_build_preprocessor_one_hot_sparse_for_high_cardinality():
         {"id": [f"id_{i}" for i in range(3000)], "num": rng.normal(size=3000)}
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["id"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["id"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = preprocessor.fit_transform(df)
     assert sparse.issparse(out)
@@ -1115,10 +1058,8 @@ def test_build_preprocessor_one_hot_dense_when_density_high():
     """Small-cardinality one-hot stays dense (no behavior regression)."""
     df = pd.DataFrame({"cat": ["a", "b", "c"] * 4, "num": np.arange(12.0)})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["cat"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["cat"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     out = preprocessor.fit_transform(df)
     assert isinstance(out, np.ndarray)
@@ -1133,11 +1074,9 @@ def test_build_preprocessor_one_hot_sparse_force_dense():
         {"id": [f"id_{i}" for i in range(500)], "num": rng.normal(size=500)}
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["id"],
-        numerical_features=["num"],
-        encoding="one_hot",
-        force_dense_output=True,
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["id"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
+        output=OutputSettings(force_dense_output=True),
     )
     out = preprocessor.fit_transform(df)
     assert isinstance(out, np.ndarray)
@@ -1152,10 +1091,8 @@ def test_build_preprocessor_one_hot_sparse_transform_consistency():
         {"id": [f"id_{i}" for i in range(600)], "num": rng.normal(size=600)}
     )
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=["id"],
-        numerical_features=["num"],
-        encoding="one_hot",
+        ColumnGroups(feature_names=list(df.columns), categorical_features=["id"], numerical_features=["num"]),
+        encoding=EncodingPlan(encoding="one_hot"),
     )
     preprocessor.fit(df)
     out = preprocessor.transform(df)
@@ -1342,9 +1279,7 @@ def test_clean_removes_zero_variance_constant_column_via_preprocessor():
     # variance — a "garbage" dimension in the distance matrix of metric
     # models (SVR/KNN/Ridge).
     dirty_preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         imputation_strategy="median",
         scaling="robust",
     )
@@ -1357,9 +1292,7 @@ def test_clean_removes_zero_variance_constant_column_via_preprocessor():
     cleaned = _clean_uninformative_features(df)
     assert list(cleaned.columns) == ["informative"]
     clean_preprocessor = build_preprocessor(
-        list(cleaned.columns),
-        categorical_features=[],
-        numerical_features=list(cleaned.columns),
+        ColumnGroups(feature_names=list(cleaned.columns), categorical_features=[], numerical_features=list(cleaned.columns)),
         imputation_strategy="median",
         scaling="robust",
     )
@@ -1382,9 +1315,11 @@ def test_build_preprocessor_scaling_string_and_object_identical():
         {"scaling": {"type": "robust"}},
     ):
         preprocessor = build_preprocessor(
-            list(df.columns),
-            categorical_features=[],
-            numerical_features=list(df.columns),
+            ColumnGroups(
+                feature_names=list(df.columns),
+                categorical_features=[],
+                numerical_features=list(df.columns),
+            ),
             imputation_strategy="median",
             **kwargs,
         )
@@ -1399,9 +1334,7 @@ def test_build_preprocessor_scaling_robust_custom_quantile_range():
     output as sklearn called directly."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, 3.0, 4.0, 100.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling={"type": "robust", "quantile_range": [10, 90]},
     )
     out = preprocessor.fit_transform(df)
@@ -1416,9 +1349,7 @@ def test_build_preprocessor_scaling_robust_without_centering():
     """with_centering=False is forwarded to RobustScaler."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, 3.0, 4.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling=RobustScaling(with_centering=False),
     )
     out = preprocessor.fit_transform(df)
@@ -1432,16 +1363,12 @@ def test_build_preprocessor_scaling_object_none_and_standard():
     """The object NoScaling/StandardScaling forms behave like the shorthands."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, 3.0]})
     no_scaling = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling={"type": "none"},
     )
     assert "scaler" not in [s[0] for s in _num_pipeline(no_scaling).steps]
     standard = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling=StandardScaling(),
     )
     assert isinstance(_num_pipeline(standard).named_steps["scaler"], StandardScaler)
@@ -1451,11 +1378,9 @@ def test_build_preprocessor_scaling_cross_type_parameter_rejected():
     """A parameter of another scaling type is rejected at build time."""
     with pytest.raises(ValueError, match="Unknown scaling spec"):
         build_preprocessor(
-            ["a"],
-            categorical_features=[],
-            numerical_features=["a"],
-            scaling={"type": "standard", "quantile_range": [10, 90]},
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        scaling={"type": "standard", "quantile_range": [10, 90]},
+    )
 
 
 @pytest.mark.parametrize("quantile_range", [[90, 10], [75, 75], [-1, 50], [50, 150]])
@@ -1463,17 +1388,15 @@ def test_build_preprocessor_scaling_invalid_quantile_range_rejected(quantile_ran
     """An invalid quantile_range is rejected at build time (model validation)."""
     with pytest.raises(ValueError, match="quantile_range"):
         build_preprocessor(
-            ["a"],
-            categorical_features=[],
-            numerical_features=["a"],
-            scaling={"type": "robust", "quantile_range": quantile_range},
-        )
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        scaling={"type": "robust", "quantile_range": quantile_range},
+    )
 
 
 def test_build_preprocessor_default_scaling_is_object_standard():
     """The default scaling of build_preprocessor is the StandardScaling object."""
     preprocessor = build_preprocessor(
-        ["a"], categorical_features=[], numerical_features=["a"]
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
     )
     assert isinstance(_num_pipeline(preprocessor).named_steps["scaler"], StandardScaler)
 
@@ -1487,9 +1410,7 @@ def test_build_preprocessor_scaling_object_form_scaler_params_exact():
     df = pd.DataFrame({"num_a": [1.0, 2.0, 3.0, 4.0, 100.0]})
     spec = RobustScaling(quantile_range=(10.0, 90.0), with_centering=False)
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling=spec,
     )
     pipeline_scaler = _num_pipeline(preprocessor).named_steps["scaler"]
@@ -1526,7 +1447,8 @@ def test_build_preprocessor_scaling_quantile_uses_fold_safe_wrapper():
     )
 
     preprocessor = build_preprocessor(
-        ["a"], categorical_features=[], numerical_features=["a"], scaling="quantile"
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        scaling="quantile",
     )
     scaler = _num_pipeline(preprocessor).named_steps["scaler"]
     assert isinstance(scaler, _FoldSafeQuantileTransformer)
@@ -1544,11 +1466,9 @@ def test_build_preprocessor_scaling_quantile_object_params_forwarded():
 
     spec = QuantileScaling(output_distribution="normal", n_quantiles=50, subsample=500)
     preprocessor = build_preprocessor(
-        ["a"],
-        categorical_features=[],
-        numerical_features=["a"],
+        ColumnGroups(feature_names=["a"], categorical_features=[], numerical_features=["a"]),
+        encoding=EncodingPlan(random_state=7),
         scaling=spec,
-        random_state=7,
     )
     scaler = _num_pipeline(preprocessor).named_steps["scaler"]
     assert isinstance(scaler, _FoldSafeQuantileTransformer)
@@ -1568,11 +1488,9 @@ def test_build_preprocessor_scaling_quantile_matches_sklearn():
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"num_a": rng.normal(size=200) * 10 + 5})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
+        encoding=EncodingPlan(random_state=42),
         scaling="quantile",
-        random_state=42,
     )
     pipeline_out = preprocessor.fit_transform(df)
     # The direct sklearn call with the same clipping the wrapper performs
@@ -1592,9 +1510,7 @@ def test_build_preprocessor_scaling_quantile_no_user_warning_on_small_fold():
 
     df = pd.DataFrame({"num_a": np.arange(30, dtype=float)})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling="quantile",
     )
     with warnings.catch_warnings(record=True) as caught:
@@ -1610,9 +1526,7 @@ def test_build_preprocessor_scaling_quantile_indicators_are_scaled_too():
     """Missing-value indicator columns pass through the quantile scaler."""
     df = pd.DataFrame({"num_a": [1.0, 2.0, np.nan, 4.0, 3.0, 5.0]})
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
         scaling="quantile",
     )
     out = preprocessor.fit_transform(df)
@@ -1766,11 +1680,9 @@ def test_quantile_scaling_loo_validation_completes(strategy):
         test_size=0.25,
     ):
         preprocessor = build_preprocessor(
-            list(df.columns),
-            categorical_features=[],
-            numerical_features=list(df.columns),
-            scaling="quantile",
-        )
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
+        scaling="quantile",
+    )
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             preprocessor.fit(X_tr)
@@ -1799,11 +1711,9 @@ def test_quantile_scaling_with_quantile_outliers_small_fold():
     df.loc[rng.random(n) < 0.2, "num_a"] = np.nan
 
     preprocessor = build_preprocessor(
-        list(df.columns),
-        categorical_features=[],
-        numerical_features=list(df.columns),
+        ColumnGroups(feature_names=list(df.columns), categorical_features=[], numerical_features=list(df.columns)),
+        outliers=OutlierPlan(outliers={"method": "quantile", "lower_quantile": 0.05, "upper_quantile": 0.95}),
         scaling="quantile",
-        outliers={"method": "quantile", "lower_quantile": 0.05, "upper_quantile": 0.95},
     )
     num = _num_pipeline(preprocessor)
     step_names = [name for name, _ in num.steps]

@@ -44,7 +44,15 @@ names (the import path stays the same).
 from __future__ import annotations
 
 from configurable_automl_engine.common.definitions import EncodingStrategy
-from configurable_automl_engine.preprocessing.builder import build_preprocessor
+from configurable_automl_engine.preprocessing.builder import (
+    ColumnGroups,
+    EncodingPlan,
+    HighCardinalityPlan,
+    OutlierPlan,
+    OutputSettings,
+    TargetEncodingSettings,
+    build_preprocessor,
+)
 from configurable_automl_engine.preprocessing.columns import ColumnNameSelector
 from configurable_automl_engine.preprocessing.encoders import (
     FrequencyEncodingTransformer,
@@ -72,11 +80,17 @@ from configurable_automl_engine.preprocessing.target_transform import (
 )
 
 __all__ = [
+    "ColumnGroups",
     "ColumnNameSelector",
+    "EncodingPlan",
     "EncodingStrategy",
     "FrequencyEncodingTransformer",
     "HashingEncodingTransformer",
+    "HighCardinalityPlan",
+    "OutlierPlan",
+    "OutputSettings",
     "SplitCategoricalEncoder",
+    "TargetEncodingSettings",
     "TargetEncodingTransformer",
     "TargetTransformer",
     "Winsorizer",

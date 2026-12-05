@@ -2917,7 +2917,7 @@ def test_optimize_preprocessor_uses_random_state_not_sampler_seed(toy_data):
 
     assert result is not None
     _, bp_kwargs = mock_bp.call_args
-    assert bp_kwargs["random_state"] == 42
+    assert bp_kwargs["encoding"].random_state == 42
 
 
 def test_optimize_sampler_seed_none_falls_back_to_random_state(toy_data):
