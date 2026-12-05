@@ -32,11 +32,13 @@ from configurable_automl_engine.common.types import (
     Target,
 )
 from configurable_automl_engine.hpo.types import TrialStats
+from configurable_automl_engine.training_engine.config.sanity_gate import (
+    SanityGateMode,
+)
 from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
     FeatureSelectionCfg,
     HPOPhaseCfg,
-    SanityGateMode,
     ValidationStrategy,
 )
 

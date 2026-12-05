@@ -342,7 +342,6 @@ PUBLIC_IMPORTS = {
         "ModelTrainer",
         "train_model",
         "TrainingError",
-        "IsotonicDataTransformer",
     ],
 }
 
@@ -417,7 +416,6 @@ def test_pickled_classes_stay_defined_in_their_modules() -> None:
     from configurable_automl_engine.common import settings
 
     assert trainer.ModelTrainer.__module__ == f"{PACKAGE}.trainer"
-    assert trainer.IsotonicDataTransformer is isotonic.IsotonicDataTransformer
     assert isotonic.IsotonicDataTransformer.__module__ == f"{PACKAGE}.isotonic"
     for cls in (
         trainer_state.TrainerSettings,

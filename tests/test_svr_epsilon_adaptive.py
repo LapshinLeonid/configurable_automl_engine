@@ -33,9 +33,9 @@ from configurable_automl_engine.training_engine.component import (
 )
 from configurable_automl_engine.training_engine.state import PhaseResult, PreparedData
 from configurable_automl_engine.hpo.search_space import build_search_space
+from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.training_engine.config_parser import (
     Config,
-    GeneralCfg,
     HPOPhaseCfg,
     ValidationStrategy,
 )

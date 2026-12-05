@@ -74,7 +74,7 @@ jobs:
         run: coverage xml
 
       # The engine must work with the contract installed from the built wheel,
-      # and every documented legacy public import path must stay available.
+      # and its public ``__all__`` surface must stay importable.
       - name: Verify the engine against the built contract wheel
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
@@ -90,7 +90,6 @@ jobs:
           cd /tmp
           python "$GITHUB_WORKSPACE/scripts/smoke_engine_install.py" \
             --expected-contract-version "$VERSION" \
-            --import-matrix "$GITHUB_WORKSPACE/tests/engine/golden/import_matrix.json" \
             --forbid-source-root "$GITHUB_WORKSPACE"
 
       # Regression benchmark of the Sanity Gate on the target pipeline — a mandatory

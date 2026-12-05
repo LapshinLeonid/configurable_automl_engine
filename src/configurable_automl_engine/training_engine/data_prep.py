@@ -43,9 +43,11 @@ from configurable_automl_engine.preprocessing import (
     detect_feature_types,
     resolve_target_transform,
 )
-from configurable_automl_engine.training_engine.config_parser import (
+from configurable_automl_engine.training_engine.config.general import (
     AUTO_HOLDOUT_FRACTION,
     AUTO_HOLDOUT_MIN_ROWS,
+)
+from configurable_automl_engine.training_engine.config_parser import (
     Config,
     ValidationStrategy,
     read_config,

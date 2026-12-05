@@ -26,6 +26,7 @@ from configurable_automl_engine.common.casts import as_float
 from configurable_automl_engine.common.datetime_features import (
     generated_datetime_columns,
 )
+from configurable_automl_engine.common.definitions import WORST_SCORE_THRESHOLD
 from configurable_automl_engine.common.metrics import (
     is_non_additive_metric,
     register_custom_metrics,
@@ -88,7 +89,6 @@ from .trial_pipeline import (
 )
 from .trial_stats import count_trial_states as _count_trial_states
 from .types import (
-    WORST_SCORE_THRESHOLD,
     HPOHistoryError,
     HyperoptError,
     InvalidAlgorithmError,

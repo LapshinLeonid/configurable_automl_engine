@@ -10,9 +10,6 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import cast
 
-from automl_contracts.definitions import (
-    AVAILABLE_ALGORITHMS as AVAILABLE_ALGORITHMS,
-)
 from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.ensemble import (
     AdaBoostRegressor,
@@ -615,14 +612,14 @@ def resolve_algorithm_name(algorithm: str) -> str:
     """Normalize an algorithm name to lowercase.
 
     Short aliases (``rf``, ``knn``, ...) are not supported: only the names
-    from :data:`AVAILABLE_ALGORITHMS` are valid.
+    from :data:`automl_contracts.definitions.AVAILABLE_ALGORITHMS` are valid.
 
     Args:
         algorithm: Algorithm name (e.g. ``'Random_Forest'``).
 
     Returns:
         Lowercased algorithm name for lookup in the registry of supported
-        algorithms (:data:`AVAILABLE_ALGORITHMS`).
+        algorithms (:data:`automl_contracts.definitions.AVAILABLE_ALGORITHMS`).
     """
     return algorithm.lower()
 

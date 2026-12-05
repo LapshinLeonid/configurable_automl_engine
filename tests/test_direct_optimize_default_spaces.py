@@ -36,10 +36,8 @@ from configurable_automl_engine.hpo.search_space import (
     _canonical_distributions,
     build_search_space,
 )
-from configurable_automl_engine.models import (
-    AVAILABLE_ALGORITHMS,
-    resolve_algorithm_name,
-)
+from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
+from configurable_automl_engine.models import resolve_algorithm_name
 from configurable_automl_engine.training_engine import hpo_phases
 from configurable_automl_engine.feature_selection import FeatureSelectionMode
 from configurable_automl_engine.training_engine.config_parser import (

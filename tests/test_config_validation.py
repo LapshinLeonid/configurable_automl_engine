@@ -2,10 +2,11 @@ import pytest
 import logging
 import re
 from pydantic import ValidationError
-from configurable_automl_engine.training_engine.config_parser import (
-    GeneralCfg,
+from configurable_automl_engine.training_engine.config.algorithms import (
     OversamplingCfg,
-    SearchSpaceEntry,
+)
+from configurable_automl_engine.training_engine.config.general import GeneralCfg
+from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
     Config,
     read_config,
@@ -19,6 +20,7 @@ from configurable_automl_engine.hpo.default_spaces import (
     NumericSpace,
     FloatSpace,
     IntSpace,
+    SearchSpaceEntry,
 )
 from configurable_automl_engine.common.definitions import (
     ValidationStrategy,
@@ -967,7 +969,7 @@ def test_config_preprocessing_override_end_to_end():
 
 
 def test_hyperparameter_compatibility_error():
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 
     algo_name = AVAILABLE_ALGORITHMS[0]  # elasticnet
 
@@ -990,7 +992,7 @@ def test_hyperparameter_compatibility_error_lists_allowed():
     message useless. The allowed set is now built from the estimator's
     constructor signature.
     """
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 
     algo_name = AVAILABLE_ALGORITHMS[0]  # elasticnet
 
@@ -1011,7 +1013,7 @@ def test_hyperparameter_compatibility_error_lists_allowed():
 
 def test_hyperparameter_compatibility_valid_hyperparameters_pass():
     """Compatible hyperparameters do not cause a validation error."""
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 
     algo_name = AVAILABLE_ALGORITHMS[0]  # elasticnet
 
@@ -1196,7 +1198,7 @@ def test_hyperparameter_compatibility_skips_disabled():
     algo_b is disabled and holds an invalid hyperparameter: the test passes
     only thanks to the ``enable=False`` guard.
     """
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 
     algo_a, algo_b = AVAILABLE_ALGORITHMS[0], AVAILABLE_ALGORITHMS[1]
 
@@ -1214,7 +1216,7 @@ def test_hyperparameter_compatibility_skips_disabled():
 
 def test_hyperparameter_compatibility_aggregates_errors():
     """Errors for multiple algorithms are aggregated into a single exception."""
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 
     algo_a, algo_b = AVAILABLE_ALGORITHMS[0], AVAILABLE_ALGORITHMS[1]
 

@@ -106,6 +106,25 @@ def parse_documented_engine_paths() -> set[str]:
     return paths
 
 
+def parse_documented_engine_symbols() -> dict[str, set[str]]:
+    """Map documented engine paths to the symbols they must still expose.
+
+    Both the contract-replacement and the engine-only columns of the migration
+    matrix are used. A bare identifier in backticks is treated as a symbol
+    name; the ``automl_contracts`` package root is the destination package, not
+    a symbol, and is skipped.
+    """
+    symbols: dict[str, set[str]] = {}
+    for line in _api_reference_section("## Migration from engine imports"):
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or not cells[0].startswith("`configurable_automl_engine"):
+            continue
+        path = cells[0].strip("`")
+        names = set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", " ".join(cells[1:3])))
+        symbols[path] = names - {"automl_contracts"}
+    return symbols
+
+
 def _defined_public_names(module: object) -> set[str]:
     """Return the public names defined at the top level of ``module``."""
     source_path = getattr(module, "__file__", None)

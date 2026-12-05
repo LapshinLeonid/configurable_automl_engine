@@ -17,6 +17,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Protocol, cast
 
 import pandas as pd
+from automl_contracts.config.general import SplitAggregation
 from optuna.trial import FrozenTrial
 
 from configurable_automl_engine.common.definitions import TargetTransform
@@ -34,7 +35,6 @@ from configurable_automl_engine.common.settings import (
 from configurable_automl_engine.common.types import Array, Series
 from configurable_automl_engine.hpo.request import (
     HpoRequest,
-    SplitAggregation,
     as_complexity_guard_config,
 )
 from configurable_automl_engine.hpo.runner import run_optimization

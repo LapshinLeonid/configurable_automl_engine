@@ -17,9 +17,9 @@ import pytest
 @pytest.fixture
 def test_config(tmp_path: Path) -> Any:
     """Create a Config object with isolated paths in a temporary directory."""
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
     from configurable_automl_engine.training_engine.config_parser import (
         Config,
-        GeneralCfg,
         HPOPhaseCfg,
     )
 

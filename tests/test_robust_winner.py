@@ -53,9 +53,9 @@ from configurable_automl_engine.training_engine.robust_winner import (
     _circuit_rank,
     _severity_signature,
 )
+from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.training_engine.config_parser import (
     Config,
-    GeneralCfg,
     SanityGateCfg,
 )
 from configurable_automl_engine.common.metrics import oof_rmse

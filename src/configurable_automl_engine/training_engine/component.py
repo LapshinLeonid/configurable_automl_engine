@@ -31,7 +31,6 @@ import logging
 import math
 import time
 import uuid
-import warnings
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -63,7 +62,7 @@ from .hpo_phases import (
     _hpo_phase_worker,
     _merge_complexity_guard_records,
 )
-from .result_registry import get_last_experiment_result, publish_experiment_result
+from .result_registry import publish_experiment_result
 from .run_result import (
     build_experiment_result,
     build_failed_experiment_result,
@@ -84,19 +83,6 @@ from .thread_pool import TaskOutcome, run_parallel_outcomes
 __all__ = ["execute_phases", "train_best_model"]
 
 _LOG = logging.getLogger(__name__)
-
-
-def __getattr__(name: str) -> object:
-    """Return the latest result through the deprecated compatibility alias."""
-    if name == "last_experiment_result":
-        warnings.warn(
-            "component.last_experiment_result is deprecated; use "
-            "training_engine.result_registry.get_last_experiment_result()",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return get_last_experiment_result()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def execute_phases(

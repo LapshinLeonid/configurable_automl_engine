@@ -1,8 +1,8 @@
 """Smoke-check the engine installed against a built ``configurable-automl-contracts`` wheel.
 
 Run this script from a directory outside the repository. It verifies that the
-engine resolves the contract as a distribution dependency and that every
-documented legacy public import path still works.
+engine resolves the contract as a distribution dependency and that every name
+of the engine public surface (``configurable_automl_engine.__all__``) resolves.
 """
 
 from __future__ import annotations
@@ -23,33 +23,6 @@ IDENTITY_ERRORS = ("InvalidPredictionError", "TrainingError")
 
 class EngineSmokeError(RuntimeError):
     """The installed engine does not use the installed contract correctly."""
-
-
-def load_import_matrix(path: Path) -> dict[str, list[str]]:
-    """Load the legacy public import matrix.
-
-    Args:
-        path: JSON file with a ``paths`` mapping.
-
-    Returns:
-        Mapping of module names to the public symbols they must expose.
-
-    Raises:
-        EngineSmokeError: The file is missing, malformed or empty.
-    """
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise EngineSmokeError(f"cannot read import matrix {path}: {error}") from error
-    paths = document.get("paths") if isinstance(document, dict) else None
-    if not isinstance(paths, dict) or not paths:
-        raise EngineSmokeError(f"import matrix {path} has no paths")
-    matrix: dict[str, list[str]] = {}
-    for module_name, symbols in paths.items():
-        if not isinstance(module_name, str) or not isinstance(symbols, list):
-            raise EngineSmokeError(f"import matrix {path} has an invalid entry")
-        matrix[module_name] = [str(symbol) for symbol in symbols]
-    return matrix
 
 
 def ensure_import_origin(package: Any, forbidden_root: Path | None, label: str) -> Path:
@@ -76,35 +49,30 @@ def ensure_import_origin(package: Any, forbidden_root: Path | None, label: str) 
     return location
 
 
-def check_import_matrix(matrix: dict[str, list[str]]) -> int:
-    """Import every documented legacy path and check its symbols.
+def check_public_api() -> int:
+    """Resolve every name of the engine public surface.
 
-    Args:
-        matrix: Mapping of module names to required symbols.
+    The lazy ``optimize_request`` is resolved through ``getattr`` so that a
+    missing or broken lazy export is detected instead of being masked by
+    ``hasattr`` / ``dir``.
 
     Returns:
-        The number of checked symbols.
+        The number of checked public names.
 
     Raises:
-        EngineSmokeError: A module cannot be imported or a symbol is missing.
+        EngineSmokeError: A name of ``configurable_automl_engine.__all__``
+            cannot be resolved.
     """
-    checked = 0
+    engine = importlib.import_module("configurable_automl_engine")
     failures: list[str] = []
-    for module_name, symbols in matrix.items():
+    for name in engine.__all__:
         try:
-            module = importlib.import_module(module_name)
-        except Exception as error:  # noqa: BLE001 - report every import failure
-            failures.append(f"{module_name}: {type(error).__name__}: {error}")
-            continue
-        for symbol in symbols:
-            if not hasattr(module, symbol):
-                failures.append(f"{module_name}.{symbol} disappeared")
-            checked += 1
+            getattr(engine, name)
+        except Exception as error:  # noqa: BLE001 - report every resolution failure
+            failures.append(f"{name}: {type(error).__name__}: {error}")
     if failures:
-        raise EngineSmokeError(
-            "legacy public import paths are broken:\n" + "\n".join(failures)
-        )
-    return checked
+        raise EngineSmokeError("public API names are broken:\n" + "\n".join(failures))
+    return len(engine.__all__)
 
 
 def check_contract_dependency(expected_contract_version: str) -> dict[str, Any]:
@@ -177,7 +145,6 @@ def check_contract_identity() -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-contract-version", required=True)
-    parser.add_argument("--import-matrix", type=Path, required=True)
     parser.add_argument("--forbid-source-root", type=Path)
     return parser
 
@@ -206,8 +173,7 @@ def main(argv: list[str] | None = None) -> int:
             "automl_contracts",
         )
         dependency = check_contract_dependency(arguments.expected_contract_version)
-        matrix = load_import_matrix(arguments.import_matrix)
-        symbols = check_import_matrix(matrix)
+        public_names = check_public_api()
         identities = check_contract_identity()
     except EngineSmokeError as error:
         print(f"engine smoke failed: {error}", file=sys.stderr)
@@ -215,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "engine_smoke": "ok",
         "dependency": dependency,
-        "import_matrix": {"modules": len(matrix), "symbols": symbols},
+        "public_api": {"names": public_names},
         "contract_identity": identities,
         "engine_location": str(engine_location),
         "contract_location": str(contract_location),

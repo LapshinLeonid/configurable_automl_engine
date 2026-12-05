@@ -36,7 +36,8 @@ from configurable_automl_engine.training_engine.artifact import (
     _build_trainer,
 )
 from configurable_automl_engine.training_engine.component import train_best_model
-from configurable_automl_engine.training_engine.config_parser import Config, GeneralCfg
+from configurable_automl_engine.training_engine.config.general import GeneralCfg
+from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.training_engine.finalists import (
     _fit_finalist,
     _to_candidate,

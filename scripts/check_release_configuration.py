@@ -1198,7 +1198,6 @@ _SCRIPT_OPTION_VALUES: dict[str, frozenset[str]] = {
     "scripts/smoke_engine_install.py": frozenset(
         {
             "--expected-contract-version",
-            "--import-matrix",
             "--forbid-source-root",
         }
     ),

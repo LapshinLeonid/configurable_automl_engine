@@ -357,9 +357,9 @@ both build/test jobs before merging.
 
 ## Migration from engine imports
 
-The engine keeps the old public import paths as re-exports of the same
-objects. This is a transition period, not a second source of truth: there must
-never be a duplicate class with the same name.
+The engine re-exports contract objects at the old public import paths listed
+in the table below. This is a transition period, not a second source of truth:
+there must never be a duplicate class with the same name.
 
 The table below covers the most common imports. The complete matrix, including
 every submodule and the engine-only symbols, is in the
@@ -372,7 +372,7 @@ every submodule and the engine-only symbols, is in the
 | `from configurable_automl_engine import CustomMetricSpec` | `from automl_contracts import CustomMetricSpec` |
 | `from configurable_automl_engine.common.definitions import ValidationStrategy, TargetTransform, MetricDirection, WORST_SCORE_THRESHOLD` | `from automl_contracts import ...` (or `automl_contracts.definitions`) |
 | `from configurable_automl_engine.common.errors import TrainingError, InvalidPredictionError` | `from automl_contracts import TrainingError, InvalidPredictionError` (or `automl_contracts.errors`) |
-| `from configurable_automl_engine.training_engine.config_parser import Config, GeneralCfg, HPOPhaseCfg` | `from automl_contracts import Config, GeneralCfg, HPOPhaseCfg` (or the matching `automl_contracts.config.*` module) |
+| `from configurable_automl_engine.training_engine.config_parser import Config, HPOPhaseCfg` | `from automl_contracts import Config, HPOPhaseCfg` (or the matching `automl_contracts.config.*` module) |
 | `from configurable_automl_engine.training_engine.config.general import GeneralCfg` | `from automl_contracts.config.general import GeneralCfg` |
 | `from configurable_automl_engine.training_engine.config.ensemble import EnsembleCfg, EnsembleWeightMethod` | `from automl_contracts.config.ensemble import EnsembleCfg, EnsembleWeightMethod` |
 | `from configurable_automl_engine.feature_selection import FeatureSelectionCfg` | `from automl_contracts.feature_selection import FeatureSelectionCfg` |
@@ -380,7 +380,7 @@ every submodule and the engine-only symbols, is in the
 | `from configurable_automl_engine.outliers_presets import NoOutliers` | `from automl_contracts.preprocessing import NoOutliers` |
 | `from configurable_automl_engine.hpo.default_spaces import SearchSpaceEntry, FloatSpace` | `from automl_contracts.search_space import SearchSpaceEntry, FloatSpace` |
 | `from configurable_automl_engine.experiment.result import ExperimentResult` | `from automl_contracts.result import ExperimentResult` |
-| `from configurable_automl_engine.models import AVAILABLE_ALGORITHMS` | `from automl_contracts import AVAILABLE_ALGORITHMS` |
+| `from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS` | `from automl_contracts import AVAILABLE_ALGORITHMS` |
 | `from configurable_automl_engine.common.metrics import AVAILABLE_METRICS, to_sklearn_name` | `from automl_contracts.metrics import AVAILABLE_METRICS, to_sklearn_name` (the second name is an internal compatibility helper) |
 | `from configurable_automl_engine.common.custom_metrics import CustomMetricSpec, CustomMetricKind` | `from automl_contracts.custom_metrics import CustomMetricSpec, CustomMetricKind` |
 | `from configurable_automl_engine.trainer import TrainingError` | `from automl_contracts.errors import TrainingError` |

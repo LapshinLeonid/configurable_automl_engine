@@ -37,10 +37,8 @@ from configurable_automl_engine.common.types import (
 )
 from configurable_automl_engine.validation import iter_splits
 
-from .trainer_data import _align_oof_vector as _align_oof_vector
 from .trainer_scoring_aggregate import (
     ScoringPlan,
-    _finalize_oof as _finalize_oof,
     _multi_repeat_scores,
     _RepeatScoring,
     _single_repeat_scores,

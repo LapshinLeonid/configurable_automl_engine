@@ -354,7 +354,7 @@ def _phases() -> list[dict]:
 
 
 def test_general_cfg_multi_split_defaults() -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     cfg = GeneralCfg(phases=[])
     assert cfg.n_repeats == 1
@@ -362,7 +362,7 @@ def test_general_cfg_multi_split_defaults() -> None:
 
 
 def test_general_cfg_multi_split_valid_values() -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     cfg = GeneralCfg(phases=[], n_repeats=5, split_aggregation="median")
     assert cfg.n_repeats == 5
@@ -374,14 +374,14 @@ def test_general_cfg_multi_split_valid_values() -> None:
 @pytest.mark.parametrize("bad", [0, -1])
 def test_general_cfg_n_repeats_non_positive_rejected(bad: int) -> None:
     """``n_repeats: 0`` and negatives are config-validation errors."""
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     with pytest.raises(ValidationError, match="n_repeats"):
         GeneralCfg(phases=[], n_repeats=bad)
 
 
 def test_general_cfg_unknown_split_aggregation_rejected() -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     with pytest.raises(ValidationError, match="split_aggregation"):
         GeneralCfg(phases=[], split_aggregation="sum")
@@ -390,7 +390,7 @@ def test_general_cfg_unknown_split_aggregation_rejected() -> None:
 def test_general_cfg_loo_with_repeats_warns_not_errors(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     with caplog.at_level(
         logging.WARNING,
@@ -403,7 +403,7 @@ def test_general_cfg_loo_with_repeats_warns_not_errors(
 
 def test_general_cfg_budget_guard_error() -> None:
     """A prohibitive trial budget is a config error (not a slow run)."""
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     phases = [
         {"name": "search", "n_trials": 3000, "action": "all_algorithms"},
@@ -421,7 +421,7 @@ def test_general_cfg_budget_guard_error() -> None:
 def test_general_cfg_budget_guard_warn_zone(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     phases = [
         {"name": "search", "n_trials": 50, "action": "all_algorithms"},
@@ -442,7 +442,7 @@ def test_general_cfg_budget_guard_warn_zone(
 
 
 def test_general_cfg_splits_per_trial_sanity_limit() -> None:
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     with pytest.raises(ValidationError, match="sanity limit"):
         GeneralCfg(phases=_phases(), n_repeats=10, n_folds=10)
@@ -450,7 +450,7 @@ def test_general_cfg_splits_per_trial_sanity_limit() -> None:
 
 def test_general_cfg_budget_guard_ignored_for_n_repeats_one() -> None:
     """The guard is a multi-split rule: n_repeats=1 is never checked."""
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     phases = [
         {"name": "search", "n_trials": 3000, "action": "all_algorithms"},
@@ -644,7 +644,7 @@ def test_aggregate_split_scores_all_non_finite_warns_and_returns_nan(
 def test_general_cfg_budget_guard_holdout_not_multiplied_by_n_folds() -> None:
     """A hold-out repeat is ONE split: `train_test_split + n_repeats=60`
     must not be falsely rejected by the fold-based budget estimate."""
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     cfg = GeneralCfg(phases=[], n_repeats=60, validation_strategy="train_test_split")
     assert cfg.n_repeats == 60
@@ -652,7 +652,7 @@ def test_general_cfg_budget_guard_holdout_not_multiplied_by_n_folds() -> None:
 
 def test_general_cfg_budget_guard_holdout_still_counts_trials() -> None:
     """The hold-out budget guard still applies to the trial count."""
-    from configurable_automl_engine.training_engine.config_parser import GeneralCfg
+    from configurable_automl_engine.training_engine.config.general import GeneralCfg
 
     phases = [
         {"name": "search", "n_trials": 20000, "action": "all_algorithms"},

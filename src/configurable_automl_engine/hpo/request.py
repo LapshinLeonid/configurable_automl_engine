@@ -17,14 +17,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from automl_contracts.config.general import SplitAggregation as SplitAggregation
+from automl_contracts.config.general import SplitAggregation
 from sklearn.base import TransformerMixin
 
 from configurable_automl_engine.common.definitions import TargetTransform
 from configurable_automl_engine.common.settings import (
-    EncodingSettings as EncodingSettings,
+    EncodingSettings,
     InputPolicies,
-    OversamplingSettings as OversamplingSettings,
+    OversamplingSettings,
 )
 from configurable_automl_engine.hpo.complexity_guard import ComplexityGuardConfig
 

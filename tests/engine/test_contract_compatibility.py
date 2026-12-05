@@ -11,87 +11,29 @@ import pickle
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, get_type_hints
+from typing import get_type_hints
 
 import automl_contracts as contracts
 import pytest
 
 import configurable_automl_engine as engine
 from tests.contracts._contract_snapshot import (
-    PUBLIC_SUBMODULES,
-    contract_public_names,
     parse_documented_engine_paths,
+    parse_documented_engine_symbols,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENGINE_SRC = REPO_ROOT / "src" / "configurable_automl_engine"
 CONTRACT_SRC = REPO_ROOT / "configurable-automl-contracts" / "src"
-IMPORT_MATRIX = Path(__file__).resolve().parent / "golden" / "import_matrix.json"
-
-
-def load_import_matrix() -> dict[str, list[str]]:
-    return json.loads(IMPORT_MATRIX.read_text(encoding="utf-8"))["paths"]
-
-
-def contract_symbol(name: str) -> Any:
-    if name == "__version__":
-        raise KeyError(name)
-    if hasattr(contracts, name):
-        return getattr(contracts, name)
-    for module_name in PUBLIC_SUBMODULES:
-        module = importlib.import_module(module_name)
-        if hasattr(module, name):
-            return getattr(module, name)
-    raise KeyError(f"{name} is not a documented contract symbol")
-
-
-def test_import_matrix_paths_are_documented_in_the_api_reference() -> None:
-    documented = parse_documented_engine_paths()
-    assert documented, "the API reference documents no engine import paths"
-    assert set(load_import_matrix()) <= documented
-
-
-def test_golden_import_matrix_is_exact() -> None:
-    golden = load_import_matrix()
-    expected_paths = {
-        "configurable_automl_engine",
-        "configurable_automl_engine.common.definitions",
-        "configurable_automl_engine.common.errors",
-        "configurable_automl_engine.training_engine.config_parser",
-        "configurable_automl_engine.training_engine.config.algorithms",
-        "configurable_automl_engine.training_engine.config.general",
-        "configurable_automl_engine.training_engine.config.phases",
-        "configurable_automl_engine.training_engine.config.sanity_gate",
-        "configurable_automl_engine.training_engine.config.complexity_guard",
-        "configurable_automl_engine.training_engine.config.ensemble",
-        "configurable_automl_engine.feature_selection",
-        "configurable_automl_engine.preprocessing_presets",
-        "configurable_automl_engine.outliers_presets",
-        "configurable_automl_engine.hpo.default_spaces",
-        "configurable_automl_engine.experiment.result",
-        "configurable_automl_engine.experiment",
-        "configurable_automl_engine.models",
-        "configurable_automl_engine.common.metrics",
-        "configurable_automl_engine.common.custom_metrics",
-        "configurable_automl_engine.trainer",
-        "configurable_automl_engine.tuner",
-        "configurable_automl_engine.preprocessing",
-        "configurable_automl_engine.training_engine",
-    }
-    assert set(golden) == expected_paths
 
 
 @pytest.mark.parametrize(
-    ("module_name", "symbol"),
-    [
-        (path, symbol)
-        for path, symbols in load_import_matrix().items()
-        for symbol in symbols
-    ],
+    "name",
+    engine.__all__,
 )
-def test_old_public_import_path_works(module_name: str, symbol: str) -> None:
-    module = importlib.import_module(module_name)
-    assert hasattr(module, symbol), f"{module_name}.{symbol} disappeared"
+def test_public_api_name_is_importable(name: str) -> None:
+    """Every name of ``configurable_automl_engine.__all__`` resolves."""
+    assert getattr(engine, name) is not None
 
 
 def test_root_reexports_keep_class_identity() -> None:
@@ -105,21 +47,32 @@ def test_root_reexports_keep_class_identity() -> None:
     assert engine.__version__
 
 
-def test_contract_owned_symbols_keep_identity() -> None:
-    public = contract_public_names()
-    checked: set[str] = set()
-    for path, symbols in load_import_matrix().items():
+def test_documented_engine_paths_resolve() -> None:
+    """Every engine import path documented in the reference is importable."""
+    documented = parse_documented_engine_paths()
+    assert documented, "API_REFERENCE.md documents no engine import paths"
+    failures: list[str] = []
+    for path in sorted(documented):
+        try:
+            importlib.import_module(path)
+        except Exception as error:  # noqa: BLE001 - report every import failure
+            failures.append(f"{path}: {type(error).__name__}: {error}")
+    assert failures == [], f"documented engine paths are not importable: {failures}"
+
+
+def test_documented_engine_symbols_exist() -> None:
+    """Every symbol the reference documents at an engine path still resolves."""
+    documented = parse_documented_engine_symbols()
+    assert documented, "API_REFERENCE.md documents no engine symbols"
+    missing: list[str] = []
+    for path, names in sorted(documented.items()):
         module = importlib.import_module(path)
-        for symbol in symbols:
-            if symbol == "__version__" or symbol not in public:
-                continue
-            expected = contract_symbol(symbol)
-            assert getattr(module, symbol) is expected, f"{path}.{symbol}"
-            checked.add(symbol)
-    assert {"Config", "ExperimentResult", "AlgorithmRun", "CustomMetricSpec"} <= checked
-    assert {"TrainingError", "InvalidPredictionError"} <= checked
-    assert {"ValidationStrategy", "MetricDirection", "RunStatus"} <= checked
-    assert "ScalingType" in checked
+        missing.extend(
+            f"{path}.{name}"
+            for name in sorted(names)
+            if not hasattr(module, name)
+        )
+    assert missing == [], f"documented engine symbols disappeared: {missing}"
 
 
 def test_engine_does_not_redefine_contract_classes() -> None:

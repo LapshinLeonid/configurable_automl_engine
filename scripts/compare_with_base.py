@@ -623,7 +623,8 @@ def _scenario_iter_splits() -> dict[str, Any]:
 
 
 def _scenario_create_model() -> dict[str, Any]:
-    from configurable_automl_engine.models import AVAILABLE_ALGORITHMS, create_model
+    from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
+    from configurable_automl_engine.models import create_model
 
     cases: list[tuple[str, dict[str, Any]]] = [(a, {}) for a in AVAILABLE_ALGORITHMS]
     cases += [

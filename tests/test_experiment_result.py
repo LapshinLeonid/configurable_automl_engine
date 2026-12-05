@@ -46,10 +46,7 @@ from configurable_automl_engine.experiment import (
     RunStatus as RunStatusReexported,
     RunStepStatus as RunStepStatusReexported,
 )
-from configurable_automl_engine.hpo.types import (
-    HPO_WORST_SCORE,
-    WORST_SCORE_THRESHOLD as HPO_WORST_SCORE_THRESHOLD,
-)
+from configurable_automl_engine.hpo.types import HPO_WORST_SCORE
 
 UTC = dt.UTC
 
@@ -527,10 +524,12 @@ def test_b3_score_at_threshold_is_rejected() -> None:
         ExperimentResult(**_result_kwargs(winner_score=WORST_SCORE_THRESHOLD))
 
 
-def test_b3_definitions_threshold_is_single_source_of_truth() -> None:
-    """``hpo/types`` re-exports the canonical layer-0 constant (no copy)."""
-    assert HPO_WORST_SCORE_THRESHOLD is WORST_SCORE_THRESHOLD
-    assert HPO_WORST_SCORE_THRESHOLD == float(np.finfo(np.float32).min)
+def test_b3_tuner_threshold_is_single_source_of_truth() -> None:
+    """``tuner`` re-exports the canonical layer-0 constant (no copy)."""
+    from configurable_automl_engine import tuner
+
+    assert tuner.WORST_SCORE_THRESHOLD is WORST_SCORE_THRESHOLD
+    assert tuner.WORST_SCORE_THRESHOLD == float(np.finfo(np.float32).min)
 
 
 def test_n3_json_safety_of_free_form_containers() -> None:

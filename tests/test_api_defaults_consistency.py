@@ -15,10 +15,10 @@ import pytest
 from configurable_automl_engine.hpo.complexity_guard import ComplexityGuardConfig
 from configurable_automl_engine.models import create_model
 from configurable_automl_engine.trainer import ModelTrainer, train_model
+from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.trainer_params import TrainerConfig
 from configurable_automl_engine.training_engine.config_parser import (
     ComplexityGuardCfg,
-    GeneralCfg,
 )
 from configurable_automl_engine.hpo.request import HpoRequest, as_complexity_guard_config
 from tests.trainer_factory import make_trainer

@@ -2,12 +2,11 @@
 
 The exceptions (``HyperoptError`` and its subclasses), the self-documenting
 phase result ``OptimizeResult``, its aggregated trial statistics
-``TrialStats`` and the worst-score sentinel constants
-(``HPO_WORST_SCORE`` / ``WORST_SCORE_THRESHOLD``). They are re-exported by
-``configurable_automl_engine.tuner``, their documented import path (the
-classes are defined here, so ``__module__`` names this module). The
-module holds definitions only and must not import any other module of the
-``hpo`` package.
+``TrialStats`` and the worst-score sentinel ``HPO_WORST_SCORE``. They are
+re-exported by ``configurable_automl_engine.tuner``, their documented import
+path (the classes are defined here, so ``__module__`` names this module).
+The module holds definitions only and must not import any other module of
+the ``hpo`` package.
 """
 
 from __future__ import annotations
@@ -16,9 +15,6 @@ from dataclasses import dataclass, field
 
 from optuna.trial import FrozenTrial
 
-from configurable_automl_engine.common.definitions import (
-    WORST_SCORE_THRESHOLD as WORST_SCORE_THRESHOLD,
-)
 from configurable_automl_engine.common.types import Array, Estimator
 
 

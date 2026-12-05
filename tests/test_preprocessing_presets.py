@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from configurable_automl_engine.models import AVAILABLE_ALGORITHMS
+from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
 from configurable_automl_engine.preprocessing_presets import (
     ALGORITHM_CLASS_MAPPING,
     PRESET_BY_CLASS,

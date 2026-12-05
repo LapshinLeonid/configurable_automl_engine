@@ -49,6 +49,7 @@ from configurable_automl_engine.experiment.result import (
 )
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
+from tests.trainer_factory import make_trainer
 
 _KEY = b"unit-test-signing-key"
 
@@ -60,10 +61,12 @@ def trained_trainer() -> ModelTrainer:
     X = pd.DataFrame({"a": rng.random(30), "b": rng.random(30)})
     y = pd.Series(X["a"] * 2 - X["b"] + rng.normal(0, 0.01, 30))
     trainer = ModelTrainer(
-        algorithm="elasticnet",
-        hyperparams={"alpha": 0.1, "l1_ratio": 0.5},
-        metric="r2",
-        random_state=0,
+        make_trainer(
+            algorithm="elasticnet",
+            hyperparams={"alpha": 0.1, "l1_ratio": 0.5},
+            metric="r2",
+            random_state=0,
+        )
     )
     trainer.fit(X, y)
     return trainer

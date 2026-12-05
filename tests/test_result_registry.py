@@ -13,8 +13,7 @@ owned by their private run token. Covered scenarios:
 - B2: clearing drops the published result;
 - N1: the result registry does not expose a mutable module-level result
   variable, and ``component`` carries none;
-- N2: the deprecated ``component.last_experiment_result`` read-only alias
-  returns the same result as the explicit registry API.
+- N2: ``component.last_experiment_result`` no longer exists.
 """
 
 from __future__ import annotations
@@ -173,9 +172,8 @@ def test_n1_no_mutable_result_global_is_exposed() -> None:
     assert not hasattr(registry, "last_experiment_result")
 
 
-def test_n2_deprecated_component_alias_reads_registry() -> None:
-    """N2: the deprecated component alias returns the explicit registry result."""
-    result = _result()
-    publish_experiment_result(result)
-    with pytest.warns(DeprecationWarning, match="get_last_experiment_result"):
-        assert component.last_experiment_result is result
+def test_n2_component_result_alias_is_removed() -> None:
+    """N2: ``component.last_experiment_result`` is gone."""
+    publish_experiment_result(_result())
+    with pytest.raises(AttributeError):
+        getattr(component, "last_experiment_result")

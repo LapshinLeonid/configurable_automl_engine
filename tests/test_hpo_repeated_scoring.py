@@ -19,6 +19,7 @@ from sklearn import model_selection
 from sklearn.linear_model import Ridge
 
 from configurable_automl_engine.common.metrics import bbc_cv_score, get_scorer_object
+from configurable_automl_engine.common.definitions import WORST_SCORE_THRESHOLD
 from configurable_automl_engine.hpo import evaluation
 from configurable_automl_engine.hpo.evaluation import (
     FoldScoringSettings,
@@ -32,10 +33,7 @@ from configurable_automl_engine.hpo.plans import ValidationPlan
 from configurable_automl_engine.hpo.repeats import run_repeat_scores
 from configurable_automl_engine.hpo.request import HpoRequest
 from configurable_automl_engine.hpo.runner import plan_validation
-from configurable_automl_engine.hpo.types import (
-    HPO_WORST_SCORE,
-    WORST_SCORE_THRESHOLD,
-)
+from configurable_automl_engine.hpo.types import HPO_WORST_SCORE
 from tests.hpo_spec_factory import make_hpo_request
 
 

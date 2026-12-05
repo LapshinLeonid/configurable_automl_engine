@@ -131,14 +131,6 @@ extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
-# ``X as X`` marks an explicit re-export for mypy (strict mode disables
-# implicit re-exports), while the import path stays the documented one.
-"src/configurable_automl_engine/models.py" = ["PLC0414"]
-"src/configurable_automl_engine/hpo/request.py" = ["PLC0414"]
-"src/configurable_automl_engine/hpo/types.py" = ["PLC0414"]
-"src/configurable_automl_engine/training_engine/config_parser.py" = ["PLC0414"]
-"src/configurable_automl_engine/trainer_scoring.py" = ["PLC0414"]
-"src/configurable_automl_engine/trainer.py" = ["PLC0414"]
 # ``ValueError`` is the documented error type for invalid runtime values,
 # including wrong Python types, in these modules.
 "src/configurable_automl_engine/experiment/ensemble.py" = ["TRY004"]

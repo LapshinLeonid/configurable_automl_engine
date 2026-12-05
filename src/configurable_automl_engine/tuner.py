@@ -14,13 +14,13 @@ package.
 
 from __future__ import annotations
 
+from configurable_automl_engine.common.definitions import WORST_SCORE_THRESHOLD
 from configurable_automl_engine.common.types import Frame, TargetInput
 
 from .hpo.request import HpoRequest
 from .hpo.runner import run_optimization
 from .hpo.types import (
     HPO_WORST_SCORE,
-    WORST_SCORE_THRESHOLD,
     HPOHistoryError,
     HyperoptError,
     InvalidAlgorithmError,

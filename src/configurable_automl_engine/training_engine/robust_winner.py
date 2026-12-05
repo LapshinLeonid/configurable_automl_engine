@@ -21,7 +21,7 @@ import pandas as pd
 
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.types import BoolArray, Series
-from configurable_automl_engine.training_engine.config_parser import (
+from configurable_automl_engine.training_engine.config.sanity_gate import (
     SanityGateMode,
 )
 

@@ -545,10 +545,9 @@ workflows:
                   cd /tmp
                   python3.11 "$REPO_DIR/scripts/smoke_engine_install.py" \
                     --expected-contract-version "$VERSION" \
-                    --import-matrix "$REPO_DIR/tests/engine/golden/import_matrix.json" \
                     --forbid-source-root "$REPO_DIR"
                 )
-                echo "✅ Engine works with the built contract wheel and legacy public imports"
+                echo "✅ Engine works with the built contract wheel and its public __all__ surface"
 
       - name: mutation-testing
         cubes:

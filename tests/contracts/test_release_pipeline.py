@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import json
 import subprocess
 import sys
 import threading
@@ -19,9 +18,6 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
 REFERENCE_CONFIG = Path(__file__).resolve().parent / "data" / "reference_config.json"
-IMPORT_MATRIX = (
-    Path(__file__).resolve().parents[1] / "engine" / "golden" / "import_matrix.json"
-)
 
 
 def require_engine() -> None:
@@ -1238,14 +1234,11 @@ def test_consumer_rejects_an_import_from_the_source_checkout(
         consumer.ensure_import_origin(REPO_ROOT)
 
 
-def test_engine_smoke_covers_every_documented_legacy_path(
-    engine_smoke: ModuleType,
-) -> None:
+def test_engine_smoke_checks_the_public_surface(engine_smoke: ModuleType) -> None:
     require_engine()
-    matrix = engine_smoke.load_import_matrix(IMPORT_MATRIX)
-    assert "configurable_automl_engine" in matrix
-    checked = engine_smoke.check_import_matrix(matrix)
-    assert checked == sum(len(symbols) for symbols in matrix.values())
+    import configurable_automl_engine
+
+    assert engine_smoke.check_public_api() == len(configurable_automl_engine.__all__)
 
 
 def test_engine_smoke_checks_the_contract_dependency(
@@ -1265,20 +1258,15 @@ def test_engine_smoke_checks_contract_identity(engine_smoke: ModuleType) -> None
     assert engine_smoke.check_contract_identity() == 6
 
 
-def test_engine_smoke_reports_a_missing_symbol(
-    engine_smoke: ModuleType,
+def test_engine_smoke_reports_a_missing_public_name(
+    engine_smoke: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     require_engine()
-    with pytest.raises(engine_smoke.EngineSmokeError, match="disappeared"):
-        engine_smoke.check_import_matrix(
-            {"configurable_automl_engine": ["definitely_missing_symbol"]}
-        )
+    import configurable_automl_engine
 
-
-def test_import_matrix_is_json(engine_smoke: ModuleType) -> None:
-    payload = json.loads(IMPORT_MATRIX.read_text(encoding="utf-8"))
-    assert payload["paths"]
-    assert sys.version_info >= (3, 11)
+    monkeypatch.setattr(configurable_automl_engine, "__all__", ["missing_name"])
+    with pytest.raises(engine_smoke.EngineSmokeError, match="missing_name"):
+        engine_smoke.check_public_api()
 
 
 def test_invalid_static_version_is_reported_as_a_release_error(

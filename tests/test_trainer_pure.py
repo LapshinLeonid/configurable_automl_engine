@@ -39,6 +39,7 @@ from configurable_automl_engine.trainer_artifact import (
 )
 from configurable_automl_engine.trainer_data import (
     _align_predict_columns,
+    _align_oof_vector,
     _detect_feature_types,
     _isotonic_n_numeric,
     _isotonic_n_total_estimate,
@@ -58,10 +59,9 @@ from configurable_automl_engine.trainer_params import (
     build_trainer_settings,
 )
 from configurable_automl_engine.trainer_scoring import (
-    _align_oof_vector,
-    _finalize_oof,
     score_on_validation_splits,
 )
+from configurable_automl_engine.trainer_scoring_aggregate import _finalize_oof
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
 from tests.purity import assert_pure
 from tests.trainer_factory import make_trainer

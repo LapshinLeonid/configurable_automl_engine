@@ -115,5 +115,4 @@ def test_engine_contract_integration_runs_in_its_own_task() -> None:
     assert "pip install build" in script
     assert "scripts/smoke_engine_install.py" in script
     assert "--expected-contract-version" in script
-    assert "--import-matrix" in script
     assert "--forbid-source-root" in script

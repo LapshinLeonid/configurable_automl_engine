@@ -30,23 +30,14 @@ per config section; this module re-exports its names, so the import path
 
 from __future__ import annotations
 
-# The names outside ``__all__`` that callers import from this module are
-# re-exported with explicit ``X as X`` aliases.
 from configurable_automl_engine.common.definitions import ValidationStrategy
 from configurable_automl_engine.feature_selection import (
     FeatureSelectionCfg,
     FeatureSelectionMethod,
     FeatureSelectionMode,
 )
-from configurable_automl_engine.hpo.default_spaces import (
-    SearchSpaceEntry as SearchSpaceEntry,
-)
 from configurable_automl_engine.training_engine.config.algorithms import (
-    REMOVED_ALGORITHM_KEYS as REMOVED_ALGORITHM_KEYS,
     AlgoCfg,
-    AlgorithmsConfig as AlgorithmsConfig,
-    OversamplingAlgorithm as OversamplingAlgorithm,
-    OversamplingCfg as OversamplingCfg,
 )
 from configurable_automl_engine.training_engine.config.complexity_guard import (
     ComplexityGuardCfg,
@@ -57,20 +48,9 @@ from configurable_automl_engine.training_engine.config.complexity_guard import (
 from configurable_automl_engine.training_engine.config.ensemble import (
     EnsembleCfg,
 )
-from configurable_automl_engine.training_engine.config.general import (
-    AUTO_HOLDOUT_FRACTION as AUTO_HOLDOUT_FRACTION,
-    AUTO_HOLDOUT_MIN_ROWS as AUTO_HOLDOUT_MIN_ROWS,
-    ComparisonMetric as ComparisonMetric,
-    DatetimePolicy as DatetimePolicy,
-    GeneralCfg as GeneralCfg,
-    InfPolicy as InfPolicy,
-)
 from configurable_automl_engine.training_engine.config.phases import (
-    DEFAULT_PHASE_N_TRIALS as DEFAULT_PHASE_N_TRIALS,
     HPOPhaseAction,
     HPOPhaseCfg,
-    PruningCfg as PruningCfg,
-    PruningStrategy as PruningStrategy,
     SelectOutput,
     SelectStrategy,
 )
@@ -82,7 +62,6 @@ from configurable_automl_engine.training_engine.config.sanity_gate import (
     CorridorMode,
     GeneralizationGapMode,
     SanityGateCfg,
-    SanityGateMode as SanityGateMode,
 )
 
 __all__ = [

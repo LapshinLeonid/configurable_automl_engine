@@ -37,11 +37,11 @@ from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.component import train_best_model
 from configurable_automl_engine.training_engine.data_prep import prepare_dataset
 from configurable_automl_engine.training_engine.state import PhaseResult
-from configurable_automl_engine.training_engine.config_parser import (
+from configurable_automl_engine.training_engine.config.general import (
     AUTO_HOLDOUT_FRACTION,
     AUTO_HOLDOUT_MIN_ROWS,
-    Config,
 )
+from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.validation import RANDOM_STATE
 from tests.trainer_factory import make_trainer
 

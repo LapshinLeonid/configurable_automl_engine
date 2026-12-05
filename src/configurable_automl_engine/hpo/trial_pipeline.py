@@ -23,7 +23,11 @@ from optuna.trial import Trial
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 
-from configurable_automl_engine.common.definitions import TargetTransform
+from configurable_automl_engine.common.definitions import (
+    AVAILABLE_ALGORITHMS,
+    TargetTransform,
+)
+from configurable_automl_engine.common.settings import OversamplingSettings
 from configurable_automl_engine.common.types import Estimator, Frame, Target
 from configurable_automl_engine.feature_selection import (
     FeatureSelectionCfg,
@@ -32,7 +36,6 @@ from configurable_automl_engine.feature_selection import (
 )
 from configurable_automl_engine.isotonic import IsotonicDataTransformer
 from configurable_automl_engine.models import (
-    AVAILABLE_ALGORITHMS,
     requires_dense_input,
     resolve_algorithm_name,
 )
@@ -58,10 +61,10 @@ from configurable_automl_engine.preprocessing_presets import (
 )
 
 from .plans import PreprocessingPlan
-from .request import HpoRequest, OversamplingSettings
+from .request import HpoRequest
 
 if TYPE_CHECKING:
-    from .request import EncodingSettings
+    from configurable_automl_engine.common.settings import EncodingSettings
 
 log = _logging.getLogger(__name__)
 

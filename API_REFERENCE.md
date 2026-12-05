@@ -1660,27 +1660,26 @@ part of `pytest tests/contracts` in CI.
 
 ## What the engine re-exports
 
-The engine keeps the documented old paths as re-exports of contract objects.
-All aliases are identical objects (`is`), not duplicate definitions. The
-complete migration matrix, including the `training_engine.config.*` shims and
-the engine-only symbols, is in the next section. The inclusion decisions and
-stability statuses are reflected in that matrix and in the
+The engine re-exports contract objects only at the paths listed in the
+migration matrix below; the matrix is the complete list of engine import
+paths. All aliases are identical objects (`is`), not duplicate definitions.
+The inclusion decisions and stability statuses are reflected in that matrix
+and in the
 [contract package guide](configurable-automl-contracts/README.md#package-contents-and-stable-import-paths).
 
 ## Migration from engine imports
 
 New code imports contract symbols from `automl_contracts` or a stable
-submodule. Old engine paths remain for the whole `0.x` contract line. The table
-below is the complete migration matrix for the documented engine paths.
-"Stays engine-only" means the symbol remains at its old path and has no
-contract replacement.
+submodule. The table below lists every engine import path with the contract
+symbols it still re-exports and the symbols that stay engine-only. "Stays
+engine-only" means the symbol has no contract replacement.
 
 | Old engine path | Contract replacement | Symbols that stay engine-only |
 |---|---|---|
 | `configurable_automl_engine` | `automl_contracts` (root) | `AutoMLExperiment`, `ModelTrainer`, `TrainResult`, `train_best_model`, `__version__` |
 | `configurable_automl_engine.common.definitions` | `automl_contracts.definitions` or the root | `ALGO_PACKAGE_MAPPING` |
 | `configurable_automl_engine.common.errors` | `automl_contracts.errors` or the root | — |
-| `configurable_automl_engine.training_engine.config_parser` | `automl_contracts`, `automl_contracts.config.*`, `automl_contracts.search_space`, `automl_contracts.feature_selection`; it re-exports `Config`, `GeneralCfg`, `AlgoCfg`, `AlgorithmsConfig`, `OversamplingCfg`, `OversamplingAlgorithm`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, the phase and enum literals, `AUTO_HOLDOUT_*`, `DEFAULT_PHASE_N_TRIALS` and `SearchSpaceEntry` | `read_config`, `SanityGateMode` |
+| `configurable_automl_engine.training_engine.config_parser` | `automl_contracts`, `automl_contracts.config.*`, `automl_contracts.feature_selection`; it re-exports `Config`, `AlgoCfg`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, `FeatureSelectionCfg`, the sanity-gate and complexity-guard modes, the phase action, select strategy and output, and `ValidationStrategy` | `read_config` |
 | `configurable_automl_engine.training_engine.config.general` | `automl_contracts.config.general`; the direct `config.*` module is an internal/deprecated shim | — |
 | `configurable_automl_engine.training_engine.config.algorithms` | `automl_contracts.config.algorithms` for `AlgoCfg`, `AlgorithmsConfig`, `AlgorithmsConfigType`, `OversamplingCfg`, `OversamplingAlgorithm`; the direct `config.*` module is an internal/deprecated shim | `ALGO_PACKAGE_MAPPING`; `REMOVED_ALGORITHM_KEYS` is an internal contract symbol |
 | `configurable_automl_engine.training_engine.config.phases` | `automl_contracts.config.phases`; the direct `config.*` module is an internal/deprecated shim | — |
@@ -1693,16 +1692,16 @@ contract replacement.
 | `configurable_automl_engine.hpo.default_spaces` | `automl_contracts.search_space` for `SearchSpaceEntry`, `BaseDistribution`, `CategoricalSpace`, `NumericSpace`, `FloatSpace`, `IntSpace` | `DEFAULT_SPACES`, `align_*`, `compute_svr_epsilon_bounds`, `clip_search_space`, `normalize_hyperparameter_entry`, `infer_param_numeric_type` |
 | `configurable_automl_engine.experiment.result` | `automl_contracts.result` for `AlgorithmRun`, `ExperimentResult`, `MetricDirection`, `RunPhaseAction`, `RunStatus`, `RunStepStatus` | `ScoreValue`, `ScoreValueOrNone` |
 | `configurable_automl_engine.experiment` | `automl_contracts.result` for the result DTOs and enums | reporters, `ExperimentStore`, `Leaderboard`, `export_experiment` |
-| `configurable_automl_engine.models` | `automl_contracts.definitions` or the root for `AVAILABLE_ALGORITHMS` | `create_model` and the HPO runtime helpers |
+| `configurable_automl_engine.models` | No contract replacement | `create_model` and the HPO runtime helpers |
 | `configurable_automl_engine.common.metrics` | `automl_contracts.metrics` for `AVAILABLE_METRICS`, `ALIAS_TO_SKLEARN`, `BUILTIN_METRIC_DIRECTIONS` and `to_sklearn_name` (internal helper; old path kept); `automl_contracts.custom_metrics` for `ERR_CUSTOM_NAME_INVALID` | `ERR_CUSTOM_NAME_COLLISION`, `reserved_metric_names`, `user_direction`, `is_error_metric`, `is_greater_better`, `get_scorer_object`, `oof_rmse`, `to_user_value` and the other runtime metric helpers |
-| `configurable_automl_engine.common.custom_metrics` | `automl_contracts.custom_metrics` for `CustomMetricSpec`, `CustomMetricKind`, `ERR_CUSTOM_NAME_INVALID` | `validate_custom_metrics`, `validate_custom_metric_spec`, `natural_greater_is_better`, `build_custom_scorer` and the runtime scorer cache |
+| `configurable_automl_engine.common.custom_metrics` | `automl_contracts.custom_metrics` for `CustomMetricSpec`, `CustomMetricKind`, `ERR_CUSTOM_NAME_INVALID` | `validate_custom_metric_spec`, `natural_greater_is_better`, `build_custom_scorer` and the runtime scorer cache |
 | `configurable_automl_engine.trainer` | `automl_contracts.errors` for `TrainingError` | `ModelTrainer`, `train_model` |
 | `configurable_automl_engine.trainer_params` | `automl_contracts.errors` for `TrainingError` | The trainer parameter validation helpers |
 | `configurable_automl_engine.tuner` | `automl_contracts.definitions` or the root for `WORST_SCORE_THRESHOLD` | `optimize`, `OptimizeResult`, `TrialStats`, the HPO exceptions, `HPO_WORST_SCORE` |
 | `configurable_automl_engine.preprocessing` | `automl_contracts.definitions` or the root for `EncodingStrategy` | Runtime transformers and preprocessing helpers |
-| `configurable_automl_engine.training_engine` | No contract replacement | `train_best_model`, `execute_phases` |
+| `configurable_automl_engine.training_engine` | No contract replacement | `train_best_model` |
 | `configurable_automl_engine.training_engine.thread_pool` | No contract replacement | `run_parallel`, `run_parallel_outcomes` |
-| `configurable_automl_engine.training_engine.component` | No contract replacement | `train_best_model`, `execute_phases`, the deprecated read-only `last_experiment_result` alias |
+| `configurable_automl_engine.training_engine.component` | No contract replacement | `train_best_model`, `execute_phases` |
 | `configurable_automl_engine.training_engine.result_registry` | No contract replacement | `publish_experiment_result`, `get_last_experiment_result`, `get_experiment_result_owned_by`, `clear_experiment_result` |
 | `configurable_automl_engine.training_engine.experiment_facade` | No contract replacement | `AutoMLExperiment`, `ExperimentNotRunError` |
 | `configurable_automl_engine.explain` | No contract replacement | `explain_permutation_importance`, `explain_shap`, `aggregate_to_original_features`, `render_importance_markdown` |
@@ -1718,7 +1717,9 @@ the engine but is not a documented public entry point.
 
 Re-export policy:
 
-- all old documented paths stay importable during the `0.x` contract line;
+- the engine re-exports the contract symbols named in the migration matrix;
+  import every other contract symbol from `automl_contracts` or the defining
+  submodule;
 - classes, enums and exceptions are the same objects (`is`); aliases and
   constants have equal values and types;
 - direct imports from `training_engine.config.*` are de facto test paths, not
@@ -1789,7 +1790,7 @@ keys are required and the run-dependent keys are `NotRequired`. See
 
 **Raises:** `TypeError` for unsupported config types; pydantic `ValidationError` (a subclass of `ValueError`) for structural config errors; `ValueError` for runtime config checks that need the installed environment (algorithm dependencies, hyperparameter compatibility, custom-metric imports and signatures, process/thread limits) and for unusable data (for example a missing or non-numeric target column); custom-metric runtime checks may raise a `pydantic_core.PydanticCustomError`; `RuntimeError` if no algorithm succeeds. The contract models alone perform only the structural part — see [Contracts package](#contracts-package-configurable-automl-contracts).
 
-**Experiment result.** Alongside the dict, the full run history is assembled into the `ExperimentResult` model (per-algorithm / per-phase records with raw and user-semantic scores, trial statistics, phase and run timings, the resolved validation settings, the circuit-breaker map, and the report sections) and published to the process-wide result registry (`configurable_automl_engine.training_engine.result_registry`) after every call — including a failed run (`status: "failed"` with the error message and the records of the completed phases). The registry hides the hand-off state behind explicit functions: `get_last_experiment_result()` returns the latest result for a normal caller. The `AutoMLExperiment` facade passes its private `run_token` into `train_best_model` and reads only the result stamped with that token through `get_experiment_result_owned_by(token)`; a stranger's result never matches. The `component.last_experiment_result` attribute is a deprecated read-only alias of `get_last_experiment_result()`; new code should call the registry API. `clear_experiment_result()` resets the slot (test isolation). The model is a pure serializable Pydantic model (`ExperimentResult.to_json()` / `ExperimentResult.from_json()`); the winner, its user-semantic score and the params are taken from the same sources as the dict keys `algorithm` / `score` / `params`, so the two cannot diverge.
+**Experiment result.** Alongside the dict, the full run history is assembled into the `ExperimentResult` model (per-algorithm / per-phase records with raw and user-semantic scores, trial statistics, phase and run timings, the resolved validation settings, the circuit-breaker map, and the report sections) and published to the process-wide result registry (`configurable_automl_engine.training_engine.result_registry`) after every call — including a failed run (`status: "failed"` with the error message and the records of the completed phases). The registry hides the hand-off state behind explicit functions: `get_last_experiment_result()` returns the latest result for a normal caller. The `AutoMLExperiment` facade passes its private `run_token` into `train_best_model` and reads only the result stamped with that token through `get_experiment_result_owned_by(token)`; a stranger's result never matches. `clear_experiment_result()` resets the slot (test isolation). The model is a pure serializable Pydantic model (`ExperimentResult.to_json()` / `ExperimentResult.from_json()`); the winner, its user-semantic score and the params are taken from the same sources as the dict keys `algorithm` / `score` / `params`, so the two cannot diverge.
 
 ```python
 from configurable_automl_engine import train_best_model

@@ -39,10 +39,8 @@ from automl_contracts.preprocessing import (
     scaling_type,
 )
 
-from configurable_automl_engine.models import (
-    AVAILABLE_ALGORITHMS,
-    resolve_algorithm_name,
-)
+from configurable_automl_engine.common.definitions import AVAILABLE_ALGORITHMS
+from configurable_automl_engine.models import resolve_algorithm_name
 
 
 def log_tree_class_scaling_ineffective(

@@ -70,11 +70,6 @@ from configurable_automl_engine.common.types import (
 from configurable_automl_engine.feature_selection import (
     FeatureSelectionCfg,
 )
-
-# Re-exported: the documented import path of the isotonic data adapter.
-from configurable_automl_engine.isotonic import (
-    IsotonicDataTransformer as IsotonicDataTransformer,
-)
 from configurable_automl_engine.preprocessing import validate_target_for_transform
 from configurable_automl_engine.preprocessing_presets import (
     PreprocessingPreset,
