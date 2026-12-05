@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging as _logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import cast
 
 import numpy as np
@@ -35,6 +36,36 @@ log = _logging.getLogger(__name__)
 
 #: A per-repeat evaluator: (repeat index, repeat seed, repeat OOF buffer) -> score.
 RepeatScorer = Callable[[int, int | None, Array | None], float]
+
+
+@dataclass(frozen=True, slots=True)
+class RepeatScores:
+    """The per-repeat scores of one evaluation and their aggregate.
+
+    The value object returned by ``run_repeat_scores`` (and by the trial
+    evaluators that drive it): the repeat loop reports its results through the
+    return value instead of writing into caller-owned collectors.
+
+    Attributes:
+        aggregated: The aggregate over the repeats (``median`` by default,
+            ``mean`` for the mean policy). ``HPO_WORST_SCORE`` when every
+            repeat was penalized for a non-finite score.
+        scores: The per-repeat scores in repeat order (``HPO_WORST_SCORE`` for
+            a repeat penalized for a non-finite score). Empty for a
+            single-repeat evaluation — the per-repeat diagnostics are only
+            recorded when there is more than one repeat.
+        success: One flag per repeat — ``True`` only for a repeat that
+            produced a finite score. The OOF row of a failed/non-finite
+            repeat must not enter BBC-CV. Empty for a single-repeat
+            evaluation.
+        n_failed: The number of repeats whose evaluation raised a non-fatal
+            ``ValueError``.
+    """
+
+    aggregated: float
+    scores: tuple[float, ...] = ()
+    success: tuple[bool, ...] = ()
+    n_failed: int = 0
 
 
 def plan_repeats(
@@ -173,9 +204,7 @@ def run_repeat_scores(
     oof_out: Array | None,
     split_aggregation: str,
     all_failed_message: str,
-    scores_out: list[float] | None = None,
-    mask_out: list[bool] | None = None,
-) -> float:
+) -> RepeatScores:
     """Evaluate every repeat and aggregate the per-repeat scores.
 
     A repeat whose evaluation raises a non-fatal ``ValueError`` (all folds of
@@ -189,19 +218,18 @@ def run_repeat_scores(
             evaluator call — the seeds fall back to ``random_state + r``).
         n_repeats: The number of repeats (``None`` — the plan's count).
         random_state: The base split seed of the run.
-        oof_out: The OOF buffer of the trial.
+        oof_out: The OOF buffer of the trial — fills ``oof_out`` in place
+            (one row per repeat, or a flat vector with one repeat).
         split_aggregation: ``'median'`` or ``'mean'``.
         all_failed_message: The error message of the all-repeats-failed path.
-        scores_out: An optional collector receiving the per-repeat scores
-            (the trial report / pruning diagnostics).
-        mask_out: An optional collector receiving one flag per repeat —
-            ``True`` only for a repeat that produced a finite score. The OOF
-            row of a failed/non-finite repeat must not enter BBC-CV.
 
     Returns:
-        The aggregated score (``HPO_WORST_SCORE`` when every repeat was
-        penalized for a non-finite score, a ``ValueError`` when every repeat
-        failed to evaluate).
+        RepeatScores: The per-repeat scores, their success flags, the failure
+            count and the aggregated score (``HPO_WORST_SCORE`` when every
+            repeat was penalized for a non-finite score).
+
+    Raises:
+        ValueError: If every repeat failed to evaluate.
     """
     scores: list[float] = []
     success: list[bool] = []
@@ -237,10 +265,6 @@ def run_repeat_scores(
         success.append(finite)
     if n_failed >= count:
         raise ValueError(all_failed_message)
-    if scores_out is not None:
-        scores_out.extend(scores)
-    if mask_out is not None:
-        mask_out.extend(success)
     if len(scores) > 1:
         log.info(
             "Multi-split trial score: repeats=%d, aggregation=%s, mean=%.6f, std=%.6f",
@@ -249,7 +273,12 @@ def run_repeat_scores(
             float(np.mean(scores)),
             float(np.std(scores)),
         )
-    return aggregate_split_scores(scores, split_aggregation)
+    return RepeatScores(
+        aggregated=aggregate_split_scores(scores, split_aggregation),
+        scores=tuple(scores),
+        success=tuple(success),
+        n_failed=n_failed,
+    )
 
 
 def phase_oof_matrix(

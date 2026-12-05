@@ -56,6 +56,9 @@ from configurable_automl_engine.preprocessing import validate_target_for_transfo
 from configurable_automl_engine.validation import make_cv, norm_val_method
 
 from .evaluation import (
+    FoldScoringSettings,
+    FoldSplitSettings,
+    RepeatSettings,
     _build_scorer,
     _phase_oof_matrix,
     score_trial,
@@ -495,13 +498,24 @@ class _OptimizeRunner:
             self.X,
             cast(Target, self.y),
             trial=trial,
-            validation=self.validation,
-            scorer=self.scorer,
+            split=FoldSplitSettings(
+                method=self.validation.method,
+                n_folds=self.validation.n_folds,
+                test_size=self.validation.test_size,
+                random_state=request.random_state,
+                validation=self.validation,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=self.scorer,
+                pool_metric=self.pool_metric,
+                algo_name=request.algo_name,
+                phase_name=request.phase_name or "",
+            ),
+            repeats=RepeatSettings(
+                n_repeats=self.validation.n_repeats,
+                split_aggregation=self.validation.split_aggregation,
+            ),
             pruning_active=self.pruning.active,
-            pool_metric=self.pool_metric,
-            random_state=request.random_state,
-            algo_name=request.algo_name,
-            phase_name=request.phase_name or "",
             collect_oof=request.collect_oof,
         )
         if result.oof is not None and result.value > WORST_SCORE_THRESHOLD:

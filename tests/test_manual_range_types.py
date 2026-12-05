@@ -33,6 +33,7 @@ from configurable_automl_engine.training_engine.config_runtime import (
 )
 from configurable_automl_engine.tuner import optimize
 from configurable_automl_engine.hpo.plans import PreprocessingPlan, SearchSpacePlan
+from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.hpo.search_space import (
     _normalize_space_dict,
     _warn_if_optimum_at_boundary,
@@ -1129,7 +1130,7 @@ def test_optimize_direct_dict_override_retypes_C(monkeypatch):
     )
     monkeypatch.setattr(
         "configurable_automl_engine.hpo.evaluation._evaluate_pooled_cv",
-        lambda *a, **kw: 0.5,
+        lambda *a, **kw: RepeatScores(aggregated=0.5),
     )
     monkeypatch.setattr(
         "configurable_automl_engine.hpo.evaluation.model_selection.cross_val_score",

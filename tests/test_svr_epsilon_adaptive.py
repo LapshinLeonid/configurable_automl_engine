@@ -21,6 +21,7 @@ import pytest
 from sklearn.linear_model import Ridge
 
 from configurable_automl_engine.hpo import runner as hpo_runner
+from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.hpo.default_spaces import (
     SVR_EPSILON_FALLBACK,
     SearchSpaceEntry,
@@ -177,7 +178,7 @@ def _mock_optimize_infra(
     )
     monkeypatch.setattr(
         "configurable_automl_engine.hpo.evaluation._evaluate_pooled_cv",
-        lambda *a, **kw: 0.5,
+        lambda *a, **kw: RepeatScores(aggregated=0.5),
     )
     # The additive-metric path (MAE and similar) still uses cross_val_score;
     # it is patched too so a metric change cannot break the helpers.

@@ -48,6 +48,9 @@ from configurable_automl_engine.common.metrics import (
 )
 from configurable_automl_engine.hpo import evaluation as hpo_evaluation
 from configurable_automl_engine.hpo.evaluation import (
+    FoldScoringSettings,
+    FoldSplitSettings,
+    RepeatSettings,
     _evaluate_pooled_cv,
     _score_holdout,
     score_trial,
@@ -90,6 +93,26 @@ def _data(n: int = 40, seed: int = 0) -> tuple[pd.DataFrame, pd.Series]:
 
 def _validation(X: pd.DataFrame, y: pd.Series, **kwargs):
     return plan_validation(X, y, HpoRequest(algo_name="ridge", **kwargs))
+
+
+def _settings(
+    validation, *, scorer, pool_metric: bool, random_state: int | None = 0
+) -> dict:
+    """Build the ``score_trial`` settings objects from a validation plan."""
+    return {
+        "split": FoldSplitSettings(
+            method=validation.method,
+            n_folds=validation.n_folds,
+            test_size=validation.test_size,
+            random_state=random_state,
+            validation=validation,
+        ),
+        "scoring": FoldScoringSettings(scorer=scorer, pool_metric=pool_metric),
+        "repeats": RepeatSettings(
+            n_repeats=validation.n_repeats,
+            split_aggregation=validation.split_aggregation,
+        ),
+    }
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -238,11 +261,12 @@ def test_score_trial_pooled_fold_nan_predictions_worst_score():
         X,
         y,
         trial=MagicMock(),
-        validation=validation,
-        scorer=get_scorer_object("rmse"),
+        **_settings(
+            validation,
+            scorer=get_scorer_object("rmse"),
+            pool_metric=True,
+        ),
         pruning_active=False,
-        pool_metric=True,
-        random_state=0,
     )
     assert result.value == HPO_WORST_SCORE
 
@@ -259,11 +283,12 @@ def test_score_trial_holdout_nan_predictions_raise():
             X,
             y,
             trial=MagicMock(),
-            validation=validation,
-            scorer=get_scorer_object("rmse"),
+            **_settings(
+                validation,
+                scorer=get_scorer_object("rmse"),
+                pool_metric=True,
+            ),
             pruning_active=False,
-            pool_metric=True,
-            random_state=0,
             collect_oof=True,
         )
 
@@ -281,10 +306,16 @@ def test_score_trial_holdout_partial_nan_predictions_raise():
             _ConstRegressor(value=1.0, nan_condition=lambda Xa: Xa[:, 0] > 0),
             X,
             y,
-            validation,
-            get_scorer_object("rmse"),
-            0,
-            None,
+            split=FoldSplitSettings(
+                method=validation.method,
+                n_folds=validation.n_folds,
+                test_size=validation.test_size,
+                random_state=0,
+                validation=validation,
+            ),
+            scoring=FoldScoringSettings(scorer=get_scorer_object("rmse")),
+            repeats=RepeatSettings(),
+            oof_out=None,
         )
 
 
@@ -297,11 +328,12 @@ def test_score_trial_holdout_finite_predictions_pass():
         X,
         y,
         trial=MagicMock(),
-        validation=validation,
-        scorer=get_scorer_object("rmse"),
+        **_settings(
+            validation,
+            scorer=get_scorer_object("rmse"),
+            pool_metric=True,
+        ),
         pruning_active=False,
-        pool_metric=True,
-        random_state=0,
     )
     # RMSE of the constant 0.0 against the HOLD-OUT rows only (the same
     # split the scorer ran on — recompute it via the resolved plan).
@@ -347,13 +379,16 @@ def test_evaluate_pooled_cv_inf_predictions_penalize(caplog):
             InfOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=get_scorer_object("rmse"),
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(scorer=get_scorer_object("rmse")),
+            repeats=RepeatSettings(),
         )
-    assert np.isnan(pooled)
+    assert np.isnan(pooled.aggregated)
     assert "non-finite predictions" in caplog.text
 
 
@@ -368,10 +403,16 @@ def test_holdout_oof_buffer_not_written_on_nan(caplog):
             _ConstRegressor(value=1.0, nan_condition=lambda Xa: Xa[:, 0] > 0),
             X,
             y,
-            validation,
-            get_scorer_object("rmse"),
-            0,
-            oof,
+            split=FoldSplitSettings(
+                method=validation.method,
+                n_folds=validation.n_folds,
+                test_size=validation.test_size,
+                random_state=0,
+                validation=validation,
+            ),
+            scoring=FoldScoringSettings(scorer=get_scorer_object("rmse")),
+            repeats=RepeatSettings(),
+            oof_out=oof,
         )
     # Nothing was written: the buffer stays all-NaN.
     assert not np.isfinite(oof).any()

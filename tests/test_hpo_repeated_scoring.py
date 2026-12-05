@@ -20,7 +20,14 @@ from sklearn.linear_model import Ridge
 
 from configurable_automl_engine.common.metrics import bbc_cv_score, get_scorer_object
 from configurable_automl_engine.hpo import evaluation
-from configurable_automl_engine.hpo.evaluation import _phase_oof_matrix, score_trial
+from configurable_automl_engine.hpo.evaluation import (
+    FoldScoringSettings,
+    FoldSplitSettings,
+    ReportSettings,
+    RepeatSettings,
+    _phase_oof_matrix,
+    score_trial,
+)
 from configurable_automl_engine.hpo.plans import ValidationPlan
 from configurable_automl_engine.hpo.repeats import run_repeat_scores
 from configurable_automl_engine.hpo.request import HpoRequest
@@ -41,6 +48,37 @@ def _data(n: int = 48) -> tuple[pd.DataFrame, pd.Series]:
 def _plan(**kwargs) -> ValidationPlan:
     X, y = _data()
     return plan_validation(X, y, HpoRequest(algo_name="ridge", **kwargs))
+
+
+def _settings(
+    plan: ValidationPlan,
+    *,
+    random_state: int | None,
+    scorer,
+    pool_metric: bool = False,
+    algo_name: str = "",
+    phase_name: str = "",
+) -> dict:
+    """Build the ``score_trial`` settings objects from a validation plan."""
+    return {
+        "split": FoldSplitSettings(
+            method=plan.method,
+            n_folds=plan.n_folds,
+            test_size=plan.test_size,
+            random_state=random_state,
+            validation=plan,
+        ),
+        "scoring": FoldScoringSettings(
+            scorer=scorer,
+            pool_metric=pool_metric,
+            algo_name=algo_name,
+            phase_name=phase_name,
+        ),
+        "repeats": RepeatSettings(
+            n_repeats=plan.n_repeats,
+            split_aggregation=plan.split_aggregation,
+        ),
+    }
 
 
 def test_plan_validation_builds_repeat_seeds() -> None:
@@ -88,11 +126,12 @@ def test_score_trial_keeps_one_oof_vector_per_repeat() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=plan,
-        scorer=get_scorer_object("r2"),
+        **_settings(
+            plan,
+            random_state=plan.repeat_seeds[0],
+            scorer=get_scorer_object("r2"),
+        ),
         pruning_active=False,
-        pool_metric=False,
-        random_state=plan.repeat_seeds[0],
         collect_oof=True,
     )
 
@@ -110,11 +149,12 @@ def test_score_trial_is_deterministic_for_repeats() -> None:
     plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2, random_state=5)
     kwargs = {
         "trial": FixedTrial({}),
-        "validation": plan,
-        "scorer": get_scorer_object("neg_mean_absolute_error"),
+        **_settings(
+            plan,
+            random_state=5,
+            scorer=get_scorer_object("neg_mean_absolute_error"),
+        ),
         "pruning_active": False,
-        "pool_metric": False,
-        "random_state": 5,
         "collect_oof": True,
     }
     first = score_trial(Ridge(alpha=0.7), X, y, **kwargs)
@@ -146,8 +186,11 @@ def test_run_repeat_scores_median_and_mean() -> None:
         **common,
     )
 
-    assert median == pytest.approx(0.5)
-    assert mean == pytest.approx(0.5)
+    assert median.aggregated == pytest.approx(0.5)
+    assert mean.aggregated == pytest.approx(0.5)
+    assert median.scores == (0.1, 0.9, 0.5)
+    assert median.success == (True, True, True)
+    assert median.n_failed == 0
 
 
 def test_non_finite_repeat_is_penalized_not_fatal(
@@ -156,9 +199,8 @@ def test_non_finite_repeat_is_penalized_not_fatal(
     plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=3)
     values = {0: 0.8, 1: float("nan"), 2: 0.6}
 
-    mask: list[bool] = []
     with caplog.at_level(logging.WARNING):
-        value = run_repeat_scores(
+        result = run_repeat_scores(
             lambda r, _seed, _oof: values[r],
             validation=plan,
             n_repeats=3,
@@ -166,17 +208,17 @@ def test_non_finite_repeat_is_penalized_not_fatal(
             oof_out=None,
             split_aggregation="median",
             all_failed_message="all failed",
-            mask_out=mask,
         )
 
-    assert value == pytest.approx(0.6)
-    assert mask == [True, False, True]
+    assert result.aggregated == pytest.approx(0.6)
+    assert result.success == (True, False, True)
+    assert result.n_failed == 0
     assert "non-finite score" in caplog.text
 
 
 def test_all_non_finite_repeats_give_worst_score() -> None:
     plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=2)
-    value = run_repeat_scores(
+    result = run_repeat_scores(
         lambda _r, _seed, _oof: float("nan"),
         validation=plan,
         n_repeats=2,
@@ -186,7 +228,9 @@ def test_all_non_finite_repeats_give_worst_score() -> None:
         all_failed_message="all failed",
     )
 
-    assert value == HPO_WORST_SCORE
+    assert result.aggregated == HPO_WORST_SCORE
+    assert result.scores == (HPO_WORST_SCORE, HPO_WORST_SCORE)
+    assert result.success == (False, False)
 
 
 def test_one_failed_repeat_is_penalized_all_failed_raise() -> None:
@@ -197,9 +241,7 @@ def test_one_failed_repeat_is_penalized_all_failed_raise() -> None:
             raise ValueError("all folds failed")
         return 0.4
 
-    mask: list[bool] = []
-    scores: list[float] = []
-    value = run_repeat_scores(
+    result = run_repeat_scores(
         fail_on_first,
         validation=plan,
         n_repeats=2,
@@ -207,12 +249,11 @@ def test_one_failed_repeat_is_penalized_all_failed_raise() -> None:
         oof_out=None,
         split_aggregation="median",
         all_failed_message="all failed",
-        scores_out=scores,
-        mask_out=mask,
     )
-    assert value != HPO_WORST_SCORE
-    assert mask == [False, True]
-    assert scores[1] == pytest.approx(0.4)
+    assert result.aggregated != HPO_WORST_SCORE
+    assert result.success == (False, True)
+    assert result.n_failed == 1
+    assert result.scores[1] == pytest.approx(0.4)
 
     def always_fail(_repeat_index: int, _seed, _oof) -> float:
         raise ValueError("all folds failed")
@@ -286,11 +327,8 @@ def test_failed_repeat_oof_row_is_dropped_and_bbc_computes() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=plan,
-        scorer=flaky_scorer,
+        **_settings(plan, random_state=5, scorer=flaky_scorer),
         pruning_active=False,
-        pool_metric=False,
-        random_state=5,
         collect_oof=True,
     )
 
@@ -318,11 +356,12 @@ def test_repeated_holdout_scores_each_repeat() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=plan,
-        scorer=get_scorer_object("neg_mean_absolute_error"),
+        **_settings(
+            plan,
+            random_state=11,
+            scorer=get_scorer_object("neg_mean_absolute_error"),
+        ),
         pruning_active=False,
-        pool_metric=False,
-        random_state=11,
         collect_oof=True,
     )
 
@@ -341,11 +380,10 @@ def test_repeated_pooled_path_keeps_all_oof_rows() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=plan,
-        scorer=get_scorer_object("r2"),
+        **_settings(
+            plan, random_state=7, scorer=get_scorer_object("r2"), pool_metric=True
+        ),
         pruning_active=False,
-        pool_metric=True,
-        random_state=7,
         collect_oof=True,
     )
 
@@ -365,11 +403,12 @@ def test_repeated_pruning_path_reports_steps_per_repeat() -> None:
         X,
         y,
         trial=trial,
-        validation=plan,
-        scorer=get_scorer_object("neg_mean_absolute_error"),
+        **_settings(
+            plan,
+            random_state=9,
+            scorer=get_scorer_object("neg_mean_absolute_error"),
+        ),
         pruning_active=True,
-        pool_metric=False,
-        random_state=9,
         collect_oof=True,
     )
 
@@ -389,11 +428,8 @@ def test_one_repeat_matches_the_classic_fold_mean() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=plan,
-        scorer=scorer,
+        **_settings(plan, random_state=42, scorer=scorer),
         pruning_active=False,
-        pool_metric=False,
-        random_state=42,
         collect_oof=False,
     )
     expected = float(
@@ -431,3 +467,153 @@ def test_repeat_diagnostics_reach_trial_user_attrs() -> None:
     assert len(attrs["repeat_scores"]) == 2
     assert attrs["repeat_mean"] == pytest.approx(np.mean(attrs["repeat_scores"]))
     assert attrs["repeat_std"] == pytest.approx(np.std(attrs["repeat_scores"]))
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  Characterization tests (fixed seed) — lock the fold/repeat behaviour
+# ──────────────────────────────────────────────────────────────────────────────
+
+# The exact per-fold scores and OOF predictions of ``Ridge(alpha=0.5)`` on the
+# ``_data(48)`` frame with a 3-fold split seeded by 7. They pin the fold loop
+# behaviour across the parameter-object refactor.
+_CHAR_FOLD_SCORES = (-0.05292369312265609, -0.05649846035702399, -0.040870393582529634)
+_CHAR_EVAL_VALUE = -0.050097515687403234
+_CHAR_OOF = np.array(
+    [
+        3.8361131454354367,
+        -6.122526328841267,
+        1.031648340759006,
+        -0.20558848780958708,
+        -1.454550084761394,
+        -0.9803745294641646,
+        -3.7554085910126185,
+        0.31865999822814217,
+        -1.9234010426323036,
+        8.968736653166618,
+        -0.2116922433528788,
+        -1.1613876927547824,
+        1.048041916169167,
+        -1.3600768341209046,
+        -1.1321192920094805,
+        -1.4961058779136276,
+        2.933404973811397,
+        0.4477424024626441,
+        1.2156746851760678,
+        -1.514208458431137,
+        2.189240122770337,
+        3.5341757700669225,
+        0.775211626755439,
+        -0.39159647500302164,
+        -1.9042369534517292,
+        2.245745048278096,
+        3.492112086868012,
+        0.4974877890556041,
+        -1.8447994662513707,
+        2.022385723145263,
+        -1.3726812142012668,
+        1.1045699589510227,
+        0.11149316875165094,
+        0.42740175966801536,
+        -0.5393786961106867,
+        0.22253533681507967,
+        -5.91171882450029,
+        2.656783497198468,
+        -1.100940291118762,
+        -2.505653123530978,
+        -0.7798436480257613,
+        2.806106595561023,
+        -0.2845859856848928,
+        -1.795877305313609,
+        -0.14874891413650407,
+        -0.6551516916672365,
+        4.013183449282604,
+        3.1817909273272384,
+    ]
+)
+
+
+def test_characterizing_intermediate_folds_exact() -> None:
+    """``_run_intermediate_folds`` produces the exact folds, OOF and counters."""
+    from configurable_automl_engine.hpo.evaluation import _run_intermediate_folds
+
+    X, y = _data(48)
+    scorer = get_scorer_object("neg_mean_absolute_error")
+    trial = MagicMock()
+    trial.number = 0
+    trial.should_prune.return_value = False
+    oof = np.full(len(X), np.nan, dtype=float)
+
+    outcome = _run_intermediate_folds(
+        Ridge(alpha=0.5),
+        X,
+        y,
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=3,
+            test_size=0.2,
+            random_state=7,
+        ),
+        scoring=FoldScoringSettings(scorer=scorer),
+        report=ReportSettings(trial=trial),
+        oof_out=oof,
+    )
+
+    np.testing.assert_allclose(outcome.fold_scores, _CHAR_FOLD_SCORES, rtol=1e-9)
+    np.testing.assert_allclose(oof, _CHAR_OOF, rtol=1e-9)
+    assert outcome.n_folds_total == 3
+    assert outcome.n_failed_folds == 0
+    assert not np.isnan(oof).any()
+
+
+def test_characterizing_intermediate_reports_exact() -> None:
+    """``_evaluate_with_intermediate_reports`` returns the exact fold mean."""
+    from configurable_automl_engine.hpo.evaluation import (
+        _evaluate_with_intermediate_reports,
+    )
+
+    X, y = _data(48)
+    scorer = get_scorer_object("neg_mean_absolute_error")
+    trial = MagicMock()
+    trial.number = 0
+    trial.should_prune.return_value = False
+    oof = np.full(len(X), np.nan, dtype=float)
+
+    result = _evaluate_with_intermediate_reports(
+        Ridge(alpha=0.5),
+        X,
+        y,
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=3,
+            test_size=0.2,
+            random_state=7,
+        ),
+        scoring=FoldScoringSettings(scorer=scorer, algo_name="ridge", phase_name="p"),
+        report=ReportSettings(trial=trial),
+        repeats=RepeatSettings(),
+        oof_out=oof,
+    )
+
+    assert result.aggregated == pytest.approx(_CHAR_EVAL_VALUE, rel=1e-9)
+    np.testing.assert_allclose(oof, _CHAR_OOF, rtol=1e-9)
+
+
+def test_characterizing_run_repeat_scores_exact() -> None:
+    """``run_repeat_scores`` aggregates and reports the exact per-repeat values."""
+    plan = _plan(validation_strategy="k_fold", n_folds=3, n_repeats=3, random_state=11)
+    values = {0: 0.1, 1: 0.9, 2: 0.5}
+
+    result = run_repeat_scores(
+        lambda repeat_index, _seed, _oof: values[repeat_index],
+        validation=plan,
+        n_repeats=3,
+        random_state=11,
+        oof_out=None,
+        split_aggregation="median",
+        all_failed_message="all failed",
+    )
+
+    assert result.aggregated == pytest.approx(0.5)
+    assert result.scores == (0.1, 0.9, 0.5)
+    assert result.success == (True, True, True)
+    assert result.n_failed == 0

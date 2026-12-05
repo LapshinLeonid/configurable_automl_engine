@@ -22,6 +22,9 @@ from sklearn.utils.validation import check_is_fitted
 from configurable_automl_engine.hpo.complexity_guard import ComplexityGuardConfig
 from configurable_automl_engine.hpo.default_spaces import SearchSpaceEntry
 from configurable_automl_engine.hpo.evaluation import (
+    FoldScoringSettings,
+    FoldSplitSettings,
+    RepeatSettings,
     _build_scorer,
     _phase_oof_matrix,
     score_trial,
@@ -104,6 +107,26 @@ def _numeric_frame(n: int = 30, seed: int = 1) -> tuple[pd.DataFrame, pd.Series]
 
 def _validation(X: pd.DataFrame, y: pd.Series, **kwargs) -> ValidationPlan:
     return plan_validation(X, y, HpoRequest(algo_name="ridge", **kwargs))
+
+
+def _trial_settings(
+    validation: ValidationPlan, *, scorer, pool_metric: bool, random_state: int | None
+) -> dict:
+    """Build the ``score_trial`` settings objects from a validation plan."""
+    return {
+        "split": FoldSplitSettings(
+            method=validation.method,
+            n_folds=validation.n_folds,
+            test_size=validation.test_size,
+            random_state=random_state,
+            validation=validation,
+        ),
+        "scoring": FoldScoringSettings(scorer=scorer, pool_metric=pool_metric),
+        "repeats": RepeatSettings(
+            n_repeats=validation.n_repeats,
+            split_aggregation=validation.split_aggregation,
+        ),
+    }
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -589,11 +612,13 @@ def test_score_trial_is_pure(metric: str, kwargs: dict, collect_oof: bool) -> No
         X,
         y,
         trial=FixedTrial({}),
-        validation=validation,
-        scorer=_build_scorer(metric),
+        **_trial_settings(
+            validation,
+            scorer=_build_scorer(metric),
+            pool_metric=is_non_additive_metric(metric),
+            random_state=0,
+        ),
         pruning_active=False,
-        pool_metric=is_non_additive_metric(metric),
-        random_state=0,
         collect_oof=collect_oof,
     )
 
@@ -619,11 +644,10 @@ def test_score_trial_non_finite_value_becomes_worst_score() -> None:
         X,
         y,
         trial=FixedTrial({}),
-        validation=validation,
-        scorer=nan_scorer,
+        **_trial_settings(
+            validation, scorer=nan_scorer, pool_metric=False, random_state=0
+        ),
         pruning_active=False,
-        pool_metric=False,
-        random_state=0,
     )
     assert result.value == HPO_WORST_SCORE
 

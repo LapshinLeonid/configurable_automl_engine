@@ -48,6 +48,7 @@ from configurable_automl_engine.oversampling import DataOversampler
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.tuner import HPO_WORST_SCORE, HyperoptError, optimize
 from configurable_automl_engine.hpo.evaluation import _build_scorer
+from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.hpo.search_space import _apply_dynamic_space
 from configurable_automl_engine.hpo.trial_pipeline import _missing_indicator_enabled
 
@@ -827,7 +828,7 @@ def test_optimize_sklearn_non_additive_metrics_use_pooled_path(metric):
     space = {"ridge": lambda t: {"alpha": 0.1}}
 
     with patch.object(hpo_evaluation, "_evaluate_pooled_cv") as mock_pooled:
-        mock_pooled.return_value = 0.5
+        mock_pooled.return_value = RepeatScores(aggregated=0.5)
         opt_res = optimize(
             "ridge",
             X,
@@ -915,7 +916,7 @@ class TestTunerObjective:
             # 1. We are in the k-fold branch
             mock_make_cv.return_value = ("k_fold", MagicMock(), None)
             # 2. The pooled evaluation returns something
-            mock_cv.return_value = 0.5
+            mock_cv.return_value = RepeatScores(aggregated=0.5)
             # 3. CRITICAL POINT: Any number is NOT finite
             mock_finite.return_value = False
 
@@ -945,7 +946,7 @@ class TestTunerObjective:
         with (
             patch(
                 "configurable_automl_engine.hpo.evaluation._evaluate_pooled_cv",
-                return_value=np.nan,
+                return_value=RepeatScores(aggregated=np.nan),
             ),
             patch("configurable_automl_engine.hpo.runner.create_model"),
             patch("configurable_automl_engine.hpo.runner._build_scorer"),
@@ -1012,7 +1013,7 @@ class TestTunerObjective:
                 RuntimeError("fatal failure"),
                 RuntimeError("fatal failure"),
                 RuntimeError("fatal failure"),
-                0.85,
+                RepeatScores(aggregated=0.85),
             ]
 
             opt_res = optimize(
@@ -1200,7 +1201,7 @@ class TestTunerObjective:
                 RuntimeError("fatal failure"),  # trial 4
                 RuntimeError("fatal failure"),  # trial 5
                 RuntimeError("fatal failure"),  # trial 6
-                0.85,  # trial 7
+                RepeatScores(aggregated=0.85),  # trial 7
             ]
 
             opt_res = optimize(
@@ -1250,7 +1251,7 @@ class TestTunerObjective:
                 RuntimeError("fatal failure"),  # trial 5
                 RuntimeError("fatal failure"),  # trial 6
                 RuntimeError("fatal failure"),  # trial 7
-                0.85,  # trial 8
+                RepeatScores(aggregated=0.85),  # trial 8
             ]
 
             opt_res = optimize(

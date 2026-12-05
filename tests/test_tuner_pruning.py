@@ -34,6 +34,10 @@ from configurable_automl_engine.common.metrics import get_scorer_object
 from configurable_automl_engine.hpo import evaluation as hpo_evaluation
 from configurable_automl_engine.hpo import runner as hpo_runner
 from configurable_automl_engine.hpo.evaluation import (
+    FoldScoringSettings,
+    FoldSplitSettings,
+    ReportSettings,
+    RepeatSettings,
     _evaluate_pooled_cv,
     _evaluate_with_intermediate_reports,
 )
@@ -41,6 +45,7 @@ from configurable_automl_engine.hpo.pruning import (
     _build_pruner,
     _normalize_pruning_config,
 )
+from configurable_automl_engine.hpo.repeats import RepeatScores
 from configurable_automl_engine.tuner import HPO_WORST_SCORE, HyperoptError, optimize
 
 
@@ -165,16 +170,24 @@ def test_evaluate_with_intermediate_reports_publishes_and_prunes():
 
     with pytest.raises(optuna.TrialPruned):
         _evaluate_with_intermediate_reports(
-            trial,
             model,
             X,
             y,
-            method="k_fold",
-            n_folds=3,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=3,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
 
     # The cumulative mean is published on each fold (steps starting from 1).
     assert trial.report.call_count == 2
@@ -197,16 +210,24 @@ def test_evaluate_with_intermediate_reports_returns_mean():
     y = pd.Series(np.random.rand(30))
 
     score = _evaluate_with_intermediate_reports(
-        trial,
         model,
         X,
         y,
-        method="k_fold",
-        n_folds=3,
-        test_size=0.2,
-        random_state=42,
-        scorer=scorer,
-    )
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=3,
+            test_size=0.2,
+            random_state=42,
+        ),
+        scoring=FoldScoringSettings(
+            scorer=scorer,
+            pool_metric=False,
+            algo_name="",
+            phase_name="",
+        ),
+        report=ReportSettings(trial=trial, step_offset=0),
+        repeats=RepeatSettings(),
+    ).aggregated
     assert score == pytest.approx(0.7)
     assert trial.report.call_count == 3
 
@@ -259,12 +280,20 @@ def test_evaluate_pooled_cv_returns_pooled_value():
         ConstantPred(),
         X,
         y,
-        method="k_fold",
-        n_folds=4,
-        test_size=0.2,
-        random_state=42,
-        scorer=counting,
-    )
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=4,
+            test_size=0.2,
+            random_state=42,
+        ),
+        scoring=FoldScoringSettings(
+            scorer=counting,
+            pool_metric=False,
+            algo_name="",
+            phase_name="",
+        ),
+        repeats=RepeatSettings(),
+    ).aggregated
     # The per-fold scorer is never invoked on the common path (lazy fallback).
     assert counting.calls == 0
     expected = float(
@@ -311,12 +340,20 @@ def test_evaluate_pooled_cv_penalizes_non_finite_predictions(caplog):
             NaNOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The trial completes but with the NaN estimate (worst outcome): the
     # caller turns it into HPO_WORST_SCORE. A warning about the penalized
     # fold is logged.
@@ -348,12 +385,20 @@ def test_evaluate_pooled_cv_fallback_on_unpoolable_scorer():
         FakeModel(),
         X,
         y,
-        method="k_fold",
-        n_folds=4,
-        test_size=0.2,
-        random_state=42,
-        scorer=LambdaScorer(),
-    )
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=4,
+            test_size=0.2,
+            random_state=42,
+        ),
+        scoring=FoldScoringSettings(
+            scorer=LambdaScorer(),
+            pool_metric=False,
+            algo_name="",
+            phase_name="",
+        ),
+        repeats=RepeatSettings(),
+    ).aggregated
     assert pooled == pytest.approx(0.7)
 
 
@@ -392,28 +437,40 @@ def test_evaluate_pooled_cv_fallback_warns_once_per_algo_phase(
                 FakeModel(),
                 X,
                 y,
-                method="k_fold",
-                n_folds=4,
-                test_size=0.2,
-                random_state=42,
-                scorer=LambdaScorer(),
-                algo_name="ridge",
-                phase_name="coarse",
-            )
+                split=FoldSplitSettings(
+                    method="k_fold",
+                    n_folds=4,
+                    test_size=0.2,
+                    random_state=42,
+                ),
+                scoring=FoldScoringSettings(
+                    scorer=LambdaScorer(),
+                    pool_metric=False,
+                    algo_name="ridge",
+                    phase_name="coarse",
+                ),
+                repeats=RepeatSettings(),
+            ).aggregated
             assert pooled == pytest.approx(0.7)
         # A different phase triggers the WARNING again.
         assert _evaluate_pooled_cv(
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=LambdaScorer(),
-            algo_name="ridge",
-            phase_name="refine",
-        ) == pytest.approx(0.7)
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=LambdaScorer(),
+                pool_metric=False,
+                algo_name="ridge",
+                phase_name="refine",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated == pytest.approx(0.7)
 
     assert caplog.text.count("Pooled evaluation of the metric is not available") == 2
     assert "ridge" in caplog.text
@@ -440,14 +497,20 @@ def test_evaluate_pooled_cv_fallback_no_warning_on_pooled_path(caplog):
             ConstantPred(),
             X,
             y,
-            method="k_fold",
-            n_folds=3,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            algo_name="ridge",
-            phase_name="coarse",
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=3,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="ridge",
+                phase_name="coarse",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
         assert np.isfinite(pooled)
     assert "Pooled evaluation of the metric is not available" not in caplog.text
 
@@ -503,14 +566,20 @@ def test_evaluate_pooled_cv_poolable_scorer_raising_on_pooled_vector_warns(
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=RaisingPooledScorer(),
-            algo_name="ridge",
-            phase_name="coarse",
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=RaisingPooledScorer(),
+                pool_metric=False,
+                algo_name="ridge",
+                phase_name="coarse",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The per-fold mean is returned: each per-fold pair is pooled through the
     # sign-applied raw metric (-mean(0.7) = -0.7 for every fold).
     assert pooled == pytest.approx(-0.7)
@@ -554,19 +623,24 @@ def test_evaluate_with_intermediate_reports_pooled_masks_nan_steps(caplog):
     scorer = get_scorer_object("r2")
     with caplog.at_level(logging.WARNING):
         _evaluate_with_intermediate_reports(
-            trial,
             LinearModel(),
             X,
             y,
-            method="loo",
-            n_folds=5,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            pool_metric=True,
-            algo_name="ridge",
-            phase_name="coarse",
-        )
+            split=FoldSplitSettings(
+                method="loo",
+                n_folds=5,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=True,
+                algo_name="ridge",
+                phase_name="coarse",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The first 1-row LOO step has an undefined pooled r2 (NaN) and must NOT
     # be published; the remaining steps (>= 2 accumulated pairs) are finite.
     steps = [call.kwargs["step"] for call in trial.report.call_args_list]
@@ -605,17 +679,24 @@ def test_evaluate_with_intermediate_reports_pooled_publishes_finite_steps():
 
     scorer = get_scorer_object("r2")
     _evaluate_with_intermediate_reports(
-        trial,
         LinearModel(),
         X,
         y,
-        method="k_fold",
-        n_folds=4,
-        test_size=0.2,
-        random_state=42,
-        scorer=scorer,
-        pool_metric=True,
-    )
+        split=FoldSplitSettings(
+            method="k_fold",
+            n_folds=4,
+            test_size=0.2,
+            random_state=42,
+        ),
+        scoring=FoldScoringSettings(
+            scorer=scorer,
+            pool_metric=True,
+            algo_name="",
+            phase_name="",
+        ),
+        report=ReportSettings(trial=trial, step_offset=0),
+        repeats=RepeatSettings(),
+    ).aggregated
     # 4 folds → 4 published steps (all finite for k_fold).
     assert trial.report.call_count == 4
     steps = [call.kwargs["step"] for call in trial.report.call_args_list]
@@ -658,19 +739,24 @@ def test_evaluate_with_intermediate_reports_fallback_warns_once(caplog):
     with caplog.at_level(logging.WARNING):
         for _ in range(2):
             pooled = _evaluate_with_intermediate_reports(
-                trial,
                 FakeModel(),
                 X,
                 y,
-                method="k_fold",
-                n_folds=3,
-                test_size=0.2,
-                random_state=42,
-                scorer=LambdaScorer(),
-                pool_metric=True,
-                algo_name="ridge",
-                phase_name="coarse",
-            )
+                split=FoldSplitSettings(
+                    method="k_fold",
+                    n_folds=3,
+                    test_size=0.2,
+                    random_state=42,
+                ),
+                scoring=FoldScoringSettings(
+                    scorer=LambdaScorer(),
+                    pool_metric=True,
+                    algo_name="ridge",
+                    phase_name="coarse",
+                ),
+                report=ReportSettings(trial=trial, step_offset=0),
+                repeats=RepeatSettings(),
+            ).aggregated
             assert pooled == pytest.approx(0.7)
     assert caplog.text.count("Pooled evaluation of the metric is not available") == 1
 
@@ -713,19 +799,24 @@ def test_evaluate_with_intermediate_reports_per_fold_fallback_scorer_raises(
     metrics_mod.reset_pooled_fallback_warnings()
     with caplog.at_level(logging.WARNING):
         result = _evaluate_with_intermediate_reports(
-            trial,
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=3,
-            test_size=0.2,
-            random_state=42,
-            scorer=ExplodingScorer(),
-            pool_metric=True,
-            algo_name="ridge",
-            phase_name="coarse",
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=3,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=ExplodingScorer(),
+                pool_metric=True,
+                algo_name="ridge",
+                phase_name="coarse",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     # No intermediate step could be published (running value stays NaN), and
     # the final pooled value is impossible too → NaN + one fallback WARNING.
     assert np.isnan(result)
@@ -814,12 +905,20 @@ def test_evaluate_pooled_cv_skips_failed_fold_rows(caplog):
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The trial completes but with the NaN estimate (worst outcome): the
     # caller turns it into HPO_WORST_SCORE.
     assert np.isnan(pooled)
@@ -854,12 +953,20 @@ def test_evaluate_pooled_cv_predict_error_skips_fold(caplog):
             KeyErrorOnSecondFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "KeyError" in caplog.text
     assert "penalized" in caplog.text
@@ -893,12 +1000,20 @@ def test_evaluate_pooled_cv_all_folds_failed_raises_valueerror(caplog):
                 AlwaysFails(),
                 X,
                 y,
-                method="k_fold",
-                n_folds=4,
-                test_size=0.2,
-                random_state=42,
-                scorer=scorer,
-            )
+                split=FoldSplitSettings(
+                    method="k_fold",
+                    n_folds=4,
+                    test_size=0.2,
+                    random_state=42,
+                ),
+                scoring=FoldScoringSettings(
+                    scorer=scorer,
+                    pool_metric=False,
+                    algo_name="",
+                    phase_name="",
+                ),
+                repeats=RepeatSettings(),
+            ).aggregated
     # Each failing fold is reported with a warning.
     assert caplog.text.count("penalized") == 4
 
@@ -935,12 +1050,20 @@ def test_evaluate_pooled_cv_failed_fold_fallback_mean(caplog):
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=LambdaScorer(),
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=LambdaScorer(),
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "penalized" in caplog.text
 
@@ -976,12 +1099,20 @@ def test_evaluate_pooled_cv_failed_scoring_fallback_mean(caplog):
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The failed fold penalizes the mean: [NaN, 0.7, 0.7, 0.7] → NaN.
     assert np.isnan(pooled)
     assert "KeyError" in caplog.text
@@ -1027,14 +1158,20 @@ def test_evaluate_pooled_cv_scoring_all_folds_failed_returns_nan(caplog):
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=AlwaysFailingRawMetric(),
-            algo_name="ridge",
-            phase_name="unique-phase-135-scoring-asymmetry",
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=AlwaysFailingRawMetric(),
+                pool_metric=False,
+                algo_name="ridge",
+                phase_name="unique-phase-135-scoring-asymmetry",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The pooled vector AND every per-fold pair fail → NaN (the caller turns
     # it into HPO_WORST_SCORE, exactly like the legacy all-NaN cross_val_score).
     assert np.isnan(pooled)
@@ -1076,17 +1213,24 @@ def test_evaluate_with_intermediate_reports_pooled_skips_failed_fold(caplog):
     scorer = get_scorer_object("r2")
     with caplog.at_level(logging.WARNING):
         pooled = _evaluate_with_intermediate_reports(
-            trial,
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            pool_metric=True,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=True,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The trial completes with the NaN estimate (worst outcome).
     assert np.isnan(pooled)
     assert "TypeError" in caplog.text
@@ -1126,17 +1270,24 @@ def test_evaluate_with_intermediate_reports_pooled_predict_error_skips_fold(capl
     scorer = get_scorer_object("r2")
     with caplog.at_level(logging.WARNING):
         pooled = _evaluate_with_intermediate_reports(
-            trial,
             PredictErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            pool_metric=True,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=True,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "KeyError" in caplog.text
     assert "penalized" in caplog.text
@@ -1180,16 +1331,24 @@ def test_evaluate_with_intermediate_reports_additive_skips_failed_fold(caplog):
 
     with caplog.at_level(logging.WARNING):
         pooled = _evaluate_with_intermediate_reports(
-            trial,
             ConstantPredict(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "TypeError" in caplog.text
     assert "penalized" in caplog.text
@@ -1227,17 +1386,24 @@ def test_evaluate_with_intermediate_reports_all_folds_failed_raises_valueerror(c
     with caplog.at_level(logging.WARNING):
         with pytest.raises(ValueError, match=r"All 4 fold\(s\) failed"):
             _evaluate_with_intermediate_reports(
-                trial,
                 AlwaysFails(),
                 X,
                 y,
-                method="k_fold",
-                n_folds=4,
-                test_size=0.2,
-                random_state=42,
-                scorer=scorer,
-                pool_metric=True,
-            )
+                split=FoldSplitSettings(
+                    method="k_fold",
+                    n_folds=4,
+                    test_size=0.2,
+                    random_state=42,
+                ),
+                scoring=FoldScoringSettings(
+                    scorer=scorer,
+                    pool_metric=True,
+                    algo_name="",
+                    phase_name="",
+                ),
+                report=ReportSettings(trial=trial, step_offset=0),
+                repeats=RepeatSettings(),
+            ).aggregated
     assert caplog.text.count("penalized") == 4
     # Failing folds publish nothing: no intermediate report, no prune query.
     trial.report.assert_not_called()
@@ -1273,12 +1439,20 @@ def test_evaluate_pooled_cv_fatal_fold_exception_propagates():
             AlwaysOOM(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
 
 
 def test_evaluate_pooled_cv_runtimeerror_fold_propagates():
@@ -1308,12 +1482,20 @@ def test_evaluate_pooled_cv_runtimeerror_fold_propagates():
             BoomOnFirstFit(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
 
 
 def test_evaluate_with_intermediate_reports_fatal_fold_exception_propagates():
@@ -1345,17 +1527,24 @@ def test_evaluate_with_intermediate_reports_fatal_fold_exception_propagates():
     scorer = get_scorer_object("r2")
     with pytest.raises(RuntimeError, match="runtime boom on fold 1"):
         _evaluate_with_intermediate_reports(
-            trial,
             BoomOnFirstFit(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            pool_metric=True,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=True,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
 
 
 def test_evaluate_with_intermediate_reports_additive_fatal_scorer_exception_propagates():
@@ -1384,16 +1573,24 @@ def test_evaluate_with_intermediate_reports_additive_fatal_scorer_exception_prop
 
     with pytest.raises(MemoryError, match="oom in scoring"):
         _evaluate_with_intermediate_reports(
-            trial,
             ConstantPredict(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1664,36 +1861,18 @@ def test_optimize_pruning_nonfinite_score_uses_worst_score(toy_data, quality_pat
     X, y = toy_data
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        del (
-            trial,
-            estimator,
-            X,
-            y,
-            method,
-            n_folds,
-            test_size,
-            random_state,
-            scorer,
-            pool_metric,
-            algo_name,
-            phase_name,
-        )
-        return np.nan
+        del estimator, X, y, split, scoring, report, repeats
+        return RepeatScores(aggregated=np.nan)
 
     with patch.object(
         hpo_evaluation, "_evaluate_with_intermediate_reports", fake_evaluate
@@ -2042,7 +2221,14 @@ def test_optimize_auto_kfold_pruning_passes_resolved_k():
     captured = {}
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples,
+        *,
+        val_method,
+        n_folds,
+        random_state,
+        test_size,
+        n_features=None,
+        n_repeats=None,
     ):
         # auto resolves to kfold with k=10 (the decision returned by make_cv).
         return (
@@ -2052,24 +2238,19 @@ def test_optimize_auto_kfold_pruning_passes_resolved_k():
         )
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        captured["method"] = method
-        captured["n_folds"] = n_folds
-        return 0.9
+        captured["method"] = split.method
+        captured["n_folds"] = split.n_folds
+        return RepeatScores(aggregated=0.9)
 
     with (
         patch.object(hpo_runner, "make_cv", fake_make_cv),
@@ -2231,24 +2412,19 @@ def test_optimize_auto_no_features_fallback_clamps_n_folds():
     captured = {}
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        captured["method"] = method
-        captured["n_folds"] = n_folds
-        return 0.9
+        captured["method"] = split.method
+        captured["n_folds"] = split.n_folds
+        return RepeatScores(aggregated=0.9)
 
     with (
         patch.object(hpo_runner, "_build_scorer", _quality_scorer_factory),
@@ -2291,7 +2467,14 @@ def test_optimize_auto_kfold_low_confidence_k2():
     captured = {}
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples,
+        *,
+        val_method,
+        n_folds,
+        random_state,
+        test_size,
+        n_features=None,
+        n_repeats=None,
     ):
         return (
             "k_fold",
@@ -2300,23 +2483,18 @@ def test_optimize_auto_kfold_low_confidence_k2():
         )
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        captured["n_folds"] = n_folds
-        return 0.9
+        captured["n_folds"] = split.n_folds
+        return RepeatScores(aggregated=0.9)
 
     with (
         patch.object(hpo_runner, "make_cv", fake_make_cv),
@@ -2359,24 +2537,19 @@ def test_optimize_explicit_kfold_pruning_keeps_original_n_folds():
     captured = {}
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        captured["method"] = method
-        captured["n_folds"] = n_folds
-        return 0.9
+        captured["method"] = split.method
+        captured["n_folds"] = split.n_folds
+        return RepeatScores(aggregated=0.9)
 
     with (
         patch.object(hpo_runner, "_build_scorer", _quality_scorer_factory),
@@ -2465,7 +2638,14 @@ def test_optimize_auto_train_test_split_pruning_not_applied(caplog):
     y = pd.Series(rng.random(1000))
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples,
+        *,
+        val_method,
+        n_folds,
+        random_state,
+        test_size,
+        n_features=None,
+        n_repeats=None,
     ):
         # The real heuristic would make this decision at N >= 50000.
         return (
@@ -2639,12 +2819,20 @@ def test_evaluate_pooled_cv_failed_fold_makes_pooled_value_nan(caplog):
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The trial must NOT complete with a finite score over the surviving
     # folds: the caller turns the NaN into HPO_WORST_SCORE (the worst
     # outcome). A warning about the failed fold is still logged.
@@ -2680,12 +2868,20 @@ def test_evaluate_pooled_cv_predict_error_makes_pooled_value_nan(caplog):
             KeyErrorOnSecondFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "KeyError" in caplog.text
 
@@ -2727,12 +2923,20 @@ def test_evaluate_pooled_cv_failed_scoring_makes_pooled_value_nan(caplog):
             FakeModel(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     # [NaN, 0.7, 0.7, 0.7] → NaN mean: the failed fold penalizes the trial.
     assert np.isnan(pooled)
     assert "KeyError" in caplog.text
@@ -2776,12 +2980,20 @@ def test_evaluate_pooled_cv_failed_fold_non_poolable_path_fallback_nan(caplog):
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=LambdaScorer(),
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=LambdaScorer(),
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
 
 
@@ -2830,14 +3042,20 @@ def test_evaluate_pooled_cv_failed_fold_poolable_scorer_raising_on_pooled_vector
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=AlwaysFailingRawMetric(),
-            algo_name="ridge",
-            phase_name="unique-phase-nan-pair",
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=AlwaysFailingRawMetric(),
+                pool_metric=False,
+                algo_name="ridge",
+                phase_name="unique-phase-nan-pair",
+            ),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
 
 
@@ -2876,17 +3094,24 @@ def test_evaluate_with_intermediate_reports_failed_fold_pooled_returns_nan(caplo
     scorer = get_scorer_object("r2")
     with caplog.at_level(logging.WARNING):
         pooled = _evaluate_with_intermediate_reports(
-            trial,
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=scorer,
-            pool_metric=True,
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=scorer,
+                pool_metric=True,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     # The final pooled value is penalized to NaN...
     assert np.isnan(pooled)
     assert "TypeError" in caplog.text
@@ -2929,16 +3154,24 @@ def test_evaluate_with_intermediate_reports_additive_failed_fold_nan_mean(caplog
 
     with caplog.at_level(logging.WARNING):
         pooled = _evaluate_with_intermediate_reports(
-            trial,
             TypeErrorOnFirstFold(),
             X,
             y,
-            method="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            scorer=lambda est, Xte, yte: float(np.mean(est.predict(Xte))),
-        )
+            split=FoldSplitSettings(
+                method="k_fold",
+                n_folds=4,
+                test_size=0.2,
+                random_state=42,
+            ),
+            scoring=FoldScoringSettings(
+                scorer=lambda est, Xte, yte: float(np.mean(est.predict(Xte))),
+                pool_metric=False,
+                algo_name="",
+                phase_name="",
+            ),
+            report=ReportSettings(trial=trial, step_offset=0),
+            repeats=RepeatSettings(),
+        ).aggregated
     assert np.isnan(pooled)
     assert "TypeError" in caplog.text
     # The surviving folds are still published for the pruner.
@@ -3284,37 +3517,18 @@ def test_optimize_trial_stats_nonfinite_scores_count_as_completed(
     X, y = toy_data
 
     def fake_evaluate(
-        trial,
         estimator,
         X,
         y,
         *,
-        method,
-        n_folds,
-        test_size,
-        random_state,
-        scorer,
-        pool_metric=False,
-        algo_name="",
-        phase_name="",
+        split,
+        scoring,
+        report,
+        repeats,
         oof_out=None,
     ):
-        del (
-            trial,
-            estimator,
-            X,
-            y,
-            method,
-            n_folds,
-            test_size,
-            random_state,
-            scorer,
-            pool_metric,
-            algo_name,
-            phase_name,
-            oof_out,
-        )
-        return np.nan
+        del estimator, X, y, split, scoring, report, repeats, oof_out
+        return RepeatScores(aggregated=np.nan)
 
     with patch.object(
         hpo_evaluation, "_evaluate_with_intermediate_reports", fake_evaluate

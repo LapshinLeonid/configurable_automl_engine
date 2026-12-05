@@ -12,8 +12,7 @@ BBC-CV. It also holds the scorer factory. It may import ``hpo.types`` and
 from __future__ import annotations
 
 import logging as _logging
-from dataclasses import dataclass
-from typing import TypedDict
+from dataclasses import dataclass, replace
 
 import numpy as np
 import optuna
@@ -46,6 +45,7 @@ from .fold_eval import (
 )
 from .plans import TrialScore, ValidationPlan
 from .repeats import (
+    RepeatScores,
     phase_oof_matrix,
     repeat_cv,
     run_repeat_scores,
@@ -60,13 +60,91 @@ from .types import (
 log = _logging.getLogger(__name__)
 
 
-class _RepeatOptions(TypedDict, total=False):
-    """Keyword arguments of a multi-repeat evaluator."""
+@dataclass(frozen=True, slots=True)
+class FoldSplitSettings:
+    """The split configuration of a fold-wise evaluation.
 
-    n_repeats: int
-    split_aggregation: str
-    scores_out: list[float]
-    mask_out: list[bool]
+    Attributes:
+        method: Split strategy (``'k_fold'`` or ``'loo'``).
+        n_folds: Number of folds for ``k_fold``.
+        test_size: Test fraction (unused for ``k_fold``/``loo``; kept so the
+            ``iter_splits`` call stays uniform).
+        random_state: The base split seed.
+        validation: The resolved validation plan when the caller has one
+            (the repeat seeds, the plan's CV splitter and the resolved
+            hold-out size). ``None`` for a direct evaluator call.
+    """
+
+    method: str
+    n_folds: int
+    test_size: float | int
+    random_state: int | None
+    validation: ValidationPlan | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FoldScoringSettings:
+    """The metric configuration of a fold-wise evaluation.
+
+    Attributes:
+        scorer: The sklearn scorer of the target metric.
+        pool_metric: Whether the metric is non-additive and must be pooled
+            over the accumulated OOF predictions.
+        algo_name: The algorithm being evaluated (fallback WARNING
+            deduplication).
+        phase_name: The pipeline phase (fallback WARNING deduplication).
+    """
+
+    scorer: Scorer
+    pool_metric: bool = False
+    algo_name: str = ""
+    phase_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ReportSettings:
+    """The Optuna reporting configuration of the fold loop.
+
+    Attributes:
+        trial: The current Optuna trial.
+        step_offset: The global Optuna step offset of the repeat (the
+            intermediate reports of every repeat keep distinct steps).
+    """
+
+    trial: Trial
+    step_offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RepeatSettings:
+    """The repeat configuration of a trial evaluation.
+
+    Attributes:
+        n_repeats: The number of repeats (``1`` — a single split).
+        split_aggregation: How the per-repeat scores are combined.
+    """
+
+    n_repeats: int = 1
+    split_aggregation: str = "median"
+
+
+@dataclass(frozen=True, slots=True)
+class IntermediateFoldOutcome:
+    """The fold loop result of the intermediate-report evaluator.
+
+    Attributes:
+        fold_scores: The per-fold scores (for additive metrics).
+        pooled_y: The pooled target buffer (NaN where not covered).
+        pooled_pred: The pooled prediction buffer (NaN where not covered).
+        n_folds_total: The total fold count.
+        n_failed_folds: The number of failed folds.
+    """
+
+    fold_scores: list[float]
+    pooled_y: Array
+    pooled_pred: Array
+    n_folds_total: int
+    n_failed_folds: int
 
 
 @dataclass(frozen=True)
@@ -82,12 +160,6 @@ class _PooledFoldState:
     n_failed_folds: int
 
 
-class _FoldOptions(_RepeatOptions, total=False):
-    """Repeat options plus the resolved validation plan."""
-
-    validation: ValidationPlan
-
-
 def _build_scorer(name: str) -> Scorer:
     """Create a scorer object from a metric name."""
     try:
@@ -98,28 +170,28 @@ def _build_scorer(name: str) -> Scorer:
         raise HyperoptError(f"Unknown metric name: '{name}'") from err
 
 
+def _require_validation(split: FoldSplitSettings) -> ValidationPlan:
+    """Return the validation plan of ``split`` (the CV paths need it)."""
+    validation = split.validation
+    if validation is None:
+        raise ValueError(
+            "A hold-out or fold-mean evaluation requires a validation plan "
+            "in FoldSplitSettings.validation"
+        )
+    return validation
+
+
 def _evaluate_with_intermediate_reports(
-    trial: Trial,
     estimator: Estimator,
     X: Frame,
     y: Target,
     *,
-    method: str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    scorer: Scorer,
-    pool_metric: bool = False,
-    algo_name: str = "",
-    phase_name: str = "",
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    report: ReportSettings,
+    repeats: RepeatSettings,
     oof_out: Array | None = None,
-    n_repeats: int = 1,
-    split_aggregation: str = "median",
-    step_offset: int = 0,
-    validation: ValidationPlan | None = None,
-    scores_out: list[float] | None = None,
-    mask_out: list[bool] | None = None,
-) -> float:
+) -> RepeatScores:
     """Evaluate the estimator fold by fold, publishing intermediate results.
 
     Serves as the early stopping enabler: after each fold the running estimate
@@ -168,131 +240,98 @@ def _evaluate_with_intermediate_reports(
     is emitted there.
 
     Args:
-        trial: The current Optuna trial.
         estimator: The estimator (possibly a pipeline) to evaluate.
         X: Feature matrix.
         y: Target variable vector.
-        method: Split strategy ('k_fold' or 'loo').
-        n_folds: Number of folds for k_fold.
-        test_size: Test fraction (unused for k_fold/loo; passed to
-            keep a uniform iter_splits call).
-        random_state: Randomness seed.
-        scorer: sklearn metric object.
-        pool_metric: Whether the metric is non-additive and must be
-            pooled over the accumulated OOF predictions. Defaults to False —
-            the cumulative-fold-mean behavior.
-        algo_name: The algorithm being evaluated, for the fallback
-            WARNING deduplication.
-        phase_name: The pipeline phase, for the fallback WARNING
-            deduplication.
+        split: The split configuration (method, folds, seed, plan).
+        scoring: The metric configuration (scorer, pooling, names).
+        report: The Optuna reporting configuration (trial, step offset).
+        repeats: The repeat configuration (count, aggregation).
         oof_out: An optional buffer of length
             ``len(X)``; when given, the out-of-fold predictions of the
             successful folds are written into it by position (the rows of
             failed folds stay untouched).
-        n_repeats: The number of repeats (``1`` — a single split).
-        split_aggregation: How the per-repeat scores are combined.
-        step_offset: The global Optuna step offset of the repeat (the
-            intermediate reports of every repeat keep distinct steps).
-        validation: The resolved validation plan (the repeat seeds).
-        scores_out: An optional collector of the per-repeat scores.
-        mask_out: An optional collector of the per-repeat success flags.
-
 
     Returns:
-        float: The mean metric value across all folds (for additive metrics)
-            or the pooled value over all rows (for non-additive metrics).
-            NaN whenever at least one fold failed during evaluation — the
-            caller turns it into ``HPO_WORST_SCORE`` (the worst outcome), so
-            a failing model cannot win over an honest one."""
-    if n_repeats > 1:
+        RepeatScores: The per-repeat scores and their aggregate. The
+            aggregate is the mean metric value across all folds (for additive
+            metrics) or the pooled value over all rows (for non-additive
+            metrics). NaN whenever at least one fold failed during evaluation
+            — the caller turns it into ``HPO_WORST_SCORE`` (the worst
+            outcome), so a failing model cannot win over an honest one.
+    """
+    if repeats.n_repeats > 1:
         # Every repeat is evaluated fold by fold with its own deterministic
         # split seed; its intermediate reports are shifted by the global step
         # offset, so the pruner keeps one comparable intermediate step per
         # (repeat, fold) while the final trial value is the aggregate over the
         # repeats (median by default).
         return run_repeat_scores(
-            lambda repeat_index, seed, sub_oof: _evaluate_with_intermediate_reports(
-                trial,
-                estimator,
-                X,
-                y,
-                method=method,
-                n_folds=n_folds,
-                test_size=test_size,
-                random_state=seed,
-                scorer=scorer,
-                pool_metric=pool_metric,
-                algo_name=algo_name,
-                phase_name=phase_name,
-                oof_out=sub_oof,
-                step_offset=step_offset + repeat_index * n_folds,
+            lambda repeat_index, seed, sub_oof: (
+                _evaluate_with_intermediate_reports(
+                    estimator,
+                    X,
+                    y,
+                    split=replace(split, random_state=seed),
+                    scoring=scoring,
+                    report=replace(
+                        report,
+                        step_offset=report.step_offset + repeat_index * split.n_folds,
+                    ),
+                    repeats=RepeatSettings(),
+                    oof_out=sub_oof,
+                ).aggregated
             ),
-            validation=validation,
-            n_repeats=n_repeats,
-            random_state=random_state,
+            validation=split.validation,
+            n_repeats=repeats.n_repeats,
+            random_state=split.random_state,
             oof_out=oof_out,
-            split_aggregation=split_aggregation,
+            split_aggregation=repeats.split_aggregation,
             all_failed_message=(
-                f"All {n_repeats} repeat(s) failed during evaluation — the "
-                "estimate is impossible"
+                f"All {repeats.n_repeats} repeat(s) failed during evaluation — "
+                "the estimate is impossible"
             ),
-            scores_out=scores_out,
-            mask_out=mask_out,
         )
-    (
-        fold_scores,
-        pooled_y_buf,
-        pooled_pred_buf,
-        n_folds_total,
-        n_failed_folds,
-    ) = _run_intermediate_folds(
-        trial,
+    outcome = _run_intermediate_folds(
         estimator,
         X,
         y,
-        method=method,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=random_state,
-        scorer=scorer,
-        pool_metric=pool_metric,
-        step_offset=step_offset,
+        split=split,
+        scoring=scoring,
+        report=report,
         oof_out=oof_out,
     )
-    return _final_intermediate_estimate(
-        scorer,
-        fold_scores,
-        pooled_y_buf,
-        pooled_pred_buf,
-        pool_metric=pool_metric,
-        n_folds_total=n_folds_total,
-        n_failed_folds=n_failed_folds,
-        algo_name=algo_name,
-        phase_name=phase_name,
+    return RepeatScores(
+        aggregated=_final_intermediate_estimate(
+            scoring.scorer,
+            outcome.fold_scores,
+            outcome.pooled_y,
+            outcome.pooled_pred,
+            pool_metric=scoring.pool_metric,
+            n_folds_total=outcome.n_folds_total,
+            n_failed_folds=outcome.n_failed_folds,
+            algo_name=scoring.algo_name,
+            phase_name=scoring.phase_name,
+        )
     )
 
 
 def _run_intermediate_folds(
-    trial: Trial,
     estimator: Estimator,
     X: Frame,
     y: Target,
     *,
-    method: str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    scorer: Scorer,
-    pool_metric: bool,
-    step_offset: int,
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    report: ReportSettings,
     oof_out: Array | None,
-) -> tuple[list[float], Array, Array, int, int]:
+) -> IntermediateFoldOutcome:
     """Evaluate every fold, publishing intermediate results and pruning.
 
     Returns:
-        tuple[list[float], Array, Array, int, int]: The per-fold scores (for
-            additive metrics), the pooled target and prediction buffers, the
-            total fold count, and the number of failed folds.
+        IntermediateFoldOutcome: The per-fold scores (for additive metrics),
+            the pooled target and prediction buffers, the total fold count,
+            and the number of failed folds.
 
     Raises:
         optuna.TrialPruned: If the pruner stops the trial.
@@ -310,10 +349,10 @@ def _run_intermediate_folds(
         iter_splits(
             X,
             y,
-            method=method,
-            n_folds=n_folds,
-            test_size=test_size,
-            random_state=random_state,
+            method=split.method,
+            n_folds=split.n_folds,
+            test_size=split.test_size,
+            random_state=split.random_state,
             include_indices=True,
         ),
         start=1,
@@ -327,12 +366,12 @@ def _run_intermediate_folds(
         if oof_out is not None:
             oof_out[np.asarray(test_idx)] = fold_pred
         fold_true = np.asarray(y_te, dtype=float).reshape(-1)
-        if pool_metric:
+        if scoring.pool_metric:
             idx = np.asarray(test_idx)
             pooled_y_buf[idx] = fold_true
             pooled_pred_buf[idx] = fold_pred
             running_value = _running_pooled_value(
-                scorer,
+                scoring.scorer,
                 fold_estimator,
                 X_te,
                 y_te,
@@ -343,10 +382,10 @@ def _run_intermediate_folds(
             # Optuna pruners cannot compare NaN intermediate values, so a
             # non-finite pooled value is not published.
             if np.isfinite(running_value):
-                trial.report(running_value, step=step_offset + fold_idx)
+                report.trial.report(running_value, step=report.step_offset + fold_idx)
         else:
             try:
-                fold_scores.append(float(scorer(fold_estimator, X_te, y_te)))
+                fold_scores.append(float(scoring.scorer(fold_estimator, X_te, y_te)))
             except (MemoryError, RuntimeError, InvalidDataError):
                 raise
             except Exception as err:  # noqa: BLE001 — per-fold scoring, NaN semantics
@@ -354,15 +393,21 @@ def _run_intermediate_folds(
                 _warn_failed_fold(fold_idx, err, "score")
                 continue
             running_value = float(np.mean(fold_scores))
-            trial.report(running_value, step=step_offset + fold_idx)
-        if trial.should_prune():
+            report.trial.report(running_value, step=report.step_offset + fold_idx)
+        if report.trial.should_prune():
             log.debug(
                 "Trial %d pruned by early stopping at step %d",
-                trial.number,
+                report.trial.number,
                 fold_idx,
             )
             raise optuna.TrialPruned()
-    return fold_scores, pooled_y_buf, pooled_pred_buf, n_folds_total, n_failed_folds
+    return IntermediateFoldOutcome(
+        fold_scores=fold_scores,
+        pooled_y=pooled_y_buf,
+        pooled_pred=pooled_pred_buf,
+        n_folds_total=n_folds_total,
+        n_failed_folds=n_failed_folds,
+    )
 
 
 def _evaluate_pooled_cv(
@@ -370,20 +415,11 @@ def _evaluate_pooled_cv(
     X: Frame,
     y: Target,
     *,
-    method: str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    scorer: Scorer,
-    algo_name: str = "",
-    phase_name: str = "",
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    repeats: RepeatSettings,
     oof_out: Array | None = None,
-    n_repeats: int = 1,
-    split_aggregation: str = "median",
-    validation: ValidationPlan | None = None,
-    scores_out: list[float] | None = None,
-    mask_out: list[bool] | None = None,
-) -> float:
+) -> RepeatScores:
     """Evaluate a trial pipeline over pooled OOF predictions (non-additive).
 
     Iterates the folds (the same splits as ``cross_val_score(cv=cv_obj)`` via
@@ -430,81 +466,64 @@ def _evaluate_pooled_cv(
         estimator: The estimator (possibly a pipeline) to evaluate.
         X: Feature matrix.
         y: Target variable vector.
-        method: Split strategy ('k_fold' or 'loo').
-        n_folds: Number of folds for k_fold.
-        test_size: Test fraction (unused for k_fold/loo; passed to
-            keep a uniform iter_splits call).
-        random_state: Randomness seed.
-        scorer: sklearn metric object.
-        algo_name: The algorithm being evaluated, for the fallback
-            WARNING deduplication.
-        phase_name: The pipeline phase, for the fallback WARNING
-            deduplication.
+        split: The split configuration (method, folds, seed, plan).
+        scoring: The metric configuration (scorer, pooling, names).
+        repeats: The repeat configuration (count, aggregation).
         oof_out: An optional buffer of length
             ``len(X)``; when given, the out-of-fold predictions of the
             successful folds are written into it by position.
-        n_repeats: The number of repeats (``1`` — a single split).
-        split_aggregation: How the per-repeat scores are combined.
-        validation: The resolved validation plan (the repeat seeds).
-        scores_out: An optional collector of the per-repeat scores.
-        mask_out: An optional collector of the per-repeat success flags.
-
 
     Returns:
-        float: The pooled metric value over all out-of-fold rows. NaN
-            whenever at least one fold failed during evaluation — the caller
-            turns it into ``HPO_WORST_SCORE`` (the worst outcome), so a
-            failing model cannot win over an honest one.
+        RepeatScores: The per-repeat scores and their aggregate. The
+            aggregate is the pooled metric value over all out-of-fold rows.
+            NaN whenever at least one fold failed during evaluation — the
+            caller turns it into ``HPO_WORST_SCORE`` (the worst outcome), so
+            a failing model cannot win over an honest one.
     """
-    if n_repeats > 1:
+    if repeats.n_repeats > 1:
         return run_repeat_scores(
-            lambda _r, seed, sub_oof: _evaluate_pooled_cv(
-                estimator,
-                X,
-                y,
-                method=method,
-                n_folds=n_folds,
-                test_size=test_size,
-                random_state=seed,
-                scorer=scorer,
-                algo_name=algo_name,
-                phase_name=phase_name,
-                oof_out=sub_oof,
+            lambda _r, seed, sub_oof: (
+                _evaluate_pooled_cv(
+                    estimator,
+                    X,
+                    y,
+                    split=replace(split, random_state=seed),
+                    scoring=scoring,
+                    repeats=RepeatSettings(),
+                    oof_out=sub_oof,
+                ).aggregated
             ),
-            validation=validation,
-            n_repeats=n_repeats,
-            random_state=random_state,
+            validation=split.validation,
+            n_repeats=repeats.n_repeats,
+            random_state=split.random_state,
             oof_out=oof_out,
-            split_aggregation=split_aggregation,
+            split_aggregation=repeats.split_aggregation,
             all_failed_message=(
-                f"All {n_repeats} repeat(s) failed during evaluation — the "
-                "pooled estimate is impossible"
+                f"All {repeats.n_repeats} repeat(s) failed during evaluation — "
+                "the pooled estimate is impossible"
             ),
-            scores_out=scores_out,
-            mask_out=mask_out,
         )
     state = _run_pooled_folds(
         estimator,
         X,
         y,
-        method=method,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=random_state,
-        scorer=scorer,
+        split=split,
+        scoring=scoring,
         oof_out=oof_out,
     )
-    return _final_pooled_estimate(
-        scorer,
-        state.fold_scores,
-        state.fold_pairs,
-        state.pooled_y,
-        state.pooled_pred,
-        poolable=state.poolable,
-        n_folds_total=state.n_folds_total,
-        n_failed_folds=state.n_failed_folds,
-        algo_name=algo_name,
-        phase_name=phase_name,
+    return RepeatScores(
+        aggregated=_final_pooled_estimate(
+            scoring.scorer,
+            state.fold_scores,
+            state.fold_pairs,
+            state.pooled_y,
+            state.pooled_pred,
+            poolable=state.poolable,
+            n_folds_total=state.n_folds_total,
+            n_failed_folds=state.n_failed_folds,
+            algo_name=scoring.algo_name,
+            phase_name=scoring.phase_name,
+        )
     )
 
 
@@ -513,16 +532,13 @@ def _run_pooled_folds(
     X: Frame,
     y: Target,
     *,
-    method: str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    scorer: Scorer,
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
     oof_out: Array | None,
 ) -> _PooledFoldState:
     """Accumulate the pooled OOF buffers and the per-fold fallback scores."""
     fold_scores: list[float] = []
-    poolable = scorer_raw_parts(scorer)[0] is not None
+    poolable = scorer_raw_parts(scoring.scorer)[0] is not None
     n_rows = len(X)
     pooled_y = np.full(n_rows, np.nan, dtype=float)
     pooled_pred = np.full(n_rows, np.nan, dtype=float)
@@ -532,10 +548,10 @@ def _run_pooled_folds(
     for X_tr, X_te, y_tr, y_te, test_idx in iter_splits(
         X,
         y,
-        method=method,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=random_state,
+        method=split.method,
+        n_folds=split.n_folds,
+        test_size=split.test_size,
+        random_state=split.random_state,
         include_indices=True,
     ):
         n_folds_total += 1
@@ -549,7 +565,7 @@ def _run_pooled_folds(
         fold_true = np.asarray(y_te, dtype=float).reshape(-1)
         if not poolable:
             try:
-                fold_scores.append(float(scorer(fold_estimator, X_te, y_te)))
+                fold_scores.append(float(scoring.scorer(fold_estimator, X_te, y_te)))
             except (MemoryError, RuntimeError, InvalidDataError):
                 raise
             except Exception as err:  # noqa: BLE001 — per-fold scoring, NaN semantics
@@ -596,16 +612,11 @@ def score_trial(
     y: Target,
     *,
     trial: Trial,
-    validation: ValidationPlan,
-    scorer: Scorer,
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    repeats: RepeatSettings,
     pruning_active: bool,
-    pool_metric: bool,
-    random_state: int | None,
-    algo_name: str = "",
-    phase_name: str = "",
     collect_oof: bool = False,
-    n_repeats: int | None = None,
-    split_aggregation: str | None = None,
 ) -> TrialScore:
     """Score the trial pipeline with the selected validation strategy.
 
@@ -630,21 +641,13 @@ def score_trial(
         X: The feature matrix.
         y: The target vector.
         trial: The current Optuna trial object.
-        validation: The resolved validation strategy.
-        scorer: The sklearn scorer of the target metric.
+        split: The split configuration (method, folds, seed, plan).
+        scoring: The metric configuration (scorer, pooling, names).
+        repeats: The repeat configuration (count, aggregation).
         pruning_active: Whether the pruner is applied (fold-wise
             evaluation with intermediate reports).
-        pool_metric: Whether the metric is non-additive (pooled over
-            the out-of-fold vector).
-        random_state: The seed of the data splits.
-        algo_name: The algorithm name (fallback WARNING deduplication).
-        phase_name: The phase name (fallback WARNING deduplication).
         collect_oof: Whether the out-of-fold predictions are
             returned.
-        n_repeats: The number of repeats (``None`` — the plan's
-            ``n_repeats``; the plan is the canonical source).
-        split_aggregation: The per-repeat aggregation policy (``None`` — the
-            plan's ``split_aggregation``).
     Returns:
         TrialScore: The target metric value and, with ``collect_oof``, the
             out-of-fold predictions by row position.
@@ -654,122 +657,83 @@ def score_trial(
             counted in the ``handle_failure`` counter.
         optuna.TrialPruned: Pruning by the early stopping pruner.
     """
-    n_repeats = validation.n_repeats if n_repeats is None else n_repeats
-    aggregation = (
-        validation.split_aggregation if split_aggregation is None else split_aggregation
-    )
-    repeat_scores: list[float] = []
-    repeat_ok: list[bool] = []
     if collect_oof:
         oof = (
-            np.full((n_repeats, len(X)), np.nan, dtype=float)
-            if n_repeats > 1
+            np.full((repeats.n_repeats, len(X)), np.nan, dtype=float)
+            if repeats.n_repeats > 1
             else np.full(len(X), np.nan, dtype=float)
         )
     else:
         oof = None
-    # The repeat-specific keyword arguments are passed only for a real
-    # multi-split run: with one repeat the evaluator is called without them,
-    # through the same monkeypatchable signature.
-    repeat_options: _RepeatOptions = {}
-    fold_options: _FoldOptions = {}
-    if n_repeats > 1:
-        repeat_options = {
-            "n_repeats": n_repeats,
-            "split_aggregation": aggregation,
-            "scores_out": repeat_scores,
-            "mask_out": repeat_ok,
-        }
-        fold_options = {**repeat_options, "validation": validation}
-    if validation.method == "train_test_split":
+    if split.method == "train_test_split":
         # The hold-out value is returned as is (a non-finite one fails the
         # trial in Optuna).
-        value = _score_holdout(
-            estimator, X, y, validation, scorer, random_state, oof, **repeat_options
+        result = _score_holdout(
+            estimator,
+            X,
+            y,
+            split=split,
+            scoring=scoring,
+            repeats=repeats,
+            oof_out=oof,
         )
-        return TrialScore(
-            value=value,
-            oof=successful_repeat_oof(oof, repeat_ok, n_repeats),
-            repeat_scores=tuple(repeat_scores),
-        )
-    if pruning_active:
+    elif pruning_active:
         # Early stopping: evaluate fold by fold and publish intermediate
         # results for the Optuna pruner. For non-additive metrics the
         # published value is the pooled metric over the predictions
         # accumulated up to the current step.
-        value = _evaluate_with_intermediate_reports(
-            trial,
+        result = _evaluate_with_intermediate_reports(
             estimator,
             X,
             y,
-            method=validation.method,
-            n_folds=validation.n_folds,
-            test_size=validation.test_size,
-            random_state=random_state,
-            scorer=scorer,
-            pool_metric=pool_metric,
-            algo_name=algo_name,
-            phase_name=phase_name,
+            split=split,
+            scoring=scoring,
+            report=ReportSettings(trial=trial),
+            repeats=repeats,
             oof_out=oof,
-            **fold_options,
         )
-    elif pool_metric:
+    elif scoring.pool_metric:
         # Non-additive metrics (RMSE, MSE, R², nRMSE): evaluate over the
         # pooled OOF vector at once (the same estimate the final
         # ModelTrainer and the select phase use) instead of averaging
         # per-fold values. The splits are the same as
         # ``cross_val_score(cv=cv_obj)``.
-        value = _evaluate_pooled_cv(
+        result = _evaluate_pooled_cv(
             estimator,
             X,
             y,
-            method=validation.method,
-            n_folds=validation.n_folds,
-            test_size=validation.test_size,
-            random_state=random_state,
-            scorer=scorer,
-            algo_name=algo_name,
-            phase_name=phase_name,
+            split=split,
+            scoring=scoring,
+            repeats=repeats,
             oof_out=oof,
-            **fold_options,
         )
     else:
-        value = _score_fold_mean(
+        result = _score_fold_mean(
             estimator,
             X,
             y,
-            validation,
-            scorer,
-            oof,
-            random_state=random_state if n_repeats > 1 else None,
-            **repeat_options,
+            split=split,
+            scoring=scoring,
+            repeats=repeats,
+            oof_out=oof,
         )
     # If we got +inf (an nrmse error) or NaN, return the worst float
     # (analog of the float32 minimum or float('-inf')).
-    selected_oof = successful_repeat_oof(oof, repeat_ok, n_repeats)
-    if not np.isfinite(value):
-        return TrialScore(
-            value=HPO_WORST_SCORE,
-            oof=selected_oof,
-            repeat_scores=tuple(repeat_scores),
-        )
-    return TrialScore(value=value, oof=selected_oof, repeat_scores=tuple(repeat_scores))
+    selected_oof = successful_repeat_oof(oof, list(result.success), repeats.n_repeats)
+    value = result.aggregated if np.isfinite(result.aggregated) else HPO_WORST_SCORE
+    return TrialScore(value=value, oof=selected_oof, repeat_scores=result.scores)
 
 
 def _score_holdout(
     estimator: Estimator,
     X: Frame,
     y: Target,
-    validation: ValidationPlan,
-    scorer: Scorer,
-    random_state: int | None,
-    oof_out: Array | None,
     *,
-    n_repeats: int = 1,
-    split_aggregation: str = "median",
-    scores_out: list[float] | None = None,
-    mask_out: list[bool] | None = None,
-) -> float:
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    repeats: RepeatSettings,
+    oof_out: Array | None = None,
+) -> RepeatScores:
     """Score a clone of the estimator on the ``train_test_split`` hold-out.
 
     If 'auto' was resolved in make_cv, the already computed
@@ -789,30 +753,37 @@ def _score_holdout(
     failed repeats fail the trial.
 
     Returns:
-        float: The raw metric value on the hold-out rows (the aggregate over
-            the repeats when ``n_repeats > 1``).
+        RepeatScores: The raw metric value on the hold-out rows (the
+            aggregate over the repeats when ``n_repeats > 1``).
 
     Raises:
         InvalidPredictionError: If the model returned a non-finite
             prediction for at least one hold-out row (the single-repeat
             path).
     """
-    if n_repeats > 1:
+    validation = _require_validation(split)
+    if repeats.n_repeats > 1:
         return run_repeat_scores(
-            lambda _r, seed, sub_oof: _score_holdout(
-                estimator, X, y, validation, scorer, seed, sub_oof
+            lambda _r, seed, sub_oof: (
+                _score_holdout(
+                    estimator,
+                    X,
+                    y,
+                    split=replace(split, random_state=seed),
+                    scoring=scoring,
+                    repeats=RepeatSettings(),
+                    oof_out=sub_oof,
+                ).aggregated
             ),
             validation=validation,
-            n_repeats=n_repeats,
-            random_state=random_state,
+            n_repeats=repeats.n_repeats,
+            random_state=split.random_state,
             oof_out=oof_out,
-            split_aggregation=split_aggregation,
+            split_aggregation=repeats.split_aggregation,
             all_failed_message=(
-                f"All {n_repeats} hold-out repeat(s) failed during "
+                f"All {repeats.n_repeats} hold-out repeat(s) failed during "
                 "evaluation — the estimate is impossible"
             ),
-            scores_out=scores_out,
-            mask_out=mask_out,
         )
     model = clone(estimator)
     if oof_out is None:
@@ -822,12 +793,12 @@ def _score_holdout(
                 y,
                 method="train_test_split",
                 test_size=validation.split_test_size,
-                random_state=random_state,
+                random_state=split.random_state,
             )
         )
         model.fit(X_tr, y_tr)
         _check_holdout_predictions_finite(model, X_te)
-        return float(scorer(model, X_te, y_te))
+        return RepeatScores(aggregated=float(scoring.scorer(model, X_te, y_te)))
     # OOF collection: the same split, with the test row positions.
     X_tr, X_te, y_tr, y_te, test_idx = next(
         iter_splits(
@@ -835,7 +806,7 @@ def _score_holdout(
             y,
             method="train_test_split",
             test_size=validation.split_test_size,
-            random_state=random_state,
+            random_state=split.random_state,
             include_indices=True,
         )
     )
@@ -850,7 +821,7 @@ def _score_holdout(
             f"{len(holdout_pred)} hold-out rows)"
         )
     oof_out[np.asarray(test_idx)] = holdout_pred
-    return float(scorer(model, X_te, y_te))
+    return RepeatScores(aggregated=float(scoring.scorer(model, X_te, y_te)))
 
 
 def _check_holdout_predictions_finite(model: Estimator, X_te: Frame) -> None:
@@ -867,16 +838,12 @@ def _score_fold_mean(
     estimator: Estimator,
     X: Frame,
     y: Target,
-    validation: ValidationPlan,
-    scorer: Scorer,
-    oof_out: Array | None,
     *,
-    n_repeats: int = 1,
-    split_aggregation: str = "median",
-    random_state: int | None = None,
-    scores_out: list[float] | None = None,
-    mask_out: list[bool] | None = None,
-) -> float:
+    split: FoldSplitSettings,
+    scoring: FoldScoringSettings,
+    repeats: RepeatSettings,
+    oof_out: Array | None = None,
+) -> RepeatScores:
     """The fold-average score of additive metrics (``cross_val_score``).
 
     With several repeats every repeat is scored on its own deterministic
@@ -885,29 +852,32 @@ def _score_fold_mean(
     non-None here: a non-train_test_split and non-pruning branch means
     k_fold/loo, where make_cv always creates a cv object.
     """
-    if n_repeats > 1:
+    validation = _require_validation(split)
+    if repeats.n_repeats > 1:
         return run_repeat_scores(
             lambda _r, seed, sub_oof: _score_fold_mean_once(
                 estimator,
                 X,
                 y,
                 repeat_cv(validation, seed),
-                scorer,
+                scoring.scorer,
                 sub_oof,
             ),
             validation=validation,
-            n_repeats=n_repeats,
-            random_state=random_state,
+            n_repeats=repeats.n_repeats,
+            random_state=split.random_state,
             oof_out=oof_out,
-            split_aggregation=split_aggregation,
+            split_aggregation=repeats.split_aggregation,
             all_failed_message=(
-                f"All {n_repeats} repeat(s) failed during evaluation — the "
-                "fold-mean estimate is impossible"
+                f"All {repeats.n_repeats} repeat(s) failed during evaluation — "
+                "the fold-mean estimate is impossible"
             ),
-            scores_out=scores_out,
-            mask_out=mask_out,
         )
-    return _score_fold_mean_once(estimator, X, y, validation.cv, scorer, oof_out)
+    return RepeatScores(
+        aggregated=_score_fold_mean_once(
+            estimator, X, y, validation.cv, scoring.scorer, oof_out
+        )
+    )
 
 
 def _score_fold_mean_once(
