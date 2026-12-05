@@ -1942,6 +1942,19 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 > without the container signature) raises `TrainingError`. The same applies to
 > every artifact written through the container, including the ensemble bundle.
 > The digest detects corruption; it does not make an untrusted file safe.
+>
+> An artifact can also be **signed** with an HMAC-SHA256 key: pass `hmac_key`
+> (bytes) to `save()`/`load()`, or set `AUTOML_ARTIFACT_HMAC_KEY`. The
+> signature covers the canonical header and the payload digest, so a modified
+> header or a replaced payload is rejected even when the attacker recomputes
+> the header digest. A signed artifact loaded without a key, an unsigned
+> artifact loaded with a key, and a wrong key raise distinct `TrainingError`
+> messages; the comparison uses `hmac.compare_digest` and runs before any
+> deserialization. The key is never stored in the artifact or the
+> configuration, and the library neither generates nor stores keys. Signing
+> protects against substitution by a party who does **not** hold the key; it
+> does not make loading a foreign artifact safe — for untrusted sources use a
+> format that does not execute code on load (e.g. ONNX or skops).
 
 **Constructor parameters:**
 
@@ -1994,8 +2007,8 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 * `fit(X, y)` — Train the model with full preprocessing pipeline. The target is validated like at the engine entry point: a non-numeric or NaN/±inf target, or a constant one, is rejected with `TrainingError`.
 * `predict(X)` — Make predictions on new data. Accepts the raw schema the model was trained on: datetime/timedelta columns expanded at training time (`datetime_policy="expand"`) are expanded the same way first (object-dtype date strings are parsed with `pd.to_datetime`), and extra columns (e.g. dropped ID-like ones) are ignored.
 * `register_datetime_expansion(mapping)` — Record a datetime expansion applied upstream of `fit()` (used by the engine, which expands the data in `prepare_dataset`), so that `predict` re-applies it to raw data.
-* `save(path)` — Serialize to disk as a single self-contained artifact container (signature, JSON header with the payload SHA-256 digest, payload). The write is atomic, so a failure never leaves a partial file or damages a previously saved artifact.
-* `load(path)` — Load from disk (class method). The container header is read first (kind and artifact format version checked, a version mismatch warned about), then the streamed payload digest is verified before deserialization; a missing signature, a truncated file, a modified payload or a mismatch raises `TrainingError`. The serialization format comes from the header, not from the file extension.
+* `save(path, hmac_key=None)` — Serialize to disk as a single self-contained artifact container (signature, JSON header with the payload SHA-256 digest, payload). The write is atomic, so a failure never leaves a partial file or damages a previously saved artifact. With `hmac_key` (or `AUTOML_ARTIFACT_HMAC_KEY`) the header also carries an HMAC-SHA256 tag over the header and the payload digest.
+* `load(path, hmac_key=None)` — Load from disk (class method). The container header is read first (kind and artifact format version checked, a version mismatch warned about), then the streamed payload digest is verified before deserialization; a missing signature, a truncated file, a modified payload or a mismatch raises `TrainingError`. The serialization format comes from the header, not from the file extension. With `hmac_key` (or `AUTOML_ARTIFACT_HMAC_KEY`) the header must be signed and its tag verified before the payload is read; a signed artifact loaded without a key is refused.
 
 **Attributes after `fit()`:**
 

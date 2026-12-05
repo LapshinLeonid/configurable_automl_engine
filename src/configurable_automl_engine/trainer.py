@@ -941,7 +941,7 @@ class ModelTrainer(TrainerViewMixin):
             except Exception as e:
                 raise TrainingError(f"Error during prediction: {e}") from e
 
-    def save(self, path: str | Path) -> None:
+    def save(self, path: str | Path, hmac_key: bytes | None = None) -> None:
         """Serialize and save the current trainer instance to disk.
 
         The artifact is a single self-contained container written in
@@ -952,11 +952,16 @@ class ModelTrainer(TrainerViewMixin):
         the creation timestamp, the algorithm, hyperparameters, the target
         transform and a configuration hash). The file is written atomically,
         so :meth:`load` can detect a corrupted or modified artifact from the
-        header before deserializing it.
+        header before deserializing it. With a signing key (``hmac_key`` or
+        ``AUTOML_ARTIFACT_HMAC_KEY``) the header also carries an HMAC-SHA256
+        tag over the header and the payload digest.
 
         Args:
             path: Destination path of the artifact (the directory is
                 created if it does not exist).
+            hmac_key: The HMAC-SHA256 signing key, or ``None`` to use
+                ``AUTOML_ARTIFACT_HMAC_KEY`` (and to write an unsigned
+                artifact when that is unset).
         """
         with self.lock:
             if self.pipeline is None:
@@ -975,10 +980,11 @@ class ModelTrainer(TrainerViewMixin):
                 fmt=self.serialization_format,
                 kind=KIND_TRAINER,
                 artifact_format_version=ARTIFACT_FORMAT_VERSION,
+                hmac_key=hmac_key,
             )
 
     @classmethod
-    def load(cls, path: str | Path) -> ModelTrainer:
+    def load(cls, path: str | Path, hmac_key: bytes | None = None) -> ModelTrainer:
         """Load a saved ModelTrainer object from a file.
 
         The artifact is a self-contained container; the header records the
@@ -988,10 +994,14 @@ class ModelTrainer(TrainerViewMixin):
         that says to retrain the model), a WARNING is logged when the
         artifact's engine or scikit-learn ``major.minor`` version differs
         from the current one, and the payload digest is verified before any
-        deserialization.
+        deserialization. A signing key (``hmac_key`` or
+        ``AUTOML_ARTIFACT_HMAC_KEY``) requires a signed artifact and verifies
+        its HMAC tag; a signed artifact loaded without a key is refused.
 
         Args:
             path: Path to the saved artifact.
+            hmac_key: The HMAC-SHA256 signing key, or ``None`` to use
+                ``AUTOML_ARTIFACT_HMAC_KEY``.
 
         Returns:
             The deserialized :class:`ModelTrainer` instance.
@@ -1002,7 +1012,7 @@ class ModelTrainer(TrainerViewMixin):
                 instance, was saved in another artifact format version, or
                 fails the container integrity check.
         """
-        return load_trainer_artifact(path, cls)
+        return load_trainer_artifact(path, cls, hmac_key=hmac_key)
 
 
 def train_model(

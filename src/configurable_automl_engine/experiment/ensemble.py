@@ -773,7 +773,10 @@ class EnsembleModel:
         return section
 
     def save(
-        self, path: str | Path, fmt: SerializationFormat = SerializationFormat.pickle
+        self,
+        path: str | Path,
+        fmt: SerializationFormat = SerializationFormat.pickle,
+        hmac_key: bytes | None = None,
     ) -> Path:
         """Serialize the ensemble (members + weights + live predictors).
 
@@ -783,12 +786,17 @@ class EnsembleModel:
         predictors travel together, so :meth:`load` restores a fully
         functional model without the training configuration. The file is
         written atomically and carries its own header with the payload digest.
+        With a signing key (``hmac_key`` or ``AUTOML_ARTIFACT_HMAC_KEY``) the
+        header also carries an HMAC-SHA256 tag.
 
         Args:
             path: The artifact path (the extension is a convention; the
                 header records the actual serialization format).
             fmt: The serialization format (pickle by default; the engine
                 passes ``general.serialization_format``).
+            hmac_key: The HMAC-SHA256 signing key, or ``None`` to use
+                ``AUTOML_ARTIFACT_HMAC_KEY`` (and to write an unsigned
+                artifact when that is unset).
 
         Returns:
             Path: The path the artifact was written to.
@@ -816,11 +824,12 @@ class EnsembleModel:
             fmt=fmt,
             kind=KIND_ENSEMBLE,
             artifact_format_version=ENSEMBLE_ARTIFACT_VERSION,
+            hmac_key=hmac_key,
         )
         return resolved_path
 
     @classmethod
-    def load(cls, path: str | Path) -> EnsembleModel:
+    def load(cls, path: str | Path, hmac_key: bytes | None = None) -> EnsembleModel:
         """Load a serialized ensemble (the :meth:`save` inverse).
 
         The container signature and header are read first: the payload kind
@@ -828,9 +837,14 @@ class EnsembleModel:
         engine / scikit-learn ``major.minor`` mismatch, and the payload
         digest is verified before the payload is deserialized. The
         serialization format is recorded in the header, so it is not guessed.
+        A signing key (``hmac_key`` or ``AUTOML_ARTIFACT_HMAC_KEY``) requires
+        a signed artifact and verifies its HMAC tag; a signed artifact loaded
+        without a key is refused.
 
         Args:
             path: The artifact path.
+            hmac_key: The HMAC-SHA256 signing key, or ``None`` to use
+                ``AUTOML_ARTIFACT_HMAC_KEY``.
 
         Returns:
             EnsembleModel: The restored ensemble.
@@ -848,6 +862,7 @@ class EnsembleModel:
                 resolved_path,
                 expected_kind=KIND_ENSEMBLE,
                 expected_format_version=ENSEMBLE_ARTIFACT_VERSION,
+                hmac_key=hmac_key,
             )
         except FileNotFoundError:
             raise

@@ -104,9 +104,9 @@ written by `common/artifact_container.py`. The layout is fixed:
 The header fields are `kind` (`trainer` or `ensemble`), `serialization`
 (`pickle` or `joblib`), `payload_size`, `payload_sha256`,
 `artifact_format_version`, `engine_version`, `sklearn_version` and
-`created_at`; `auth` is reserved for a future authenticated variant. The
-serialization format is recorded in the header, so loading never guesses it
-from the file extension.
+`created_at`; a signed artifact also carries an optional `auth` field (see
+"Artifact trust model" below). The serialization format is recorded in the
+header, so loading never guesses it from the file extension.
 
 `write_container` serializes the payload to a temporary file next to the
 target, records its size and digest in the header, writes signature + header
@@ -127,6 +127,52 @@ source artifact before copying it into a bundle (a damaged source raises
 container signature (including raw pickles) are refused with a "save the
 model again" error: compatibility with the previous two-file (payload +
 `<name>.sha256` sidecar) format is intentionally not preserved.
+
+## Artifact trust model
+
+The container SHA-256 digest detects **corruption** (a truncated or flipped
+payload), but a party who can replace the file can recompute the header
+digest, and the header fields (`kind`, versions) are not covered by the
+payload digest at all. An artifact can therefore be **signed** so that a key
+holder detects substitution.
+
+When a signing key is available, `write_container` adds an `auth` field to
+the header:
+
+```
+"auth": {"alg": "hmac-sha256", "tag": "<hex>"}
+```
+
+The tag is `HMAC-SHA256(key, canonical_header_without_auth || payload_sha256)`
+— it covers every other header field (kind, serialization, payload size and
+digest, artifact format version, engine and scikit-learn versions) and the
+payload digest, so it authenticates the header and, through the digest, the
+payload. The key is a `hmac_key: bytes | None` argument of `save`/`load`
+(`ModelTrainer`, `EnsembleModel`) and of the container helpers, or the
+`AUTOML_ARTIFACT_HMAC_KEY` environment variable (used as UTF-8 bytes) when
+the argument is omitted; the key is never written to the artifact, the
+configuration or any metadata. The library neither generates nor stores keys.
+
+`load_container` resolves the key and then:
+
+* a signed artifact loaded without a key is refused ("the artifact is signed
+  but no signing key was provided");
+* an unsigned artifact loaded with a key is refused ("the artifact is not
+  signed but a signing key was provided");
+* a tag mismatch is refused ("the artifact signature does not match the
+  provided key").
+
+The tag is compared with `hmac.compare_digest`. Every check runs on the
+header, before the payload is hashed or deserialized. `verify_container`
+checks the signature only when an explicit key is passed, so the export can
+copy a signed artifact as-is (the copy keeps the signature).
+
+Signing protects against substitution by a party who does **not** hold the
+key; it does not make loading a foreign artifact safe. Deserialization still
+executes code from a `pickle`/`joblib` stream, so an artifact received from an
+untrusted source must not be loaded even when it looks signed — use a format
+that does not execute code on load (e.g. ONNX or `skops`) for untrusted
+sources.
 
 ## Repeated (multi-split) validation
 

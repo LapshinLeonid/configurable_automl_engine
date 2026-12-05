@@ -71,6 +71,7 @@ import pytest
 from configurable_automl_engine.common.artifact_container import (
     KIND_ENSEMBLE,
     KIND_TRAINER,
+    load_container,
     write_container,
 )
 from configurable_automl_engine.common.definitions import (
@@ -266,6 +267,34 @@ def test_p1_export_creates_full_bundle(
     assert meta["winner"] == "ridge"
     assert meta["model_source_path"] == str(model_src)
     assert set(meta["exported_files"]) == names
+
+
+def test_export_preserves_artifact_signature(tmp_path: Path) -> None:
+    """The export copies a signed artifact byte-exact (signature kept)."""
+    key = b"export-signing-key"
+    model_src = tmp_path / "artifacts" / "model.pkl"
+    model_src.parent.mkdir(parents=True)
+    write_container(
+        {"model": "signed"},
+        model_src,
+        fmt=SerializationFormat.pickle,
+        kind=KIND_TRAINER,
+        artifact_format_version=1,
+        hmac_key=key,
+    )
+    result = _completed_result(model_path=str(model_src))
+    destination = tmp_path / "export"
+
+    export_experiment(result, destination)
+
+    model_copy = destination / model_filename(result)
+    assert model_copy.read_bytes() == model_src.read_bytes()
+    assert load_container(
+        model_copy,
+        expected_kind=KIND_TRAINER,
+        expected_format_version=1,
+        hmac_key=key,
+    ) == {"model": "signed"}
 
 
 def test_p2_repeated_export_overwrites_and_same_label_no_collision(

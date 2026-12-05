@@ -159,6 +159,18 @@ container signature) is rejected with a `TrainingError` instead of being
 unpickled; the digest detects corruption, it does not make an untrusted file
 safe.
 
+An artifact can additionally be **signed** with an HMAC-SHA256 key: pass
+`hmac_key` to `ModelTrainer.save`/`load` (or `EnsembleModel.save`/`load`), or
+set the `AUTOML_ARTIFACT_HMAC_KEY` environment variable. The signature covers
+the header and the payload digest, so a modified header or a replaced payload
+is rejected even when the attacker recomputes the header digest; loading a
+signed artifact without a key, or an unsigned artifact with a key, is refused
+with a distinct message. The key is never written to the artifact or the
+configuration. Signing protects against substitution by someone who does
+**not** hold the key; it does **not** make an untrusted file safe — for
+artifacts received from an untrusted source use a format that does not
+execute code on load (e.g. ONNX or skops).
+
 # Dependencies
 
 We recommend using the latest version of Python. AutoML Engine supports Python 3.11 and newer.

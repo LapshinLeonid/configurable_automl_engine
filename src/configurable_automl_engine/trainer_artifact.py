@@ -140,18 +140,27 @@ def check_artifact_format(metadata: object) -> None:
     )
 
 
-def load_trainer_artifact(path: str | Path, trainer_cls: type[_T]) -> _T:
+def load_trainer_artifact(
+    path: str | Path,
+    trainer_cls: type[_T],
+    *,
+    hmac_key: bytes | None = None,
+) -> _T:
     """Load a saved trainer from its container (``ModelTrainer.load``).
 
     The container header is read first: the payload kind and artifact format
     version are checked, a WARNING is logged on an engine / scikit-learn
     ``major.minor`` mismatch, and the payload digest is verified before the
-    payload is deserialized.
+    payload is deserialized. A signing key (``hmac_key`` or
+    ``AUTOML_ARTIFACT_HMAC_KEY``) requires a signed artifact and verifies its
+    HMAC tag; a signed artifact loaded without a key is refused.
 
     Args:
         path: Path to the saved artifact.
         trainer_cls: The expected class of the loaded object
             (``ModelTrainer``).
+        hmac_key: The HMAC-SHA256 signing key, or ``None`` to use
+            ``AUTOML_ARTIFACT_HMAC_KEY``.
 
     Returns:
         _T: The loaded ``trainer_cls`` instance.
@@ -166,6 +175,7 @@ def load_trainer_artifact(path: str | Path, trainer_cls: type[_T]) -> _T:
             path,
             expected_kind=KIND_TRAINER,
             expected_format_version=ARTIFACT_FORMAT_VERSION,
+            hmac_key=hmac_key,
         )
     except FileNotFoundError as err:
         raise TrainingError(f"File not found: {path}") from err
