@@ -1932,13 +1932,16 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 > Python code stored in the file. Only load a `.pkl`, `.pickle` or `.joblib`
 > file that you produced yourself or received from a party you trust; loading
 > a file from an untrusted source can run arbitrary code in your process.
-> `save()` records the SHA-256 digest of the written file in a
-> `<name>.sha256` sidecar (for example `model.pkl.sha256`), and `load()`
-> verifies that digest before deserializing: a truncated or modified artifact
-> raises `TrainingError`. The same applies to every artifact written through
-> the serialization helpers, including the ensemble bundle. The sidecar detects
-> corruption; it does not make an untrusted file safe. When the sidecar is
-> absent, `load()` skips the check and the artifact stays loadable.
+> `save()` writes a single self-contained artifact: a signature, a JSON header
+> and the payload. The header records the payload kind, the serialization
+> format, the payload size and its SHA-256 digest, the artifact format version
+> and the engine and scikit-learn versions. `load()` reads the header first,
+> checks the kind and the format version, warns about an engine/scikit-learn
+> version mismatch and verifies the streamed payload digest **before**
+> deserializing: a truncated, modified or foreign file (including a raw pickle
+> without the container signature) raises `TrainingError`. The same applies to
+> every artifact written through the container, including the ensemble bundle.
+> The digest detects corruption; it does not make an untrusted file safe.
 
 **Constructor parameters:**
 
@@ -1991,8 +1994,8 @@ The preferred construction path is `ModelTrainer.from_settings(settings)` with a
 * `fit(X, y)` — Train the model with full preprocessing pipeline. The target is validated like at the engine entry point: a non-numeric or NaN/±inf target, or a constant one, is rejected with `TrainingError`.
 * `predict(X)` — Make predictions on new data. Accepts the raw schema the model was trained on: datetime/timedelta columns expanded at training time (`datetime_policy="expand"`) are expanded the same way first (object-dtype date strings are parsed with `pd.to_datetime`), and extra columns (e.g. dropped ID-like ones) are ignored.
 * `register_datetime_expansion(mapping)` — Record a datetime expansion applied upstream of `fit()` (used by the engine, which expands the data in `prepare_dataset`), so that `predict` re-applies it to raw data.
-* `save(path)` — Serialize to disk and write the SHA-256 digest to a `<name>.sha256` sidecar.
-* `load(path)` — Load from disk (class method). When the `<name>.sha256` sidecar is present, the file digest is verified before deserialization; a mismatch raises `TrainingError`.
+* `save(path)` — Serialize to disk as a single self-contained artifact container (signature, JSON header with the payload SHA-256 digest, payload). The write is atomic, so a failure never leaves a partial file or damages a previously saved artifact.
+* `load(path)` — Load from disk (class method). The container header is read first (kind and artifact format version checked, a version mismatch warned about), then the streamed payload digest is verified before deserialization; a missing signature, a truncated file, a modified payload or a mismatch raises `TrainingError`. The serialization format comes from the header, not from the file extension.
 
 **Attributes after `fit()`:**
 

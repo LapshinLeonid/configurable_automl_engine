@@ -43,6 +43,7 @@ from configurable_automl_engine.hpo.trial_pipeline import (
     assemble_estimator,
     plan_preprocessing,
 )
+from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.config_parser import AlgoCfg, Config
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -555,9 +556,7 @@ def test_e2e_target_transform_threads(tmp_path: Path) -> None:
     )
     assert result["algorithm"] in ("ridge", "random_forest")
     # The saved artifact trains on the transformed target.
-    import joblib
-
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     _assert_transformed_trainer(trainer)
 
 
@@ -576,9 +575,7 @@ def test_e2e_target_transform_processes(tmp_path: Path) -> None:
         model_path_override=model_path,
     )
     assert result["algorithm"] in ("ridge", "random_forest")
-    import joblib
-
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     _assert_transformed_trainer(trainer)
 
 
@@ -683,9 +680,7 @@ def test_e2e_sanity_gate_finalist_trains_with_target_transform(
         model_path_override=model_path,
     )
     assert result["algorithm"] in ("ridge", "random_forest")
-    import joblib
-
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     # The artifact came from the finalist path and IS transformed.
     _assert_transformed_trainer(trainer)
     assert trainer.settings.target_transform is TargetTransform.log1p
@@ -708,10 +703,9 @@ def test_e2e_sanity_gate_finalist_hpo_scale_consistent(tmp_path: Path) -> None:
         target="target",
         model_path_override=model_path,
     )
-    import joblib
     import numpy as np
 
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     wrapped = dict(trainer.pipeline.steps)["model"]
     assert isinstance(wrapped, TransformedTargetRegressor)
     fitted = getattr(wrapped, "transformer_", wrapped.transformer)

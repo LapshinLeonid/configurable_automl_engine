@@ -95,6 +95,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from configurable_automl_engine.common.artifact_container import (
+    ArtifactContainerError,
+    verify_container,
+)
 from configurable_automl_engine.common.types import JSONDict
 from configurable_automl_engine.experiment.leaderboard import build_leaderboard
 from configurable_automl_engine.experiment.reporting import (
@@ -314,7 +318,10 @@ def _copy_artifact(source: Path, bundle_dir: Path, name: str) -> str:
     """Copy one recorded artifact into ``bundle_dir`` (byte-exact).
 
     The original artifact is never moved, renamed or otherwise touched:
-    the export makes a byte-exact copy under the bundle file name.
+    the export makes a byte-exact copy under the bundle file name. Before
+    copying, the source is validated as a self-contained artifact container:
+    its signature, header, payload size and payload digest must be intact, so
+    a damaged source never enters the bundle.
 
     Args:
         source: The artifact path recorded in the result.
@@ -326,7 +333,9 @@ def _copy_artifact(source: Path, bundle_dir: Path, name: str) -> str:
 
     Raises:
         ExportError: The recorded artifact does not exist on disk (a
-            clear error instead of a silent hole in the bundle).
+            clear error instead of a silent hole in the bundle), or the
+            source is not a valid artifact container or fails its integrity
+            check.
         OSError: The copy failed (permissions, disk, ...).
     """
     if not source.is_file():
@@ -334,6 +343,13 @@ def _copy_artifact(source: Path, bundle_dir: Path, name: str) -> str:
             f"Cannot export the artifact {name}: the path recorded in the "
             f"result does not exist or is not a file: {source}"
         )
+    try:
+        verify_container(source)
+    except ArtifactContainerError as err:
+        raise ExportError(
+            f"Cannot export the artifact {name}: the source artifact {source} "
+            f"failed its integrity check: {err}"
+        ) from err
     shutil.copyfile(source, bundle_dir / name)
     return name
 

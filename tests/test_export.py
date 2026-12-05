@@ -68,10 +68,16 @@ from typing import Any
 
 import pytest
 
+from configurable_automl_engine.common.artifact_container import (
+    KIND_ENSEMBLE,
+    KIND_TRAINER,
+    write_container,
+)
 from configurable_automl_engine.common.definitions import (
     MetricDirection,
     RunStatus,
     RunStepStatus,
+    SerializationFormat,
 )
 from configurable_automl_engine.experiment.export import (
     ExportError,
@@ -93,6 +99,22 @@ from configurable_automl_engine.experiment.result import (
 # ────────────────────────── helpers ────────────────────────── #
 
 RUN_ID = uuid.UUID("12345678-1234-5678-1234-567812345678")
+
+
+def _write_artifact(
+    path: Path,
+    payload: dict[str, Any],
+    *,
+    kind: str = KIND_TRAINER,
+) -> None:
+    """Write a small valid artifact container at ``path``."""
+    write_container(
+        payload,
+        path,
+        fmt=SerializationFormat.pickle,
+        kind=kind,
+        artifact_format_version=1,
+    )
 
 
 def _ts(seconds: float = 0.0) -> Any:
@@ -193,7 +215,7 @@ def test_p1_export_creates_full_bundle(
     """P1: the export creates the full bundle with the correct content."""
     model_src = tmp_path / "artifacts" / "model.pkl"
     model_src.parent.mkdir(parents=True)
-    model_src.write_bytes(b"\x80\x04model-bytes")
+    _write_artifact(model_src, {"model": "bytes"})
     result = _completed_result(model_path=str(model_src))
     destination = tmp_path / "export"
 
@@ -540,8 +562,8 @@ def test_b5_original_model_artifact_untouched(tmp_path: Path) -> None:
     """B5: the export copies the model; the source stays byte-exact."""
     model_src = tmp_path / "artifacts" / "model.joblib"
     model_src.parent.mkdir(parents=True)
-    payload = b"\x80\x04original-model-payload"
-    model_src.write_bytes(payload)
+    _write_artifact(model_src, {"model": "original-payload"})
+    payload = model_src.read_bytes()
     before = model_src.stat().st_mtime_ns
     result = _completed_result(model_path=str(model_src))
     destination = tmp_path / "export"
@@ -964,10 +986,10 @@ def test_p1e_ensemble_artifact_exported_and_restorable(
     """
     ensemble_src = tmp_path / "artifacts" / "model_ensemble.pkl"
     ensemble_src.parent.mkdir(parents=True)
-    payload = b"ENSEMBLE-ARTIFACT-BYTES"
-    ensemble_src.write_bytes(payload)
+    _write_artifact(ensemble_src, {"ensemble": "bytes"}, kind=KIND_ENSEMBLE)
+    payload = ensemble_src.read_bytes()
     model_src = tmp_path / "artifacts" / "model.pkl"
-    model_src.write_bytes(b"MODEL-BYTES")
+    _write_artifact(model_src, {"model": "bytes"})
     result = _completed_result(
         model_path=str(model_src),
         ensemble=_ensemble_section(str(ensemble_src)),
@@ -1015,9 +1037,10 @@ def test_p1e_ensemble_bundle_relocation_loads_by_metadata(
     """
     ensemble_src = tmp_path / "artifacts" / "model_ensemble.joblib"
     ensemble_src.parent.mkdir(parents=True)
-    ensemble_src.write_bytes(b"ENSEMBLE-RELOCATED")
+    _write_artifact(ensemble_src, {"ensemble": "relocated"}, kind=KIND_ENSEMBLE)
+    ensemble_payload = ensemble_src.read_bytes()
     model_src = tmp_path / "artifacts" / "model.pkl"
-    model_src.write_bytes(b"MODEL-BYTES")
+    _write_artifact(model_src, {"model": "bytes"})
     result = _completed_result(
         model_path=str(model_src),
         ensemble=_ensemble_section(str(ensemble_src)),
@@ -1034,7 +1057,7 @@ def test_p1e_ensemble_bundle_relocation_loads_by_metadata(
     bundle_ensemble = relocated / ensemble_filename(result)
     assert bundle_ensemble.is_file()
     assert meta["exported_files"][ensemble_filename(result)] == "ensemble"
-    assert bundle_ensemble.read_bytes() == b"ENSEMBLE-RELOCATED"
+    assert bundle_ensemble.read_bytes() == ensemble_payload
     assert meta["ensemble_source_path"] == str(ensemble_src)
 
 
@@ -1073,7 +1096,7 @@ def test_n1e_missing_ensemble_artifact_clear_error(tmp_path: Path) -> None:
 
     model_src = tmp_path / "artifacts" / "model.pkl"
     model_src.parent.mkdir(parents=True)
-    model_src.write_bytes(b"MODEL-BYTES")
+    _write_artifact(model_src, {"model": "bytes"})
     result = _completed_result(
         model_path=str(model_src),
         ensemble=_ensemble_section(str(tmp_path / "gone_ensemble.pkl")),
@@ -1134,10 +1157,10 @@ def test_b3e_failed_run_with_and_without_ensemble_section(
     # the artifact is exported, the metadata keeps the source path.
     ensemble_src = tmp_path / "artifacts" / "failed_ensemble.pkl"
     ensemble_src.parent.mkdir(parents=True)
-    ensemble_src.write_bytes(b"FAILED-RUN-ENSEMBLE")
+    _write_artifact(ensemble_src, {"ensemble": "failed"}, kind=KIND_ENSEMBLE)
     model_src = tmp_path / "artifacts" / "failed_model.pkl"
     model_src.parent.mkdir(exist_ok=True)
-    model_src.write_bytes(b"FAILED-RUN-MODEL")
+    _write_artifact(model_src, {"model": "failed"})
     failed_with = _failed_result(
         model_path=str(model_src),
         ensemble=_ensemble_section(str(ensemble_src)),
@@ -1165,9 +1188,9 @@ def test_b4e_mid_swap_failure_with_ensemble_keeps_old_bundle(
     """
     ensemble_src = tmp_path / "artifacts" / "model_ensemble.pkl"
     ensemble_src.parent.mkdir(parents=True)
-    ensemble_src.write_bytes(b"OLD-ENSEMBLE")
+    _write_artifact(ensemble_src, {"ensemble": "old"}, kind=KIND_ENSEMBLE)
     model_src = tmp_path / "artifacts" / "model.pkl"
-    model_src.write_bytes(b"MODEL-BYTES")
+    _write_artifact(model_src, {"model": "bytes"})
     result = _completed_result(
         model_path=str(model_src),
         ensemble=_ensemble_section(str(ensemble_src)),
@@ -1246,3 +1269,40 @@ def test_facade_explain_stored_then_exported(tmp_path: Path) -> None:
         (destination / explain_json_filename(result)).read_text(encoding="utf-8")
     )
     assert payload["method"] == "permutation"
+
+
+# ─────────────────── source artifact integrity ─────────────────── #
+
+
+def test_export_rejects_a_modified_source_artifact(tmp_path: Path) -> None:
+    """A flipped source byte → ExportError; the previous bundle is intact."""
+    destination = tmp_path / "export"
+    previous = _completed_result(run_id=uuid.UUID(int=7))
+    export_experiment(previous, destination)
+    before = {p.name: p.read_bytes() for p in destination.iterdir()}
+
+    model_src = tmp_path / "artifacts" / "model.pkl"
+    model_src.parent.mkdir(parents=True)
+    _write_artifact(model_src, {"model": "bytes"})
+    raw = bytearray(model_src.read_bytes())
+    raw[-1] ^= 0xFF
+    model_src.write_bytes(bytes(raw))
+
+    result = _completed_result(model_path=str(model_src))
+    with pytest.raises(ExportError, match="integrity check"):
+        export_experiment(result, destination)
+
+    assert {p.name: p.read_bytes() for p in destination.iterdir()} == before
+
+
+def test_export_rejects_a_source_without_a_container_signature(
+    tmp_path: Path,
+) -> None:
+    """A raw (non-container) source artifact → ExportError."""
+    model_src = tmp_path / "artifacts" / "model.pkl"
+    model_src.parent.mkdir(parents=True)
+    model_src.write_bytes(b"not a container")
+    result = _completed_result(model_path=str(model_src))
+
+    with pytest.raises(ExportError, match="integrity check"):
+        export_experiment(result, tmp_path / "export")

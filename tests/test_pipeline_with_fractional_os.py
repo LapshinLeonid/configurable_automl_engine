@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.component import train_best_model
 import pytest
 
@@ -56,8 +57,8 @@ algorithms:
     # 4.1. The model was trained and the metric was computed
     assert res["score"] is not None
 
-    # 4.2. The model pickle is readable
-    model_obj = pd.read_pickle(res["model_path"])
+    # 4.2. The model artifact is readable (a self-contained container)
+    model_obj = ModelTrainer.load(res["model_path"])
     assert model_obj is not None
 
     # 4.3. Oversampling really kicked in: resulting rows >= original rows

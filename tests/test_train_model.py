@@ -28,6 +28,10 @@ from configurable_automl_engine.trainer import (
 )
 from configurable_automl_engine.isotonic import IsotonicDataTransformer
 from configurable_automl_engine.common.definitions import SerializationFormat
+from configurable_automl_engine.common.artifact_container import (
+    ArtifactContainerError,
+)
+from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
 from unittest.mock import MagicMock, patch
 from configurable_automl_engine.common.log_setup import (
     setup_logging,
@@ -217,10 +221,18 @@ def test_save_load_errors(tmp_path):
         ModelTrainer.load(tmp_path / "non_existent.pkl")
     # Loading an object of a different type
     dummy_path = tmp_path / "dummy.pkl"
-    import pickle
+    from configurable_automl_engine.common.artifact_container import (
+        KIND_TRAINER,
+        write_container,
+    )
 
-    with open(dummy_path, "wb") as f:
-        pickle.dump("just a string", f)
+    write_container(
+        "just a string",
+        dummy_path,
+        fmt=SerializationFormat.pickle,
+        kind=KIND_TRAINER,
+        artifact_format_version=ARTIFACT_FORMAT_VERSION,
+    )
 
     with pytest.raises(TrainingError, match="Loaded object is not a ModelTrainer"):
         ModelTrainer.load(dummy_path)
@@ -562,14 +574,14 @@ def test_load_general_exception_coverage(monkeypatch):
     """
 
     # 1. Preparation
-    # Simulate an error that is NOT a FileNotFoundError
-    def mock_load_artifact_crash(*args, **kwargs):
-        raise RuntimeError("Unexpected corruption or memory error")
+    # Simulate a container that is present but damaged: load_container raises
+    # ArtifactContainerError (NOT FileNotFoundError).
+    def mock_load_container_crash(*args, **kwargs):
+        raise ArtifactContainerError("Unexpected corruption or memory error")
 
-    # Patch the load_artifact function in the module where ModelTrainer lives
-    # The assumed path is: configurable_automl_engine.trainer
     monkeypatch.setattr(
-        "configurable_automl_engine.trainer_artifact.load_artifact", mock_load_artifact_crash
+        "configurable_automl_engine.trainer_artifact.load_container",
+        mock_load_container_crash,
     )
     # 2. Action and Verification
     test_path = "some_existing_file.pkl"
@@ -2383,9 +2395,7 @@ def test_feature_selection_save_load_roundtrip(tmp_path):
         trainer.settings, serialization_format=SerializationFormat.joblib
     )
     trainer.save(joblib_path)
-    restored_joblib = ModelTrainer.load(
-        joblib_path, fmt=SerializationFormat.joblib
-    )
+    restored_joblib = ModelTrainer.load(joblib_path)
     assert np.array_equal(restored_joblib.predict(X), baseline)
 
 

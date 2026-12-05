@@ -687,7 +687,8 @@ def test_old_flat_pickle_is_refused_on_load(tmp_path):
 
     The validation attributes used to be flat instance attributes read with a
     getattr fallback; the grouped state of 0.5.0 cannot restore such an
-    object, so ``load`` refuses it (format 1) and says to retrain.
+    object, and a raw pickle carries no container header, so ``load`` refuses
+    it and says to save the model again.
     """
     X, y = _noisy_regression(n=60, p=4, seed=4)
     trainer = ModelTrainer(algorithm="ridge", metric="r2").fit(X, y)
@@ -703,7 +704,7 @@ def test_old_flat_pickle_is_refused_on_load(tmp_path):
     path = tmp_path / "old.pkl"
     path.write_bytes(pickle.dumps(old))
 
-    with pytest.raises(TrainingError, match="artifact format 1"):
+    with pytest.raises(TrainingError, match="save the model again"):
         ModelTrainer.load(path)
 
 

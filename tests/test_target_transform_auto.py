@@ -30,7 +30,6 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -587,7 +586,7 @@ def test_e2e_auto_resolves_to_log1p_and_reaches_artifact(tmp_path: Path) -> None
     # The resolved value (not 'auto') is in the ExperimentResult.
     assert experiment_result.config["general"]["target_transform"] == "log1p"
 
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     steps = dict(trainer.pipeline.steps)
     assert isinstance(steps["model"], TransformedTargetRegressor)
     assert steps["model"].transformer.method == "log1p"
@@ -614,7 +613,7 @@ def test_e2e_auto_normal_target_resolves_to_none(tmp_path: Path) -> None:
     )
     assert result["algorithm"] == "ridge"
 
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     steps = dict(trainer.pipeline.steps)
     assert not isinstance(steps["model"], TransformedTargetRegressor)
     assert trainer.settings.target_transform is TargetTransform.none
@@ -637,7 +636,7 @@ def test_e2e_auto_negative_skewed_resolves_to_yeo_johnson(tmp_path: Path) -> Non
     )
     assert result["algorithm"] == "ridge"
 
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     steps = dict(trainer.pipeline.steps)
     assert isinstance(steps["model"], TransformedTargetRegressor)
     assert steps["model"].transformer.method == "yeo-johnson"
@@ -690,7 +689,7 @@ def test_e2e_no_holdout_auto_artifact_resolves_fold_locally(tmp_path: Path) -> N
     # is per fold; there is no single global method to report).
     assert experiment_result.config["general"]["target_transform"] == "auto"
 
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     steps = dict(trainer.pipeline.steps)
     assert isinstance(steps["model"], TransformedTargetRegressor)
     fitted = getattr(steps["model"], "transformer_", steps["model"].transformer)
@@ -723,7 +722,7 @@ def test_e2e_no_holdout_auto_symmetric_target_resolves_to_none(
         target="target",
         model_path_override=model_path,
     )
-    trainer = joblib.load(model_path)
+    trainer = ModelTrainer.load(model_path)
     steps = dict(trainer.pipeline.steps)
     assert isinstance(steps["model"], TransformedTargetRegressor)
     fitted = getattr(steps["model"], "transformer_", steps["model"].transformer)
@@ -768,7 +767,7 @@ def test_skew_threshold_propagates_to_fold_local_resolution(
             target="target",
             model_path_override=model_path,
         )
-        trainer = joblib.load(model_path)
+        trainer = ModelTrainer.load(model_path)
         steps = dict(trainer.pipeline.steps)
         fitted = getattr(steps["model"], "transformer_", steps["model"].transformer)
         assert isinstance(fitted, AutoTargetTransformer)

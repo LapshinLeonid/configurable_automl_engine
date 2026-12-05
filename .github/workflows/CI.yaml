@@ -229,6 +229,8 @@ jobs:
           tests/test_import_side_effects.py
           tests/test_module_structure.py
           tests/test_models.py
+          tests/test_artifact_container.py
+          tests/test_export.py
           tests/engine/test_contract_compatibility.py
 
       - name: Run the full test suite for a release

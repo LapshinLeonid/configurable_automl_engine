@@ -52,9 +52,6 @@ from configurable_automl_engine.common.definitions import (
     SerializationFormat,
     TargetTransform,
 )
-from configurable_automl_engine.common.serialization_utils import (
-    artifact_checksum_path,
-)
 from configurable_automl_engine.experiment.ensemble import (
     EnsembleMember,
     EnsembleModel,
@@ -592,15 +589,16 @@ def test_b3_report_section_json_safe(tmp_path: Any) -> None:
 
 
 def test_b3_ensemble_artifact_integrity_is_verified(tmp_path: Any) -> None:
-    """B3: the ensemble save writes a checksum sidecar and load verifies it."""
+    """B3: the ensemble artifact is a single self-verifying container file."""
     ens = _ensemble({"a": 1.5, "b": 2.5}, {"a": 10.0, "b": 30.0})
     path = tmp_path / "ens.pkl"
     ens.save(path)
 
-    assert artifact_checksum_path(path).exists()
+    # Exactly one file: the container carries its own header and digest.
+    assert {p.name for p in tmp_path.iterdir()} == {"ens.pkl"}
 
     path.write_bytes(b"corrupted")
-    with pytest.raises(EnsembleModelError, match="integrity check failed"):
+    with pytest.raises(EnsembleModelError, match="not an ensemble artifact"):
         EnsembleModel.load(path)
 
 

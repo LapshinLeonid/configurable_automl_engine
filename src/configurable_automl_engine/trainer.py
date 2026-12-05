@@ -41,6 +41,10 @@ from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.utils import Tags, TargetTags
 
+from configurable_automl_engine.common.artifact_container import (
+    KIND_TRAINER,
+    write_container,
+)
 from configurable_automl_engine.common.custom_metrics import CustomMetricSpec
 from configurable_automl_engine.common.datetime_features import (
     datetime_expansion_columns,
@@ -52,7 +56,6 @@ from configurable_automl_engine.common.definitions import (
 )
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.common.metrics import register_custom_metrics
-from configurable_automl_engine.common.serialization_utils import save_artifact
 from configurable_automl_engine.common.settings import (
     InputPolicies,
     OversamplingSettings,
@@ -103,6 +106,7 @@ from .trainer_params import build_trainer_settings as _build_settings
 from .trainer_quick import run_train_model
 from .trainer_scoring import StepsFactory, score_on_validation_splits
 from .trainer_state import (
+    ARTIFACT_FORMAT_VERSION,
     FeatureSelectionResult,
     PreparedFeatures,
     TrainerSettings,
@@ -940,14 +944,15 @@ class ModelTrainer(TrainerViewMixin):
     def save(self, path: str | Path) -> None:
         """Serialize and save the current trainer instance to disk.
 
-        The artifact is written in ``self.serialization_format`` (pickle
-        or joblib). Before writing, the instance is enriched with
-        ``artifact_metadata_`` (engine and ML-stack versions, the creation
-        timestamp, the algorithm, hyperparameters, the target transform
-        and a configuration hash) so that :meth:`load` can warn about
-        incompatible artifacts. The artifact is written together with its
-        ``<name>.sha256`` sidecar so that :meth:`load` can detect a corrupted
-        or modified file before deserializing it.
+        The artifact is a single self-contained container written in
+        ``self.serialization_format`` (pickle or joblib): a signature, a
+        header (kind, format, payload size and SHA-256 digest, engine and
+        ML-stack versions) and the payload. Before writing, the instance is
+        enriched with ``artifact_metadata_`` (engine and ML-stack versions,
+        the creation timestamp, the algorithm, hyperparameters, the target
+        transform and a configuration hash). The file is written atomically,
+        so :meth:`load` can detect a corrupted or modified artifact from the
+        header before deserializing it.
 
         Args:
             path: Destination path of the artifact (the directory is
@@ -964,39 +969,40 @@ class ModelTrainer(TrainerViewMixin):
             # metadata (version-mismatch detection, provenance audit).
             self.artifact_metadata_ = _collect_artifact_metadata(self.settings)
 
-            save_artifact(obj=self, path=path_obj, fmt=self.serialization_format)
+            write_container(
+                self,
+                path_obj,
+                fmt=self.serialization_format,
+                kind=KIND_TRAINER,
+                artifact_format_version=ARTIFACT_FORMAT_VERSION,
+            )
 
     @classmethod
-    def load(
-        cls, path: str | Path, fmt: SerializationFormat | None = None
-    ) -> ModelTrainer:
+    def load(cls, path: str | Path) -> ModelTrainer:
         """Load a saved ModelTrainer object from a file.
 
-        The serialization format is auto-detected when ``fmt`` is ``None``:
-        the file extension decides (``.joblib`` → joblib, ``.pkl``/``.pickle``
-        → pickle), the other format is tried as a fallback, and for an
-        unknown extension joblib is tried first. An explicit ``fmt`` is used
-        exclusively. The artifact format version is checked first (an
-        artifact saved by another format is refused with an error that says
-        to retrain the model); after a successful load a WARNING is logged
-        when the artifact's engine or scikit-learn ``major.minor`` version
-        differs from the current one. When a ``<name>.sha256`` sidecar is
-        present, the file digest is verified before any deserialization.
+        The artifact is a self-contained container; the header records the
+        serialization format and the artifact format version. The container
+        signature and header are read first, the kind and format version are
+        checked (an artifact saved by another format is refused with an error
+        that says to retrain the model), a WARNING is logged when the
+        artifact's engine or scikit-learn ``major.minor`` version differs
+        from the current one, and the payload digest is verified before any
+        deserialization.
+
         Args:
             path: Path to the saved artifact.
-            fmt: Explicit serialization format. ``None`` (default) — the
-                format is auto-detected from the extension with a joblib-
-                then-pickle fallback.
+
         Returns:
             The deserialized :class:`ModelTrainer` instance.
+
         Raises:
-            TrainingError: If the file does not exist, cannot be
-                deserialized with any candidate format, does not contain
-                a ``ModelTrainer`` instance, was saved in another
-                artifact format version, or fails the checksum sidecar
-                verification.
+            TrainingError: If the file does not exist, is not a valid
+                artifact container, does not contain a ``ModelTrainer``
+                instance, was saved in another artifact format version, or
+                fails the container integrity check.
         """
-        return load_trainer_artifact(path, fmt, cls)
+        return load_trainer_artifact(path, cls)
 
 
 def train_model(

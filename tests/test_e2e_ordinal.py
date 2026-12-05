@@ -216,7 +216,7 @@ def test_model_trainer_ordinal_serialization_roundtrip(
     )
     trainer.save(path)
 
-    loaded = ModelTrainer.load(path, fmt=fmt)
+    loaded = ModelTrainer.load(path)
     assert loaded.encoding_strategy == "ordinal"
 
     preds = loaded.predict(df.drop(columns=["target"]).head(10))

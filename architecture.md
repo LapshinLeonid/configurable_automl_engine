@@ -88,6 +88,46 @@ its own method from its own `y_train` via `AutoTargetTransformer`
 never influence the transformation the folds are scored with (a leak the
 BBC-CV estimate would be especially exposed to).
 
+## Artifact container
+
+Every saved model — a `ModelTrainer` (`ModelTrainer.save`) or an
+`EnsembleModel` (`EnsembleModel.save`) — is a single self-contained file
+written by `common/artifact_container.py`. The layout is fixed:
+
+```
+0   : 8 bytes   — container signature and version, b"AUTOMLA\x01"
+8   : uint32    — header length (big-endian), at most 64 KiB
+12  : header    — canonical UTF-8 JSON (sorted keys, no spaces)
+... : payload   — a pickle or joblib stream
+```
+
+The header fields are `kind` (`trainer` or `ensemble`), `serialization`
+(`pickle` or `joblib`), `payload_size`, `payload_sha256`,
+`artifact_format_version`, `engine_version`, `sklearn_version` and
+`created_at`; `auth` is reserved for a future authenticated variant. The
+serialization format is recorded in the header, so loading never guesses it
+from the file extension.
+
+`write_container` serializes the payload to a temporary file next to the
+target, records its size and digest in the header, writes signature + header
++ payload to a second temporary file and `os.replace`s it over the target, so
+a failure never leaves a partial artifact or damages a previously saved one.
+
+`load_container` reads in a fixed order: signature, header, `kind` and
+`artifact_format_version` check, an engine / scikit-learn `major.minor`
+mismatch warning, a streamed SHA-256 digest check of the payload, and only
+then deserialization from the start of the payload. `verify_container` runs
+the same checks without deserializing; `experiment/export.py` calls it on a
+source artifact before copying it into a bundle (a damaged source raises
+`ExportError` and leaves the previous bundle untouched).
+
+`artifact_container.py` is the only module in `src/` that calls
+`pickle.load/loads/dump/dumps` or `joblib.load/dump`; a static test
+(`tests/test_artifact_container.py`) enforces this. Old artifacts without the
+container signature (including raw pickles) are refused with a "save the
+model again" error: compatibility with the previous two-file (payload +
+`<name>.sha256` sidecar) format is intentionally not preserved.
+
 ## Repeated (multi-split) validation
 
 `general.n_repeats` (default `1`) re-draws the resolved validation strategy R
@@ -136,7 +176,7 @@ repeat counts as one split.
 │       │   ├── errors.py                   # TrainingError
 │       │   ├── log_setup.py                # Centralized logging setup (setup_logging)
 │       │   ├── metrics.py                  # Evaluation metrics (built-in and registered custom), BBC-CV estimate
-│       │   ├── serialization_utils.py      # Model/pipeline serialization logic
+│       │   ├── artifact_container.py       # Self-contained artifact container (signature + JSON header + payload): the single place that pickles/unpickles artifacts
 │       │   ├── settings.py                 # Setting groups shared by HPO and the trainer (encoding, oversampling, input policies)
 │       │   ├── shared_frame.py             # SharedDataFrame: a DataFrame passed between processes through shared memory
 │       │   ├── sklearn_compat.py           # Stable adapter over the private scikit-learn details (scorer_raw_parts, scorer_sign, check_feature_names): the only place in the package that names the private attributes

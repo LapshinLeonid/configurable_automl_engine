@@ -14,9 +14,10 @@ ensembling feature:
   sentinel-class scores are rejected before they can poison the weights;
 * :class:`EnsembleModel` averages the predictions of the top-K members
   with the computed weights, saves/loads itself through
-  ``common.serialization_utils`` (pickle/joblib round-trip with a
-  SHA-256 sidecar verified on load) and renders the JSON-safe report
-  section consumed by ``ExperimentResult.ensemble``;
+  ``common.artifact_container`` (a single self-contained file with a
+  header that records the payload digest, verified before deserialization)
+  and renders the JSON-safe report section consumed by
+  ``ExperimentResult.ensemble``;
 * :func:`winner_vs_ensemble_comparison` is the pure OOF comparison used by
   the training-engine step: the aggregated RMSE of the weighted ensemble
   and of the winner on the SAME repeats (one RMSE per repeat on the common
@@ -62,6 +63,12 @@ from typing import cast
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from configurable_automl_engine.common.artifact_container import (
+    KIND_ENSEMBLE,
+    ArtifactContainerError,
+    load_container,
+    write_container,
+)
 from configurable_automl_engine.common.casts import as_float
 from configurable_automl_engine.common.definitions import (
     WORST_SCORE_THRESHOLD,
@@ -69,11 +76,6 @@ from configurable_automl_engine.common.definitions import (
     SerializationFormat,
 )
 from configurable_automl_engine.common.metrics import user_direction
-from configurable_automl_engine.common.serialization_utils import (
-    load_artifact,
-    resolve_load_formats,
-    save_artifact,
-)
 from configurable_automl_engine.common.types import (
     Array,
     Frame,
@@ -775,17 +777,16 @@ class EnsembleModel:
     ) -> Path:
         """Serialize the ensemble (members + weights + live predictors).
 
-        The payload is a single artifact written through
-        ``common.serialization_utils.save_artifact``: the member records
-        (weights, scores, ranks), the metric semantics and the fitted
+        The payload is a single self-contained artifact container written
+        through ``common.artifact_container.write_container``: the member
+        records (weights, scores, ranks), the metric semantics and the fitted
         predictors travel together, so :meth:`load` restores a fully
-        functional model without the training configuration. The artifact
-        is written together with its ``<name>.sha256`` sidecar.
+        functional model without the training configuration. The file is
+        written atomically and carries its own header with the payload digest.
 
         Args:
             path: The artifact path (the extension is a convention; the
-                warning about a mismatching extension comes from the
-                serialization utils).
+                header records the actual serialization format).
             fmt: The serialization format (pickle by default; the engine
                 passes ``general.serialization_format``).
 
@@ -809,70 +810,75 @@ class EnsembleModel:
             "predictors": dict(self.predictors),
         }
         resolved_path = Path(path)
-        save_artifact(payload, resolved_path, fmt)
+        write_container(
+            payload,
+            resolved_path,
+            fmt=fmt,
+            kind=KIND_ENSEMBLE,
+            artifact_format_version=ENSEMBLE_ARTIFACT_VERSION,
+        )
         return resolved_path
 
     @classmethod
-    def load(
-        cls, path: str | Path, fmt: SerializationFormat | None = None
-    ) -> EnsembleModel:
+    def load(cls, path: str | Path) -> EnsembleModel:
         """Load a serialized ensemble (the :meth:`save` inverse).
 
-            The format is auto-detected from the file extension with a
-            joblib-then-pickle fallback (the same contract as the trainer
-            artifacts) unless ``fmt`` is given explicitly.
+        The container signature and header are read first: the payload kind
+        and artifact format version are checked, a WARNING is logged on an
+        engine / scikit-learn ``major.minor`` mismatch, and the payload
+        digest is verified before the payload is deserialized. The
+        serialization format is recorded in the header, so it is not guessed.
 
-            Args:
-                path: The artifact path.
-                fmt: The explicit serialization format; ``None`` —
-                    auto-detection.
+        Args:
+            path: The artifact path.
 
         Returns:
             EnsembleModel: The restored ensemble.
 
         Raises:
             FileNotFoundError: The artifact file does not exist.
-            EnsembleModelError: The file is not an ensemble artifact (the
-                marker key is missing), its payload version is unsupported,
-                or its SHA-256 digest does not match the sidecar.
+            EnsembleModelError: The file is not a valid ensemble artifact
+                container (the signature or header is missing or malformed,
+                the kind or version is unexpected, the payload marker is
+                missing), or its payload digest does not match the header.
         """
         resolved_path = Path(path)
-        last_error: Exception | None = None
-        for candidate in resolve_load_formats(resolved_path, fmt):
-            try:
-                payload = load_artifact(resolved_path, candidate)
-            except FileNotFoundError:
-                raise
-            except Exception as err:  # noqa: BLE001 — try the fallback format
-                last_error = err
-                continue
-            if not isinstance(payload, dict) or ENSEMBLE_ARTIFACT_KEY not in payload:
-                raise EnsembleModelError(
-                    f"{resolved_path} is not an ensemble artifact: the "
-                    f"payload does not carry the {ENSEMBLE_ARTIFACT_KEY!r} "
-                    "marker (was it saved by EnsembleModel.save?)"
-                )
-            version = payload.get("version")
-            if version != ENSEMBLE_ARTIFACT_VERSION:
-                raise EnsembleModelError(
-                    f"Unsupported ensemble artifact version {version!r} "
-                    f"in {resolved_path} (expected {ENSEMBLE_ARTIFACT_VERSION})"
-                )
-            members = [
-                EnsembleMember(
-                    name=member["name"],
-                    score=member["score"],
-                    weight=member["weight"],
-                    rank=member["rank"],
-                )
-                for member in payload["members"]
-            ]
-            return cls(
-                metric_user=payload["metric_user"],
-                metric_direction=MetricDirection(payload["metric_direction"]),
-                members=members,
-                predictors=payload["predictors"],
+        try:
+            payload = load_container(
+                resolved_path,
+                expected_kind=KIND_ENSEMBLE,
+                expected_format_version=ENSEMBLE_ARTIFACT_VERSION,
             )
-        raise EnsembleModelError(
-            f"Could not load the ensemble artifact {resolved_path}: {last_error}"
+        except FileNotFoundError:
+            raise
+        except ArtifactContainerError as err:
+            raise EnsembleModelError(
+                f"{resolved_path} is not an ensemble artifact: {err}"
+            ) from err
+        if not isinstance(payload, dict) or ENSEMBLE_ARTIFACT_KEY not in payload:
+            raise EnsembleModelError(
+                f"{resolved_path} is not an ensemble artifact: the "
+                f"payload does not carry the {ENSEMBLE_ARTIFACT_KEY!r} "
+                "marker (was it saved by EnsembleModel.save?)"
+            )
+        version = payload.get("version")
+        if version != ENSEMBLE_ARTIFACT_VERSION:
+            raise EnsembleModelError(
+                f"Unsupported ensemble artifact version {version!r} "
+                f"in {resolved_path} (expected {ENSEMBLE_ARTIFACT_VERSION})"
+            )
+        members = [
+            EnsembleMember(
+                name=member["name"],
+                score=member["score"],
+                weight=member["weight"],
+                rank=member["rank"],
+            )
+            for member in payload["members"]
+        ]
+        return cls(
+            metric_user=payload["metric_user"],
+            metric_direction=MetricDirection(payload["metric_direction"]),
+            members=members,
+            predictors=payload["predictors"],
         )
