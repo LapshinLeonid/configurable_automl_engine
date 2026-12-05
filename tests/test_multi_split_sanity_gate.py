@@ -379,7 +379,7 @@ def test_aggregated_gap_disqualifies_in_reject_mode_and_reaches_breaker():
         y_oof=repeats[0],
         y_oof_by_repeat=repeats,
         y_full=full,
-        rmse_full=float(oof_rmse(y, full)),
+        rmse_full=float(oof_rmse(y, full, expected=np.ones(len(y), dtype=bool))),
     )
     gate = _gate_without_other_circuits(
         check_diversity=False,
@@ -408,10 +408,13 @@ def test_aggregated_gap_disqualifies_in_reject_mode_and_reaches_breaker():
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_winner_is_ranked_by_the_aggregated_rmse_not_the_representative_split():
+def test_winner_is_ranked_on_the_common_rows_of_the_oof_vectors():
     y = np.linspace(-1.0, 1.0, 100)
-    # The first candidate has the better aggregate but a worse representative
-    # OOF vector; the ranking must follow ``rmse_oof`` (the aggregate).
+    # The ranking is computed on the COMMON row set of the finalists' OOF
+    # vectors: the candidate with the better representative OOF vector wins,
+    # even though its stored scalar aggregate is worse. This is the
+    # common-row contract (a partially-predicting finalist must not be scored
+    # on a private subset).
     better_aggregate = _candidate(
         "better_aggregate",
         rmse_oof=0.10,
@@ -436,8 +439,9 @@ def test_winner_is_ranked_by_the_aggregated_rmse_not_the_representative_split():
         mode="active",
     )
 
-    assert result.winner_algo == "better_aggregate"
-    assert result.winner_rmse_oof == pytest.approx(0.10)
+    assert result.winner_algo == "better_split"
+    # The reported value stays the stored scalar aggregate of the winner.
+    assert result.winner_rmse_oof == pytest.approx(0.20)
 
 
 def test_n_repeats_one_keeps_the_classic_gate_result():
@@ -1162,7 +1166,7 @@ def test_no_valid_oof_candidate_sorts_after_circuit_failure_in_fallback():
 
     assert result.fallback_used is True
     assert result.winner_algo == "weak"
-    assert _rank_sanity_candidates(result, candidates) == ["weak", "bad"]
+    assert _rank_sanity_candidates(result, candidates, pd.Series(y)) == ["weak", "bad"]
 
 
 def test_mixed_no_pairs_and_constant_target_returns_soft_warning():

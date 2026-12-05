@@ -462,7 +462,10 @@ def test_bbc_score_does_not_exceed_best_trial_score(
     y, oof = case
     scorer = get_scorer_object(metric)
     best_trial = max(
-        pooled_scorer_value(scorer, y, oof[config]) for config in range(oof.shape[0])
+        pooled_scorer_value(
+            scorer, y, oof[config], expected=np.ones(y.shape[0], dtype=bool)
+        )
+        for config in range(oof.shape[0])
     )
 
     bbc = bbc_cv_score(scorer, y, oof, n_bootstrap=500, random_state=0)
@@ -495,7 +498,9 @@ def test_bbc_score_corrects_selection_optimism(metric: str) -> None:
             [y + rng.uniform(-1.0, 1.0, n_rows) for _ in range(n_configs)]
         )
         best_trial = max(
-            pooled_scorer_value(scorer, y, oof[config])
+            pooled_scorer_value(
+                scorer, y, oof[config], expected=np.ones(y.shape[0], dtype=bool)
+            )
             for config in range(n_configs)
         )
         bbc = bbc_cv_score(scorer, y, oof, n_bootstrap=500, random_state=trial)

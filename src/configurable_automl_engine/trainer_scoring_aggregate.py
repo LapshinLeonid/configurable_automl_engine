@@ -24,6 +24,7 @@ from configurable_automl_engine.common.metrics import (
     warn_pooled_fallback_once,
 )
 from configurable_automl_engine.common.types import (
+    BoolArray,
     FloatArray,
     Frame,
     Scorer,
@@ -50,6 +51,7 @@ class _RepeatScoring:
     add_raw: dict[str, list[float]]
     oof_pred: FloatArray
     oof_y: FloatArray
+    oof_expected: BoolArray
     fold_errors: list[str]
     oof_failed: bool
     repeat_index: int
@@ -80,6 +82,7 @@ class _RepeatAggregate:
     add_scores: dict[str, float]
     oof_score: float
     oof_vector: Target
+    oof_expected_vector: BoolArray
     n_valid_pairs: int
 
 
@@ -91,6 +94,7 @@ class _RepeatAggregation:
     add_repeat: dict[str, list[float]]
     oof_repeat_scores: list[float]
     oof_vectors: list[Target]
+    oof_expected_vectors: list[BoolArray]
     n_valid_pairs: int
 
 
@@ -139,6 +143,7 @@ def _single_repeat_scores(
         pooled=pool_primary,
         oof_y=outcome.oof_y,
         oof_pred=outcome.oof_pred,
+        oof_expected=outcome.oof_expected,
         algorithm=algorithm,
         phase_name=f"final_fit:{metric}",
         failure_reason="the pooled value over the OOF buffer cannot be "
@@ -168,6 +173,7 @@ def _single_repeat_scores(
             pooled=pool_additive[mname],
             oof_y=outcome.oof_y,
             oof_pred=outcome.oof_pred,
+            oof_expected=outcome.oof_expected,
             algorithm=algorithm,
             phase_name=f"final_fit:{mname}",
             failure_reason=f"the pooled value for additional metric "
@@ -184,6 +190,7 @@ def _single_repeat_scores(
     oof_predictions, oof_score, oof_coverage = _finalize_oof(
         outcome.oof_pred,
         outcome.oof_y,
+        outcome.oof_expected,
         X,
         n_samples,
         method=method,
@@ -194,6 +201,7 @@ def _single_repeat_scores(
         oof_predictions=oof_predictions,
         oof_score=oof_score,
         oof_coverage=oof_coverage,
+        oof_expected=outcome.oof_expected,
     )
 
 
@@ -246,6 +254,9 @@ def _multi_repeat_scores(plan: ScoringPlan) -> ValidationScores:
         ],
         oof_score=oof_score,
         oof_coverage=oof_coverage,
+        oof_expected=collected.oof_expected_vectors[
+            _primary_vector_index(collected.oof_repeat_scores, oof_score)
+        ],
         repeat_scores=collected.repeat_scores,
         score_mean=summary.mean,
         score_median=summary.median,
@@ -253,6 +264,7 @@ def _multi_repeat_scores(plan: ScoringPlan) -> ValidationScores:
         oof_repeat_scores=collected.oof_repeat_scores,
         oof_score_std=oof_summary.std,
         oof_predictions_by_repeat=collected.oof_vectors,
+        oof_expected_by_repeat=collected.oof_expected_vectors,
     )
 
 
@@ -277,6 +289,7 @@ def _collect_repeat_aggregates(plan: ScoringPlan) -> _RepeatAggregation:
     add_repeat: dict[str, list[float]] = {m: [] for m in plan.add_scorers}
     oof_repeat_scores: list[float] = []
     oof_vectors: list[Target] = []
+    oof_expected_vectors: list[BoolArray] = []
     n_valid_pairs = 0
     for outcome in plan.outcomes:
         aggregate = _repeat_aggregate(outcome, plan)
@@ -285,12 +298,14 @@ def _collect_repeat_aggregates(plan: ScoringPlan) -> _RepeatAggregation:
             add_repeat[mname].append(aggregate.add_scores[mname])
         oof_repeat_scores.append(aggregate.oof_score)
         oof_vectors.append(aggregate.oof_vector)
+        oof_expected_vectors.append(aggregate.oof_expected_vector)
         n_valid_pairs += aggregate.n_valid_pairs
     return _RepeatAggregation(
         repeat_scores=repeat_scores,
         add_repeat=add_repeat,
         oof_repeat_scores=oof_repeat_scores,
         oof_vectors=oof_vectors,
+        oof_expected_vectors=oof_expected_vectors,
         n_valid_pairs=n_valid_pairs,
     )
 
@@ -393,6 +408,7 @@ def _failed_repeat_aggregate(
         add_scores={mname: float("nan") for mname in plan.add_scorers},
         oof_score=_WORST_OOF_SCORE,
         oof_vector=_align_oof_vector(outcome.oof_pred, plan.X),
+        oof_expected_vector=outcome.oof_expected,
         n_valid_pairs=_count_valid_pairs(outcome.oof_pred, outcome.oof_y),
     )
 
@@ -416,6 +432,7 @@ def _successful_repeat_aggregate(
         pooled=plan.pool_primary,
         oof_y=outcome.oof_y,
         oof_pred=outcome.oof_pred,
+        oof_expected=outcome.oof_expected,
         algorithm=plan.algorithm,
         phase_name=f"final_fit:{plan.metric}",
         failure_reason="the pooled value over the OOF buffer cannot be "
@@ -435,6 +452,7 @@ def _successful_repeat_aggregate(
             pooled=plan.pool_additive[mname],
             oof_y=outcome.oof_y,
             oof_pred=outcome.oof_pred,
+            oof_expected=outcome.oof_expected,
             algorithm=plan.algorithm,
             phase_name=f"final_fit:{mname}",
             failure_reason=f"the pooled value for additional metric "
@@ -449,6 +467,7 @@ def _successful_repeat_aggregate(
     vector, repeat_oof_score, _coverage = _finalize_oof(
         outcome.oof_pred,
         outcome.oof_y,
+        outcome.oof_expected,
         plan.X,
         plan.n_samples,
         method=plan.method,
@@ -468,6 +487,7 @@ def _successful_repeat_aggregate(
         add_scores=add_scores,
         oof_score=oof_score,
         oof_vector=vector,
+        oof_expected_vector=outcome.oof_expected,
         n_valid_pairs=_count_valid_pairs(outcome.oof_pred, outcome.oof_y),
     )
 
@@ -535,6 +555,7 @@ def _aggregate_raw_values(
     pooled: bool,
     oof_y: FloatArray,
     oof_pred: FloatArray,
+    oof_expected: BoolArray,
     algorithm: str,
     phase_name: str,
     failure_reason: str,
@@ -544,10 +565,14 @@ def _aggregate_raw_values(
 
     A non-additive metric is computed over the pooled OOF buffer when it
     holds a finite pair; when the pooled value is impossible, the fold mean
-    is used and the fallback WARNING is emitted once per (algorithm, phase)."""
+    is used and the fallback WARNING is emitted once per (algorithm, phase).
+    The pooled value is masked by the split-design ``oof_expected`` mask (the
+    validation rows of the repeat): a non-finite prediction on an expected
+    row raises ``InvalidPredictionError`` (caught here → fold-mean fallback),
+    never silently dropped."""
     if pooled and np.any(np.isfinite(oof_pred) & np.isfinite(oof_y)):
         try:
-            return pooled_scorer_value(scorer, oof_y, oof_pred)
+            return pooled_scorer_value(scorer, oof_y, oof_pred, expected=oof_expected)
         except ValueError:
             # The pooled value is impossible (no valid pairs); fall back to
             # the fold mean (RMSE_oof handles its own None semantics). The
@@ -566,6 +591,7 @@ def _aggregate_raw_values(
 def _finalize_oof(
     oof_pred: FloatArray,
     oof_y: FloatArray,
+    oof_expected: BoolArray,
     X: Frame,
     n_samples: int,
     *,
@@ -581,11 +607,19 @@ def _finalize_oof(
     - ``train_test_split`` covers only the validation part with OOF
       (a documented limitation);
     - very small N (2-5): a short OOF vector with high variance;
-    - non-finite predictions/targets are excluded from RMSE_oof.
+    - non-finite targets (and rows outside the split design) are excluded
+      from RMSE_oof, while a non-finite prediction on an expected row makes
+      ``RMSE_oof`` unavailable (``None``) — it is never silently dropped.
 
     Args:
         oof_pred: OOF prediction buffer (NaN for uncovered rows).
         oof_y: True value buffer (NaN for uncovered rows).
+        oof_expected: The split-design mask of the repeat: True where the
+            validation strategy required the model to predict the row
+            (validation rows), False for the rows no fold covered (e.g. the
+            train part of ``train_test_split``). A non-finite prediction on
+            an expected row raises ``InvalidPredictionError`` (caught below →
+            ``RMSE_oof`` is ``None``), never silently dropped.
         X: Original feature matrix (to restore the pandas index).
         n_samples: Total number of rows in the original data.
         method: The validation method actually applied (after a possible
@@ -646,7 +680,7 @@ def _finalize_oof(
 
     oof_score: float | None
     try:
-        oof_score = oof_rmse(oof_y, oof_pred)
+        oof_score = oof_rmse(oof_y, oof_pred, expected=oof_expected)
     except ValueError as err:
         oof_score = None
         if emit_warnings:

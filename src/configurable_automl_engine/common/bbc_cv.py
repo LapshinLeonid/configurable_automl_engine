@@ -119,9 +119,16 @@ def _columnwise_raw_values(
                     )
         return np.where(n_valid > 0, sign * values, np.nan)
     out = np.full(preds.shape[1], np.nan, dtype=float)
+    # ``bbc_cv_score`` keeps only rows with a finite target that EVERY
+    # configuration predicted, so within this function every row is one the
+    # models were required to predict (the split-design ``expected`` mask is
+    # all-True here).
+    expected = np.ones(y_true.shape[0], dtype=bool)
     for col in range(preds.shape[1]):
         try:
-            out[col] = pooled_scorer_value(as_scorer(scorer), y_true, preds[:, col])
+            out[col] = pooled_scorer_value(
+                as_scorer(scorer), y_true, preds[:, col], expected=expected
+            )
         except (ValueError, TypeError):
             continue
     return out

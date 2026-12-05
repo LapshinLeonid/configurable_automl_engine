@@ -276,7 +276,7 @@ def _golden_candidates(
         candidates[name] = _candidate(
             name,
             cv_score=cv_score,
-            rmse_oof=float(oof_rmse(y, oof)),
+            rmse_oof=float(oof_rmse(y, oof, expected=np.ones(len(y), dtype=bool))),
             y_oof=oof,
             y_full=full,
             model=model,
@@ -321,7 +321,7 @@ def test_integration_off_and_active_pool_to_robust_winner():
         factory, cv_score = factories[name]
         oof, full, model = _fit_oof_full(factory, X, y)
         cands[name] = _candidate(
-            name, cv_score=cv_score, rmse_oof=float(oof_rmse(y, oof)),
+            name, cv_score=cv_score, rmse_oof=float(oof_rmse(y, oof, expected=np.ones(len(y), dtype=bool))),
             y_oof=oof, y_full=full, model=model,
         )
 
@@ -439,7 +439,7 @@ def test_case_elasticnet_svr_rf_delta_015_winner_not_elasticnet():
         factory, cv_score = factories[name]
         oof, full, model = _fit_oof_full(factory, X, y)
         cands[name] = _candidate(
-            name, cv_score=cv_score, rmse_oof=float(oof_rmse(y, oof)),
+            name, cv_score=cv_score, rmse_oof=float(oof_rmse(y, oof, expected=np.ones(len(y), dtype=bool))),
             y_oof=oof, y_full=full, model=model,
         )
 

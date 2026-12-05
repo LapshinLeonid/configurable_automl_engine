@@ -138,13 +138,16 @@ class FinalistCandidate:
         rmse_oof (float | None): The finalist's aggregated ``RMSE_oof``
             (median or mean of the per-repeat values, as configured by
             ``split_aggregation``; ``trainer.oof_score_``); ``None`` if an
-            OOF estimate is impossible.
+            OOF estimate is impossible. Reported and used as the fallback
+            tie-break; the primary ranking uses the common-row RMSE computed
+            from ``y_pred_oof`` (see ``robust_winner.common_row_rmse``).
         rmse_oof_std (float | None): The standard deviation of the per-repeat
             ``RMSE_oof`` values (``None`` when ``n_repeats = 1`` or no repeat
             is valid).
         y_pred_oof (Target | None): The OOF prediction vector
             (``trainer.oof_predictions_``), aligned to the rows of X, or
-            ``None`` when the trainer kept no OOF vector.
+            ``None`` when the trainer kept no OOF vector. Used by the
+            Sanity Gate audit and by the common-row finalist ranking.
         y_pred_full (Target): The full-fit model's predictions on the same rows
             (``trainer.predict(X)``); used by circuit D (RMSE_full) and the
             report.

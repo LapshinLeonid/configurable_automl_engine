@@ -28,7 +28,7 @@ from configurable_automl_engine.common.metrics import (
     to_user_value,
     user_direction,
 )
-from configurable_automl_engine.common.types import Array, Params, Series
+from configurable_automl_engine.common.types import Array, BoolArray, Params, Series
 from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
     Config,
@@ -600,7 +600,12 @@ def _to_candidate(
     y_pred_full = np.asarray(trainer.predict(X), dtype=float).reshape(-1)
     rmse_full: float | None = None
     try:
-        rmse_full = oof_rmse(y, y_pred_full)
+        # The full-fit model predicts every row of X, so every row is
+        # expected: a non-finite full-fit prediction is a quality defect and
+        # raises (caught below → ``rmse_full = None``).
+        rmse_full = oof_rmse(
+            y, y_pred_full, expected=np.ones(len(y_pred_full), dtype=bool)
+        )
     except ValueError:
         rmse_full = None
     vectors_by_repeat = getattr(trainer, "oof_predictions_by_repeat_", None)
@@ -702,10 +707,14 @@ class _TrainedFinalist:
         oof_predictions_by_repeat (list[Array | Series] | None): The per-repeat OOF
             vectors (``None`` when the trainer keeps no such diagnostic, e.g.
             ``n_repeats = 1``).
+        oof_expected_by_repeat (list[BoolArray] | None): The matching
+            split-design masks (dropped by serialization alongside the
+            vectors).
     """
 
     trainer: ModelTrainer
     oof_predictions_by_repeat: list[Array | Series] | None
+    oof_expected_by_repeat: list[BoolArray] | None = None
 
 
 def _train_finalist_worker(
@@ -753,10 +762,16 @@ def _train_finalist_worker(
         )
         return None
     vectors = getattr(trainer, "oof_predictions_by_repeat_", None)
+    expected_vectors = getattr(trainer, "oof_expected_by_repeat_", None)
     return _TrainedFinalist(
         trainer=trainer,
         oof_predictions_by_repeat=(
             list(vectors) if isinstance(vectors, (list, tuple)) else None
+        ),
+        oof_expected_by_repeat=(
+            list(expected_vectors)
+            if isinstance(expected_vectors, (list, tuple))
+            else None
         ),
     )
 
@@ -775,7 +790,7 @@ def _restore_trainer_repeat_vectors(trained: _TrainedFinalist) -> None:
         return
     if getattr(trained.trainer, "oof_predictions_by_repeat_", None) is not None:
         return
-    trained.trainer._restore_oof_repeat_vectors(vectors)
+    trained.trainer._restore_oof_repeat_vectors(vectors, trained.oof_expected_by_repeat)
 
 
 def _build_finalist_specs(

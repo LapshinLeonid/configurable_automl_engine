@@ -167,7 +167,19 @@ def _final_pooled_estimate(
         return float("nan")
     if poolable:
         try:
-            return pooled_scorer_value(scorer, pooled_y, pooled_pred)
+            # The pooled buffers hold only rows of folds that produced a
+            # finite prediction (a failed fold is rejected before the write
+            # and the whole trial is penalized above), so every buffered row
+            # is one the model was required to predict. The buffer is
+            # preallocated NaN and filled only for the validation rows of the
+            # split design, so the finite-target rows ARE the split-design
+            # mask.
+            return pooled_scorer_value(
+                scorer,
+                pooled_y,
+                pooled_pred,
+                expected=np.isfinite(pooled_y),
+            )
         except ValueError:
             # The pooled value is impossible (all rows masked out, or the raw
             # metric function raised on the pooled vector): fall back to the
@@ -185,7 +197,14 @@ def _final_pooled_estimate(
             )
             for yt, yp in fold_pairs:
                 with contextlib.suppress(ValueError):
-                    fold_scores.append(pooled_scorer_value(scorer, yt, yp))
+                    fold_scores.append(
+                        pooled_scorer_value(
+                            scorer,
+                            yt,
+                            yp,
+                            expected=np.ones(yt.shape[0], dtype=bool),
+                        )
+                    )
             return float(np.mean(fold_scores)) if fold_scores else float("nan")
     warn_pooled_fallback_once(
         algo_name=algo_name or "unknown",
@@ -219,7 +238,12 @@ def _running_pooled_value(
         The running value (NaN when no estimate is possible yet).
     """
     try:
-        return pooled_scorer_value(scorer, pooled_y_buf, pooled_pred_buf)
+        return pooled_scorer_value(
+            scorer,
+            pooled_y_buf,
+            pooled_pred_buf,
+            expected=np.isfinite(pooled_y_buf),
+        )
     except ValueError:
         # A transient pooled failure (e.g. the first fold predicted
         # all-NaN, so the accumulated buffer has no valid pair yet)
@@ -266,7 +290,12 @@ def _final_intermediate_estimate(
         return float("nan")
     if pool_metric:
         try:
-            return pooled_scorer_value(scorer, pooled_y_buf, pooled_pred_buf)
+            return pooled_scorer_value(
+                scorer,
+                pooled_y_buf,
+                pooled_pred_buf,
+                expected=np.isfinite(pooled_y_buf),
+            )
         except ValueError:
             warn_pooled_fallback_once(
                 algo_name=algo_name or "unknown",

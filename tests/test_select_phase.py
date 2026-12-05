@@ -1306,6 +1306,7 @@ def test_rank_sanity_candidates_valid_first_by_rmse_oof():
         "honest": SanityCheckResult(is_valid=True, reasons=[], severity=0),
         "second": SanityCheckResult(is_valid=True, reasons=[], severity=0),
     }
+    y = np.zeros(3)
     cands = {
         "flat": FinalistCandidate(
             algo_name="flat",
@@ -1322,7 +1323,8 @@ def test_rank_sanity_candidates_valid_first_by_rmse_oof():
             params={},
             cv_score=-0.09,
             rmse_oof=0.3,
-            y_pred_oof=np.zeros(3),
+            # RMSE 1.0 over the common rows.
+            y_pred_oof=np.ones(3),
             y_pred_full=np.zeros(3),
         ),
         "second": FinalistCandidate(
@@ -1331,30 +1333,36 @@ def test_rank_sanity_candidates_valid_first_by_rmse_oof():
             params={},
             cv_score=-0.10,
             rmse_oof=0.2,
-            y_pred_oof=np.zeros(3),
+            # RMSE 0.2 over the common rows.
+            y_pred_oof=np.full(3, 0.2),
             y_pred_full=np.zeros(3),
         ),
     }
-    ranked = _rank_sanity_candidates(result, cands)
-    assert ranked == ["second", "honest", "flat"]  # RMSE_oof: 0.2 < 0.3, flat last
+    ranked = _rank_sanity_candidates(result, cands, y)
+    assert ranked == ["second", "honest", "flat"]  # common-row RMSE: 0.2 < 1.0, flat last
 
 
-def test_rank_sanity_candidates_none_rmse_last():
-    """A candidate with an unavailable RMSE_oof (None) is ranked last."""
+def test_rank_sanity_candidates_by_common_row_rmse():
+    """Valid candidates are ranked by the common-row RMSE of the OOF vectors.
+
+    The stored scalar ``rmse_oof`` no longer drives the ranking; the ranking
+    is computed on the common rows of the OOF vectors.
+    """
     result = MagicMock()
     result.pool = ["a", "b"]
     result.audit = {
         "a": SanityCheckResult(is_valid=True, reasons=[], severity=0),
         "b": SanityCheckResult(is_valid=True, reasons=[], severity=0),
     }
+    y = np.zeros(3)
     cands = {
         "a": FinalistCandidate(
             algo_name="a",
             model=object(),
             params={},
             cv_score=-0.08,
-            rmse_oof=None,
-            y_pred_oof=np.zeros(3),
+            rmse_oof=0.1,  # stored scalar is better, but the vector is worse
+            y_pred_oof=np.ones(3),  # common-row RMSE 1.0
             y_pred_full=np.zeros(3),
         ),
         "b": FinalistCandidate(
@@ -1362,12 +1370,12 @@ def test_rank_sanity_candidates_none_rmse_last():
             model=object(),
             params={},
             cv_score=-0.09,
-            rmse_oof=0.5,
-            y_pred_oof=np.zeros(3),
+            rmse_oof=0.5,  # stored scalar is worse, but the vector is better
+            y_pred_oof=np.full(3, 0.2),  # common-row RMSE 0.2
             y_pred_full=np.zeros(3),
         ),
     }
-    assert _rank_sanity_candidates(result, cands) == ["b", "a"]
+    assert _rank_sanity_candidates(result, cands, y) == ["b", "a"]
 
 
 def test_serialize_audit_result_converts_nan_to_none():

@@ -37,6 +37,7 @@ from configurable_automl_engine.common.metrics import (
 )
 from configurable_automl_engine.common.types import (
     Array,
+    BoolArray,
     Frame,
     JSONDict,
     Params,
@@ -339,20 +340,30 @@ def _add_repeat_statistics(
 
 
 def _pooled_raw_oof_metric(
-    scorer: Scorer, oof_true: Array, oof_pred: object
+    scorer: Scorer, oof_true: Array, oof_pred: object, expected: BoolArray
 ) -> float | None:
-    """Return the pooled raw scorer value on one OOF vector, if possible."""
+    """Return the pooled raw scorer value on one OOF vector, if possible.
+
+    The value is masked by the split-design ``expected`` mask (the validation
+    rows of the split the OOF vector belongs to): rows outside it stay masked
+    out even when finite, and a non-finite prediction on an expected row
+    raises ``InvalidPredictionError`` (caught here → ``None``) instead of
+    being silently scored on the predicted subset."""
     try:
         oof_pred_arr = np.asarray(cast(ArrayLike, oof_pred), dtype=float).reshape(-1)
     except (TypeError, ValueError):
         return None
     if oof_true.shape != oof_pred_arr.shape:
         return None
-    mask = np.isfinite(oof_true) & np.isfinite(oof_pred_arr)
-    if not np.any(mask):
+    expected_arr = np.asarray(expected, dtype=bool).reshape(-1)
+    if expected_arr.shape != oof_true.shape:
+        return None
+    if not np.any(expected_arr & np.isfinite(oof_true)):
         return None
     try:
-        return float(pooled_scorer_value(scorer, oof_true[mask], oof_pred_arr[mask]))
+        return float(
+            pooled_scorer_value(scorer, oof_true, oof_pred_arr, expected=expected_arr)
+        )
     except (ValueError, TypeError):
         return None
 
@@ -383,32 +394,59 @@ def _rmse_oof_score_with_std_in_user_metric(
     return to_user_value(metric_user, -as_float(oof_aggregate)), std
 
 
-def _select_oof_repeat_vectors(
+def _select_oof_repeat_pairs(
     trainer: ModelTrainer, oof_repeat_scores: object
-) -> list[Target] | None:
-    """Select the per-repeat OOF vectors aligned with the finite repeat scores."""
+) -> list[tuple[Target, BoolArray]] | None:
+    """Select the per-repeat OOF vectors with their split-design masks.
+
+    The mask of each vector is the trainer's ``oof_expected_by_repeat_`` /
+    ``oof_expected_`` (the validation rows of the split design). The
+    per-repeat vectors are filtered by the finite repeat scores, and the
+    masks are filtered identically.
+
+    When the trainer keeps no split-design mask, ``None`` is returned and no
+    OOF score is reported: deriving a mask from ``np.isfinite(prediction)``
+    would score the model on its private predicted subset — the masking
+    pattern the metric-honesty invariant forbids. This affects only a trainer
+    without masks (a pre-``oof_expected`` artifact); the in-run path always
+    carries them."""
     repeat_vectors = getattr(trainer, "oof_predictions_by_repeat_", None)
+    repeat_expected = getattr(trainer, "oof_expected_by_repeat_", None)
     if isinstance(repeat_vectors, (list, tuple)) and len(repeat_vectors) > 1:
         vectors: list[Target] = list(repeat_vectors)
+        if isinstance(repeat_expected, (list, tuple)) and len(repeat_expected) == len(
+            vectors
+        ):
+            expecteds: list[BoolArray] = [
+                np.asarray(mask, dtype=bool).reshape(-1) for mask in repeat_expected
+            ]
+        else:
+            return None
+        pairs = list(zip(vectors, expecteds, strict=True))
         if isinstance(oof_repeat_scores, (list, tuple)) and len(
             oof_repeat_scores
-        ) == len(vectors):
-            vectors = [
-                vector
-                for vector, repeat_score in zip(vectors, oof_repeat_scores, strict=True)
+        ) == len(pairs):
+            pairs = [
+                (vector, mask)
+                for (vector, mask), repeat_score in zip(
+                    pairs, oof_repeat_scores, strict=True
+                )
                 if np.isfinite(repeat_score)
             ]
-        return vectors
+        return pairs
     single_vector = getattr(trainer, "oof_predictions_", None)
     if single_vector is None:
         return None
-    return [single_vector]
+    single_expected = getattr(trainer, "oof_expected_", None)
+    if single_expected is None:
+        return None
+    return [(single_vector, np.asarray(single_expected, dtype=bool).reshape(-1))]
 
 
 def _raw_and_user_oof_scores(
     metric_user: str,
     y: Series,
-    vectors: list[Target],
+    pairs: list[tuple[Target, BoolArray]],
 ) -> tuple[list[float], list[float]] | None:
     """Score every OOF vector with the pooled scorer in raw and user semantics."""
     try:
@@ -421,8 +459,8 @@ def _raw_and_user_oof_scores(
         return None
 
     raw_scores: list[float] = []
-    for vector in vectors:
-        raw = _pooled_raw_oof_metric(as_scorer(scorer), oof_true, vector)
+    for vector, expected in pairs:
+        raw = _pooled_raw_oof_metric(as_scorer(scorer), oof_true, vector, expected)
         if raw is not None and np.isfinite(raw):
             raw_scores.append(raw)
     if not raw_scores:
@@ -475,14 +513,14 @@ def _oof_score_with_std_in_user_metric(
         np.isfinite(value) for value in oof_repeat_scores
     ):
         return None, None
-    vectors = _select_oof_repeat_vectors(trainer, oof_repeat_scores)
-    if vectors is None:
+    pairs = _select_oof_repeat_pairs(trainer, oof_repeat_scores)
+    if pairs is None:
         return None, None
-    computed = _raw_and_user_oof_scores(metric_user, y, vectors)
+    computed = _raw_and_user_oof_scores(metric_user, y, pairs)
     if computed is None:
         return None, None
     raw_scores, user_scores = computed
-    if len(vectors) > 1:
+    if len(pairs) > 1:
         raw = float(
             aggregate_split_scores(
                 raw_scores, getattr(trainer, "split_aggregation", "median")
@@ -579,7 +617,15 @@ def _compute_holdout_score(
             prepared.metric_user,
             global_y=np.asarray(prepared.y, dtype=float).reshape(-1),
         )
-        raw = pooled_scorer_value(as_scorer(scorer), true[mask], pred[mask])
+        # Every hold-out row is one the model was required to predict (the
+        # non-finite prediction check above already passed); the finite-target
+        # mask only drops rows with a non-finite target.
+        raw = pooled_scorer_value(
+            as_scorer(scorer),
+            true[mask],
+            pred[mask],
+            expected=np.ones(int(mask.sum()), dtype=bool),
+        )
         if not np.isfinite(raw):
             return float("nan")
         return to_user_value(prepared.metric_user, raw)

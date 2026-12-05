@@ -72,7 +72,12 @@ def test_columnwise_values_match_pooled_scorer(metric):
     preds[7, 4] = np.inf
     scorer = get_scorer_object(metric)
     values = _columnwise_raw_values(scorer, y, preds)
-    expected = [pooled_scorer_value(scorer, y, preds[:, c]) for c in range(6)]
+    expected = [
+        pooled_scorer_value(
+            scorer, y, preds[:, c], expected=np.isfinite(preds[:, c])
+        )
+        for c in range(6)
+    ]
     np.testing.assert_allclose(values, expected, rtol=1e-12)
 
 
@@ -171,7 +176,8 @@ def test_bbc_cv_score_removes_selection_bias_on_noise():
     y = rng.normal(size=60)
     oof = 0.3 * rng.normal(size=(200, 60))
     scorer = get_scorer_object("r2")
-    best_of_n = max(pooled_scorer_value(scorer, y, row) for row in oof)
+    expected = np.ones(y.shape[0], dtype=bool)
+    best_of_n = max(pooled_scorer_value(scorer, y, row, expected=expected) for row in oof)
     bbc = bbc_cv_score(scorer, y, oof, random_state=0)
     assert best_of_n > 0.05
     assert bbc < 0.0
@@ -183,7 +189,9 @@ def test_bbc_cv_score_single_configuration_close_to_its_score():
     y = rng.normal(size=200)
     oof = (y + 0.5 * rng.normal(size=200))[None, :]
     scorer = get_scorer_object("rmse")
-    full = pooled_scorer_value(scorer, y, oof[0])
+    full = pooled_scorer_value(
+        scorer, y, oof[0], expected=np.ones(y.shape[0], dtype=bool)
+    )
     bbc = bbc_cv_score(scorer, y, oof, random_state=0)
     assert bbc == pytest.approx(full, rel=0.05)
 
@@ -419,9 +427,9 @@ def test_optimize_collects_one_oof_row_per_completed_trial(
             assert 0 < covered.sum() < len(X)
         else:
             assert covered.all()
-        assert pooled_scorer_value(scorer, y.to_numpy(), row) == pytest.approx(
-            value, rel=1e-9
-        )
+        assert pooled_scorer_value(
+            scorer, y.to_numpy(), row, expected=covered
+        ) == pytest.approx(value, rel=1e-9)
 
 
 def test_optimize_collect_oof_does_not_change_scores(reg_data):

@@ -3,6 +3,7 @@ import pytest
 import logging
 from unittest.mock import MagicMock
 from configurable_automl_engine.common.scorer_primitives import nrmse, rmse
+from configurable_automl_engine.common.errors import InvalidPredictionError
 from configurable_automl_engine.common.metrics import (
     direction_label,
     get_metric,
@@ -429,29 +430,32 @@ def test_pooled_scorer_value_matches_raw_metric():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.1, 1.9, 3.2, 4.0])
     scorer = get_scorer_object("rmse")  # sign = -1 (neg_rmse)
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     expected_rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
     # The raw scorer value is -RMSE (sign applied), like the per-fold scorer.
     assert pooled == pytest.approx(-expected_rmse)
 
 
-def test_pooled_scorer_value_masks_non_finite_pairs():
-    """Non-finite pairs are dropped, as in oof_rmse."""
+def test_pooled_scorer_value_expected_non_finite_prediction_raises():
+    """A non-finite prediction on an expected row raises, as in oof_rmse."""
     y_true = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     y_pred = np.array([1.0, np.nan, 3.0, np.inf, 5.0])
     scorer = get_scorer_object("rmse")
-    # Valid pairs: rows 0, 2, 4 — errors are zero.
-    assert pooled_scorer_value(scorer, y_true, y_pred) == pytest.approx(0.0)
+    with pytest.raises(InvalidPredictionError, match="non-finite predictions"):
+        pooled_scorer_value(
+            scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool)
+        )
 
 
-def test_pooled_scorer_value_r2_masks_nan_predictions():
-    """r2 over the pooled vector stays finite even when fold rows are NaN."""
+def test_pooled_scorer_value_expected_mask_excludes_not_expected_rows():
+    """Rows outside ``expected`` stay masked even with non-finite values."""
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.5, np.nan, 3.5, np.nan])
     scorer = get_scorer_object("r2")  # sign = +1
+    expected = np.array([True, False, True, False])
     # Only rows 0 and 2 enter the calculation: r2 = 1 - SSE/SST over
     # y=[1,3], pred=[1.5,3.5]: SSE=0.25+0.25=0.5, SST=(1-2)^2+(3-2)^2=2 → 0.75.
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=expected)
     assert np.isfinite(pooled)
     assert pooled == pytest.approx(0.75)
 
@@ -460,7 +464,12 @@ def test_pooled_scorer_value_no_valid_pairs_raises():
     """No valid pair → ValueError (the pooled estimate is impossible)."""
     scorer = get_scorer_object("rmse")
     with pytest.raises(ValueError, match="No valid"):
-        pooled_scorer_value(scorer, np.array([1.0, 2.0]), np.array([np.nan, np.nan]))
+        pooled_scorer_value(
+            scorer,
+            np.array([np.nan, np.nan]),
+            np.array([1.0, 2.0]),
+            expected=np.ones(2, dtype=bool),
+        )
 
 
 def test_pooled_scorer_value_requires_raw_func():
@@ -474,7 +483,7 @@ def test_pooled_scorer_value_requires_raw_func():
     scorer = MagicMock()
     scorer._score_func = None
     with pytest.raises(ValueError, match="cannot be pooled"):
-        pooled_scorer_value(scorer, np.array([1.0]), np.array([1.0]))
+        pooled_scorer_value(scorer, np.array([1.0]), np.array([1.0]), expected=np.ones(1, dtype=bool))
 
 
 def test_pooled_scorer_value_passes_kwargs():
@@ -485,7 +494,7 @@ def test_pooled_scorer_value_passes_kwargs():
     y_pred = np.array([0.0, 0.0])
     # RMSE = sqrt(2), divided by the global range 20.0, sign = -1 (raw -NRMSE).
     expected = -np.sqrt(2.0) / 20.0
-    assert pooled_scorer_value(scorer, y_true, y_pred) == pytest.approx(expected)
+    assert pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool)) == pytest.approx(expected)
 
 
 def test_pooled_scorer_value_rmsle():
@@ -495,7 +504,7 @@ def test_pooled_scorer_value_rmsle():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.1, 1.8, 3.5, 4.4])
     scorer = get_scorer_object("neg_root_mean_squared_log_error")
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     expected = -float(root_mean_squared_log_error(y_true, y_pred))
     assert pooled == pytest.approx(expected, rel=1e-12)
 
@@ -507,7 +516,7 @@ def test_pooled_scorer_value_d2():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.2, 1.9, 3.4, 4.1])
     scorer = get_scorer_object("d2_absolute_error_score")
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     assert pooled == pytest.approx(
         float(d2_absolute_error_score(y_true, y_pred)), rel=1e-12
     )
@@ -519,7 +528,7 @@ def test_pooled_scorer_value_max_error():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.05, 1.95, 3.02, 4.4])  # worst error 0.4 on the last row
     scorer = get_scorer_object("neg_max_error")
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     # sign = -1: the raw pooled value is -max_abs_error.
     assert pooled == pytest.approx(-0.4)
     # The fold-average path would NOT produce -0.4 (mean of per-fold maxes
@@ -535,7 +544,7 @@ def test_pooled_scorer_value_explained_variance():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.2, 1.9, 3.4, 4.1])
     scorer = get_scorer_object("explained_variance")
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     assert pooled == pytest.approx(
         float(explained_variance_score(y_true, y_pred)), rel=1e-12
     )
@@ -552,7 +561,7 @@ def test_pooled_scorer_value_median_absolute_error():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.05, 1.95, 3.02, 4.4])
     scorer = get_scorer_object("neg_median_absolute_error")
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     # sign = -1: the raw pooled value is -median_absolute_error.
     assert pooled == pytest.approx(
         -float(median_absolute_error(y_true, y_pred)), rel=1e-12
@@ -598,7 +607,7 @@ def test_pooled_path_works_for_supported_comparison_metric(name):
     # The scorer must expose the raw metric function so that the pooled
     # estimate is possible (otherwise the engine silently falls back).
     assert getattr(scorer, "_score_func", None) is not None
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     assert np.isfinite(pooled)
     # The pooled value equals the sign-applied raw metric over the vector.
     sign = getattr(scorer, "_sign", 1)
@@ -630,7 +639,7 @@ def test_pooled_path_works_for_sklearn_non_additive_metrics(name):
     y_pred = np.array([1.2, 1.9, 3.4, 4.1])
     scorer = get_scorer_object(name)
     assert getattr(scorer, "_score_func", None) is not None
-    pooled = pooled_scorer_value(scorer, y_true, y_pred)
+    pooled = pooled_scorer_value(scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool))
     assert np.isfinite(pooled)
 
 

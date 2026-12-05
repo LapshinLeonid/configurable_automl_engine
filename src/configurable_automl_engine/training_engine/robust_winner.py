@@ -12,14 +12,15 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from enum import Enum
 
 import numpy as np
 import pandas as pd
 
-from configurable_automl_engine.common.types import Series
+from configurable_automl_engine.common.errors import TrainingError
+from configurable_automl_engine.common.types import BoolArray, Series
 from configurable_automl_engine.training_engine.config_parser import (
     SanityGateMode,
 )
@@ -82,28 +83,115 @@ def _severity_signature(audit: SanityCheckResult) -> tuple[int, ...]:
     return tuple(sorted(ranks, reverse=True))
 
 
-def _best_by_rmse_oof(
-    names: list[str], candidates: Mapping[str, FinalistCandidate]
-) -> str:
-    """Select the candidate with the best (minimal) aggregated ``RMSE_oof``.
+def _common_row_mask(
+    names: Sequence[str],
+    candidates: Mapping[str, FinalistCandidate],
+    y: object,
+) -> BoolArray:
+    """The common row set of the candidates (BBC-CV contract).
 
-    The compared value is the finalist's multi-split aggregate (median or
-    mean per ``split_aggregation``) from ``trainer.oof_score_``; the ranking
-    label remains "ranking by RMSE_oof", its scalar comes from the aggregated
-    estimate.
+    The rows with a finite target that EVERY candidate predicted with a
+    finite OOF value. A candidate whose OOF vector is missing or misaligned
+    with the target makes the common set empty (it cannot be compared on any
+    shared row). This is the split-design-independent part of the contract:
+    the rows every configuration predicted — never a per-candidate private
+    subset.
+
+    Args:
+        names: Candidates to intersect, in deterministic order.
+        candidates: The candidate pool.
+        y: The full target vector aligned with the OOF vectors.
+
+    Returns:
+        BoolArray: The boolean common-row mask (length of ``y``).
+    """
+    y_arr = np.asarray(y, dtype=float).reshape(-1)
+    common: BoolArray = np.asarray(np.isfinite(y_arr), dtype=bool)
+    for name in names:
+        vector = candidates[name].y_pred_oof
+        if vector is None:
+            return np.zeros(y_arr.shape[0], dtype=bool)
+        arr = np.asarray(vector, dtype=float).reshape(-1)
+        if arr.shape != y_arr.shape:
+            return np.zeros(y_arr.shape[0], dtype=bool)
+        common = common & np.asarray(np.isfinite(arr), dtype=bool)
+    return np.asarray(common, dtype=bool)
+
+
+def common_row_rmse(
+    names: Sequence[str],
+    candidates: Mapping[str, FinalistCandidate],
+    y: object,
+) -> tuple[dict[str, float | None], int]:
+    """Per-candidate RMSE over the common row set (BBC-CV contract).
+
+    Every candidate is scored on the SAME rows — the rows with a finite
+    target that EVERY candidate predicted (see ``_common_row_mask``). A
+    candidate with non-finite predictions on a row other candidates predicted
+    is therefore penalized by the shrinking of the common set (its own
+    private, better-covered rows never give it a better score), and when
+    fewer than two common rows remain no candidate gets a value at all.
+
+    Args:
+        names: Candidates to score, in deterministic order.
+        candidates: The candidate pool.
+        y: The full target vector aligned with the OOF vectors.
+
+    Returns:
+        tuple[dict[str, float | None], int]: The per-candidate common-row RMSE
+            (``None`` for every candidate when fewer than two common rows
+            remain) and the number of common rows.
+    """
+    y_arr = np.asarray(y, dtype=float).reshape(-1)
+    common = _common_row_mask(names, candidates, y_arr)
+    n_common = int(common.sum())
+    if n_common < 2:
+        return dict.fromkeys(names), n_common
+    y_common = y_arr[common]
+    scores: dict[str, float | None] = {}
+    for name in names:
+        arr = np.asarray(candidates[name].y_pred_oof, dtype=float).reshape(-1)
+        scores[name] = float(np.sqrt(np.mean((arr[common] - y_common) ** 2)))
+    return scores, n_common
+
+
+def _best_by_rmse_oof(
+    names: Sequence[str], rmse_scores: Mapping[str, float | None]
+) -> str:
+    """Select the candidate with the best (minimal) common-row ``RMSE_oof``.
+
+    The compared value is the candidate's RMSE over the common row set of the
+    pool (``common_row_rmse``) — every candidate is scored on the SAME rows,
+    so a candidate with non-finite predictions cannot win on a private
+    subset.
 
     Tie-break: on equal ``RMSE_oof`` the first in list order wins (the pool
-    order is deterministic). A candidate with unavailable ``RMSE_oof`` (None)
-    is ranked last.
+    order is deterministic).
 
     Args:
         names: Candidates in deterministic order.
-        candidates: Candidates.
-    """
+        rmse_scores: The precomputed common-row RMSE per candidate.
 
-    def _key(name: str) -> tuple[int, float]:
-        rmse = candidates[name].rmse_oof
-        return (rmse is None, rmse if rmse is not None else float("inf"))
+    Raises:
+        TrainingError: If the common row set has fewer than two rows (no
+            candidate has a comparable estimate). It is a ``RuntimeError``,
+            so the run fails with a recorded failed ``ExperimentResult``
+            instead of silently ranking on an incomparable estimate.
+    """
+    if len(names) == 1:
+        # A single valid candidate wins without any comparison: there is no
+        # common row set to constrain and no tie to break.
+        return names[0]
+    if any(rmse_scores.get(name) is None for name in names):
+        raise TrainingError(
+            "Cannot rank the finalists by RMSE_oof: fewer than 2 common rows "
+            "with finite OOF predictions across the pool."
+        )
+
+    def _key(name: str) -> float:
+        value = rmse_scores[name]
+        assert value is not None  # checked above
+        return value
 
     return min(names, key=_key)
 
@@ -112,17 +200,18 @@ def _fallback_sort_key(
     name: str,
     audits: Mapping[str, SanityCheckResult],
     candidate_models: Mapping[str, FinalistCandidate],
+    rmse_scores: Mapping[str, float | None],
 ) -> tuple[bool, int, tuple[int, ...], bool, float]:
     """Fallback ranking key (see ``_select_active_winner``).
 
     A candidate without any valid OOF repeat sorts after every candidate that
     has a valid OOF estimate; among the auditable candidates the order is
     minimum number of violated circuits → minimum severity (D > A > B > C) →
-    best aggregated ``RMSE_oof``. Hoisted to module level so the select step
+    best common-row ``RMSE_oof``. Hoisted to module level so the select step
     ranking (``output: top_k``/``pool``) matches the winner selection."""
     candidate = candidate_models[name]
     audit = audits[name]
-    rmse = candidate.rmse_oof
+    rmse = rmse_scores.get(name)
     return (
         not candidate.has_valid_oof,
         len(audit.reasons),
@@ -136,23 +225,32 @@ def _select_active_winner(
     pool_order: list[str],
     audits: Mapping[str, SanityCheckResult],
     candidate_models: Mapping[str, FinalistCandidate],
+    y: object,
 ) -> str:
     """Select the winner in ``active`` mode.
 
-    First — the best aggregated ``RMSE_oof`` among the candidates that passed
-    the audit (CV and ``RMSE_full`` do not participate in the ranking). If
-    there are no valid candidates (total pool failure) — the formal fallback
-    criterion of the "least problematic" model: a candidate without any valid
-    OOF repeat sorts after every candidate that has one, then minimum number
-    of violated circuits → minimum severity (circuit significance is fixed in
-    code: D > A > B > C, see ``_circuit_rank``) → best aggregated
-    ``RMSE_oof``. The run never fails."""
+    First — the best ``RMSE_oof`` over the COMMON row set of the candidates
+    that passed the audit (``common_row_rmse``; CV and ``RMSE_full`` do not
+    participate in the ranking). If there are no valid candidates (total pool
+    failure) — the formal fallback criterion of the "least problematic"
+    model: a candidate without any valid OOF repeat sorts after every
+    candidate that has one, then minimum number of violated circuits →
+    minimum severity (circuit significance is fixed in code: D > A > B > C,
+    see ``_circuit_rank``) → best common-row ``RMSE_oof``.
+
+    Raises:
+        TrainingError: If the audited-valid candidates share fewer than two
+            finite OOF rows (the comparison is impossible — see
+            ``_best_by_rmse_oof``). The fallback criterion is used only when
+            there are no valid candidates at all."""
     valid = [n for n in pool_order if audits[n].is_valid]
     if valid:
-        return _best_by_rmse_oof(valid, candidate_models)
+        rmse_scores, _n_common = common_row_rmse(valid, candidate_models, y)
+        return _best_by_rmse_oof(valid, rmse_scores)
+    rmse_scores, _n_common = common_row_rmse(pool_order, candidate_models, y)
     return min(
         pool_order,
-        key=lambda n: _fallback_sort_key(n, audits, candidate_models),
+        key=lambda n: _fallback_sort_key(n, audits, candidate_models, rmse_scores),
     )
 
 
@@ -236,16 +334,17 @@ def select_robust_winner(
     runs each candidate through ``ModelSanityGate.check`` (diversity/unique and
     the generalization gap are computed per repeat and aggregated by the
     median when repeat vectors are available; circuit D uses full-fit
-    predictions) and ranks the candidates that passed the audit by the
-    aggregated ``RMSE_oof``
-    (CV and ``RMSE_full`` do NOT participate in the ranking).
+    predictions) and ranks the candidates that passed the audit by
+    ``RMSE_oof`` over the COMMON row set of the compared candidates
+    (``common_row_rmse``: the rows every candidate predicted; CV and
+    ``RMSE_full`` do NOT participate in the ranking).
 
     Modes (``mode``):
     - ``off``: plain ranking — winner = best ``cv_score`` (no audit;
       ``audit`` stays empty);
-    - ``active``: disqualifications are applied; winner = best ``RMSE_oof``
-      among those that passed all checks. Pipeline select steps with
-      ``strategy: sanity_gate`` run exactly this mode.
+    - ``active``: disqualifications are applied; winner = best common-row
+      ``RMSE_oof`` among those that passed all checks. Pipeline select steps
+      with ``strategy: sanity_gate`` run exactly this mode.
 
     Audit time budget (``audit_time_budget_seconds``): the total time of the
     audit phase is limited; when the budget is exhausted the remaining
@@ -257,8 +356,11 @@ def select_robust_winner(
     sorts after every candidate that has one; then minimum number of violated
     circuits, on ties — minimum violation severity (circuit significance is
     fixed in code: D > A > B > C, see ``_circuit_rank``), on further ties —
-    best ``RMSE_oof``. The run never fails; a WARNING with the reasons is
-    logged.
+    best common-row ``RMSE_oof``; a WARNING with the reasons is logged. The
+    fallback is used only when NO candidate passed the audit; a pool whose
+    audited-valid candidates share fewer than two finite OOF rows fails with
+    an explicit ``TrainingError`` (the comparison is impossible) rather than
+    silently ranking on an incomparable estimate.
 
     Args:
         candidate_models: The candidate pool
@@ -278,6 +380,10 @@ def select_robust_winner(
     Raises:
         RuntimeError: If the candidate pool is empty — no winner exists.
         ValueError: If ``mode`` is unknown.
+        TrainingError: If the audited-valid candidates share fewer than two
+            finite OOF rows (the common-row comparison is impossible). It is
+            a ``RuntimeError``, so ``run()`` catches it and records a failed
+            ``ExperimentResult``.
     """
     if not candidate_models:
         raise RuntimeError("Cannot select a robust winner from an empty candidate pool")
@@ -319,7 +425,7 @@ def select_robust_winner(
         )
 
     # mode == "active": apply disqualifications, rank by RMSE_oof.
-    winner = _select_active_winner(pool_order, audits, candidate_models)
+    winner = _select_active_winner(pool_order, audits, candidate_models, y)
     all_failed = not any(audits[n].is_valid for n in pool_order)
     if all_failed:
         # Fallback: all candidates were rejected — pick the "least

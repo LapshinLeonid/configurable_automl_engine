@@ -53,11 +53,12 @@ Concretely:
 - Masking conditions may select rows by **coverage of the split design**
   (was the row in the validation part at all?), never by the **quality of
   the prediction**. `np.isfinite(pred)` as a score mask is always wrong
-  where the split design defines which rows must be predicted (the
-  `expected` mask); the `expected=None` legacy contract of
-  `common/metrics.py` (`oof_rmse`/`pooled_scorer_value`), which drops any
-  non-finite pair, is a documented exception — do not "fix" its existing
-  call sites in passing, and do not extend it to new code.
+  where the split design defines which rows must be predicted. The mask is
+  mandatory and is always supplied by the caller from the split design (an
+  explicit `expected` argument filled by the caller), never computed inside
+  the metric from the prediction values: `oof_rmse` and
+  `pooled_scorer_value` have no default for `expected`, and
+  `resolve_expected_valid_mask` has no `None` branch.
 - NaN/Inf on a required row raises `InvalidPredictionError` (or folds/trials
   are penalized as failed, per the module's established error policy) — it is
   never replaced by zero, a mean, or any imputation, and never dropped.
@@ -93,18 +94,22 @@ across algorithms (a single `general.validation_strategy`,
 `splits_seed = random_state if random_state is not None else 42` in
 `trainer_scoring.py`); a per-algorithm strategy/seed override would break it.
 
-**Known gap:** the `rmse_oof`-ranking paths — `select_robust_winner` and the
-finalists-pool / fallback ranking in `training_engine/robust_winner.py`
-(`_best_by_rmse_oof`, fed by `trainer.oof_score_`). Per-algorithm OOF
-coverage can differ there: a fold whose predictions are non-finite is not
-collected into that algorithm's OOF buffer by `trainer_scoring.py`
-(`_collect_fold_oof`), and `_finalize_oof` computes `oof_rmse` under the
-`expected=None` legacy contract (non-finite pairs dropped), so finalists can
-effectively be compared over different row subsets. These are the paths this
-invariant targets — do not report them as compliant, and do not silently
-"fix" them in an unrelated change either. Do not extend the gap claim to the
-leaderboard: its ranking does not use `rmse_oof` at all, and auditing it for
-OOF coverage (or "aligning" its ranking with the contract) is a mistake.
+**The `rmse_oof`-ranking paths are now compliant by construction.** The
+finalist ranking in `training_engine/robust_winner.py`
+(`common_row_rmse` / `_best_by_rmse_oof`) scores every finalist on the
+**common row set** — the rows with a finite target that every finalist
+predicted (the same contract as BBC-CV). A finalist with non-finite OOF
+predictions on a row another finalist predicted is penalized by the
+shrinking of the common set (its own private, better-covered rows never give
+it a better score), and fewer than two common rows is an explicit
+`ValueError` instead of a silently private estimate. The split-design mask
+is recorded in `trainer_scoring.py` (`_collect_fold_oof` marks every
+validation row of the fold as `expected` before the prediction-finiteness
+check) and threaded to `oof_rmse`/`pooled_scorer_value`, so a non-finite
+prediction on an expected row raises instead of being silently dropped. Do
+not extend this contract to the leaderboard: its ranking does not use
+`rmse_oof` at all, and auditing it for OOF coverage (or "aligning" its
+ranking with the contract) is a mistake.
 
 **The rule for new code:** every new comparison path (an ensemble, a second
 leaderboard, a new bootstrap) must preserve the common-row contract where it
@@ -229,18 +234,17 @@ the existing suites (`tests/test_non_finite_predictions.py`,
 Answer for the changed code, item by item; any "no" is a blocker:
 
 - [ ] Every mask in the changed code selects rows by split-design coverage,
-      never by prediction finiteness (the documented `expected=None` legacy
-      contract in `common/metrics.py` is the only exception; do not extend it
-      to new code).
+      never by prediction finiteness; `oof_rmse`/`pooled_scorer_value` are
+      always called with an explicit `expected` mask from the split design.
 - [ ] Every row the model was required to predict with a non-finite
       prediction leads to `InvalidPredictionError` or an explicit penalty —
       no silent exclusion, no zero substitution.
 - [ ] Every multi-configuration comparison **introduced** by the change scores
-      all configurations on the same rows. Known non-compliant paths
-      (`select_robust_winner` / finalists-pool ranking by own `rmse_oof`) are
-      left as-is or aligned with the contract explicitly, never silently;
-      compliant paths (the leaderboard ranking by `AlgorithmRun.score` over
-      shared seeded splits) are not "audited" or realigned in passing.
+      all configurations on the same rows. The finalist ranking
+      (`select_robust_winner` / finalists-pool ranking) now scores every
+      finalist on the common row set of their OOF vectors; compliant paths
+      (the leaderboard ranking by `AlgorithmRun.score` over shared seeded
+      splits) are not "audited" or realigned in passing.
 - [ ] Every data-driven **choice** on the path to the external estimate uses
       only train/OOF data; an `auto` placeholder is resolved after the outer
       split on the training part — or, when no outer split exists, per CV

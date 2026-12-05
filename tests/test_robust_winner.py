@@ -59,6 +59,7 @@ from configurable_automl_engine.training_engine.config_parser import (
     SanityGateCfg,
 )
 from configurable_automl_engine.common.metrics import oof_rmse
+from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.training_engine.sanity_gate import (
     Circuit,
     ModelSanityGate,
@@ -290,6 +291,70 @@ def test_active_equal_rmse_oof_tie_breaks_by_pool_order():
     assert res.winner_algo == "first"
 
 
+def test_active_winner_compares_on_common_rows_not_private_subsets():
+    """A finalist with non-finite OOF predictions is not scored on its
+    private subset.
+
+    The finalist "partial" has the better stored scalar ``rmse_oof`` but NaN
+    on the first half of the rows (which "honest" predicted correctly) and a
+    worse error on the shared rows. The ranking must use the COMMON row set
+    (the second half), where "honest" wins — a partially-predicting finalist
+    must not look better by being scored on the rows it happened to predict.
+    """
+    y, _, _ = _honest_vectors()
+    n = len(y)
+    half = n // 2
+    rng = np.random.RandomState(11)
+    partial = y + rng.randn(n) * 0.5
+    partial[:half] = np.nan
+    honest = _oof_with_rmse(y, 0.05, 3)
+    common = np.arange(half, n)
+    partial_rmse = float(np.sqrt(np.mean((partial[common] - y[common]) ** 2)))
+    honest_rmse = float(np.sqrt(np.mean((honest[common] - y[common]) ** 2)))
+    assert honest_rmse < partial_rmse  # "honest" is better on the common rows
+    cands = {
+        "partial": _candidate(
+            "partial", cv_score=-0.09, rmse_oof=0.001, y_oof=partial
+        ),
+        "honest": _candidate("honest", cv_score=-0.05, rmse_oof=0.5, y_oof=honest),
+    }
+    res = select_robust_winner(
+        cands,
+        pd.DataFrame(np.zeros((n, 2))),
+        pd.Series(y),
+        _gate(),
+        mode="active",
+    )
+    assert res.winner_algo == "honest"
+
+
+def test_active_winner_raises_when_no_common_rows():
+    """Fewer than two common rows with finite predictions → TrainingError.
+
+    ``TrainingError`` is a ``RuntimeError``, so ``run()`` catches it and
+    records a failed ``ExperimentResult`` instead of aborting silently."""
+    y, _, _ = _honest_vectors()
+    n = len(y)
+    half = n // 2
+    rng = np.random.RandomState(12)
+    first = np.full(n, np.nan)
+    first[:half] = y[:half] + rng.randn(half) * 0.1
+    second = np.full(n, np.nan)
+    second[half:] = y[half:] + rng.randn(n - half) * 0.1
+    cands = {
+        "first": _candidate("first", cv_score=-0.09, rmse_oof=0.1, y_oof=first),
+        "second": _candidate("second", cv_score=-0.08, rmse_oof=0.2, y_oof=second),
+    }
+    with pytest.raises(TrainingError, match="common rows"):
+        select_robust_winner(
+            cands,
+            pd.DataFrame(np.zeros((n, 2))),
+            pd.Series(y),
+            _gate(),
+            mode="active",
+        )
+
+
 def test_active_audit_failure_is_disqualification():
     """An audit failure itself (an exception in check) disqualifies the candidate."""
     y, y_oof, y_full = _honest_vectors()
@@ -495,8 +560,15 @@ def test_fallback_tie_breaks_by_best_rmse_oof():
         ),
     ]
     cands = {
-        "worse_oof": _candidate("worse_oof", -0.08, 0.5, y_oof),
-        "better_oof": _candidate("better_oof", -0.09, 0.2, y_oof),
+        # The fallback RMSE tie-break now uses the common-row RMSE of the OOF
+        # vectors (not the stored scalar): distinct vectors with distinct
+        # common-row errors.
+        "worse_oof": _candidate(
+            "worse_oof", -0.08, 0.5, _oof_with_rmse(y, 0.5, 11)
+        ),
+        "better_oof": _candidate(
+            "better_oof", -0.09, 0.2, _oof_with_rmse(y, 0.2, 12)
+        ),
     }
     res = select_robust_winner(
         cands,
@@ -589,7 +661,7 @@ def test_negative_deep_tree_rejected_by_circuit_g():
     cand = _candidate(
         "deep_tree",
         cv_score=-0.05,
-        rmse_oof=float(oof_rmse(y, oof)),
+        rmse_oof=float(oof_rmse(y, oof, expected=np.ones(len(y), dtype=bool))),
         y_oof=oof,
         y_full=y_full,
         model=tree,
@@ -628,7 +700,7 @@ def test_warn_mode_extra_trees_with_infinite_gap_wins_by_rmse_oof():
         "extra_trees": _candidate(
             "extra_trees",
             cv_score=-0.05,
-            rmse_oof=float(oof_rmse(y, oof_et)),
+            rmse_oof=float(oof_rmse(y, oof_et, expected=np.ones(len(y), dtype=bool))),
             y_oof=oof_et,
             y_full=y_full,
             model=et,
@@ -636,7 +708,7 @@ def test_warn_mode_extra_trees_with_infinite_gap_wins_by_rmse_oof():
         "ridge": _candidate(
             "ridge",
             cv_score=-0.08,
-            rmse_oof=float(oof_rmse(y, oof_ridge)),
+            rmse_oof=float(oof_rmse(y, oof_ridge, expected=np.ones(len(y), dtype=bool))),
             y_oof=oof_ridge,
             y_full=y_full,
         ),
@@ -669,7 +741,7 @@ def test_negative_svr_sigmoid_plateau_rejected_by_circuit_a():
     cand = _candidate(
         "svr_sigmoid",
         cv_score=-0.05,
-        rmse_oof=float(oof_rmse(y, pred)),
+        rmse_oof=float(oof_rmse(y, pred, expected=np.ones(len(y), dtype=bool))),
         y_oof=pred,
         y_full=pred,
         model=sigmoid,

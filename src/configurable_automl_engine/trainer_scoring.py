@@ -28,6 +28,7 @@ from configurable_automl_engine.common.metrics import (
 )
 from configurable_automl_engine.common.types import (
     Array,
+    BoolArray,
     Estimator,
     FloatArray,
     Frame,
@@ -104,8 +105,10 @@ def score_on_validation_splits(
     contain a non-finite value (NaN/Inf) is not collected into the OOF
     channel — the validation rows are rows the model was REQUIRED to
     predict, so such a prediction is a quality defect of the model, not a
-    coverage gap: the fold's rows cannot enter the pooled estimate and the
-    coverage is reduced (WARNING), the values are never replaced with zeros.
+    coverage gap. The fold's rows are still marked ``expected`` in the
+    split-design mask, so the pooled estimate raises
+    ``InvalidPredictionError`` instead of silently scoring the model on the
+    rows it happened to predict (the values are never replaced with zeros).
     With ``n_repeats > 1`` such a repeat is excluded from all aggregates
     (primary NaN, ``RMSE_oof`` inf); the remaining repeats still contribute.
     An OOF collection failure on a single fold does not crash the validation
@@ -254,6 +257,7 @@ def _empty_repeat_outcome(n_samples: int) -> _RepeatScoring:
         add_raw={},
         oof_pred=np.full(n_samples, np.nan, dtype=float),
         oof_y=np.full(n_samples, np.nan, dtype=float),
+        oof_expected=np.zeros(n_samples, dtype=bool),
         fold_errors=[],
         oof_failed=False,
         repeat_index=0,
@@ -282,6 +286,12 @@ def _score_repeat(
     # metrics, val_score/additional_scores).
     oof_pred_buffer = np.full(n_samples, np.nan, dtype=float)
     oof_y_buffer = np.full(n_samples, np.nan, dtype=float)
+    # Split-design mask: True where a fold required the model to predict the
+    # row (the validation rows). It is filled for every fold BEFORE the
+    # prediction-finiteness check, so a non-finite fold prediction leaves the
+    # row marked expected (with a NaN prediction) instead of silently
+    # shrinking the design coverage.
+    oof_expected_buffer = np.zeros(n_samples, dtype=bool)
     oof_failed = False
     for X_tr, X_te, y_tr, y_te, test_idx in splits:
         try:
@@ -325,6 +335,7 @@ def _score_repeat(
                 test_idx,
                 oof_pred_buffer,
                 oof_y_buffer,
+                oof_expected_buffer,
             ):
                 oof_failed = True
         except Exception as err:  # noqa: BLE001
@@ -334,6 +345,7 @@ def _score_repeat(
         add_raw=add_raw,
         oof_pred=oof_pred_buffer,
         oof_y=oof_y_buffer,
+        oof_expected=oof_expected_buffer,
         fold_errors=fold_errors,
         oof_failed=oof_failed,
         repeat_index=repeat_index,
@@ -437,6 +449,7 @@ def _collect_fold_oof(
     test_idx: Array,
     oof_pred_buffer: FloatArray,
     oof_y_buffer: FloatArray,
+    oof_expected_buffer: BoolArray,
 ) -> bool:
     """Collect the out-of-fold predictions of a validation fold.
 
@@ -449,10 +462,12 @@ def _collect_fold_oof(
     Non-finite (NaN/Inf) predictions of a fold are treated as a collection
     failure: the fold's validation rows are rows the model was REQUIRED to
     predict, and writing NaN into the buffer would mask them out of the
-    pooled estimate (the values are never replaced with zeros) — the buffer
-    keeps the previous values (NaN for uncovered rows) and the coverage is
-    reduced, so the pooled metrics stay consistent with the reported
-    coverage.
+    pooled estimate (the values are never replaced with zeros). The fold's
+    validation rows are nevertheless recorded in ``oof_expected_buffer``
+    BEFORE the finiteness check: the split-design mask keeps them "expected",
+    so the pooled estimate raises ``InvalidPredictionError`` on the NaN
+    prediction instead of silently scoring the model on the rows it happened
+    to predict.
 
     Returns:
         bool: True when the fold was collected (or has no target to collect),
@@ -467,6 +482,9 @@ def _collect_fold_oof(
     try:
         preds = np.asarray(fold_pipe.predict(X_te)).reshape(-1)
         idx = np.asarray(test_idx)
+        # The fold's test rows are part of the split design: mark them
+        # expected even if the prediction turns out non-finite.
+        oof_expected_buffer[idx] = True
         if preds.shape[0] != idx.shape[0]:
             raise TrainingError(
                 "OOF prediction length mismatch: got "

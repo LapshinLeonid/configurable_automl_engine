@@ -334,12 +334,21 @@ def test_finalize_and_align_oof() -> None:
     true = np.array([1.5, 2.0, 2.5])
 
     vector, score, coverage = assert_pure(
-        _finalize_oof, pred, true, X, 3, method="k_fold"
+        _finalize_oof,
+        pred,
+        true,
+        np.ones(3, dtype=bool),
+        X,
+        3,
+        method="k_fold",
     )
 
     assert list(vector.index) == [10, 11, 12]
     assert coverage == pytest.approx(2 / 3)
-    assert score == pytest.approx(0.5)
+    # A non-finite prediction on an expected row is a quality defect: the
+    # split-design mask makes ``oof_rmse`` raise, so no OOF estimate is
+    # returned (instead of silently scoring the two predicted rows).
+    assert score is None
     assert isinstance(assert_pure(_align_oof_vector, pred, X), pd.Series)
 
 

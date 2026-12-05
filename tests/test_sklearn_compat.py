@@ -217,5 +217,7 @@ def test_engine_pooled_value_works_for_all_builtin_registry_scorers() -> None:
             }[name],
             greater_is_better=name == "r2",
         )
-        value = pooled_scorer_value(scorer, y_true, y_pred)
+        value = pooled_scorer_value(
+            scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool)
+        )
         assert np.isfinite(value)

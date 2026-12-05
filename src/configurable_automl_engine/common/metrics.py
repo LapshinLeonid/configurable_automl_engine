@@ -77,6 +77,7 @@ from configurable_automl_engine.common.scorer_primitives import (
 from configurable_automl_engine.common.sklearn_compat import scorer_sign
 from configurable_automl_engine.common.types import (
     Array,
+    BoolArray,
     MetricFn,
     Scorer,
     Target,
@@ -85,7 +86,7 @@ from configurable_automl_engine.common.types import (
 logger = logging.getLogger(__name__)
 
 
-def oof_rmse(y_true: Target, y_pred: Target, *, expected: Array | None = None) -> float:
+def oof_rmse(y_true: Target, y_pred: Target, *, expected: BoolArray) -> float:
     """Compute RMSE over the whole aligned OOF vector.
 
     Unlike averaging by folds, the metric is computed over the entire
@@ -96,25 +97,28 @@ def oof_rmse(y_true: Target, y_pred: Target, *, expected: Array | None = None) -
     coverage gap by design, provided via ``expected``.
 
     A model-returned non-finite prediction on a row the model WAS required
-    to predict is a quality defect, not a coverage gap: with ``expected``
-    given, such a row raises ``InvalidPredictionError`` instead of being
-    silently masked (a model that fails on most validation rows must not
-    get a good estimate from the few rows it predicted). Without
-    ``expected`` any non-finite pair is dropped.
+    to predict is a quality defect, not a coverage gap: such a row raises
+    ``InvalidPredictionError`` instead of being silently masked (a model
+    that fails on most validation rows must not get a good estimate from the
+    few rows it predicted). The mask is mandatory and is always supplied by
+    the caller from the split design, never derived from the prediction
+    values — the former no-mask mode (drop every non-finite pair) is removed
+    so that a partially-predicting model cannot be scored on a private
+    subset.
 
     Args:
         y_true: True values aligned with ``y_pred`` by position.
         y_pred: OOF predictions aligned with ``y_true`` by position.
-        expected: An optional boolean mask aligned with ``y_pred``: True
-            where the model was required to produce a finite prediction
-            (validation rows). ``None`` — every row is expected.
+        expected: A boolean mask aligned with ``y_pred``: True where the
+            model was required to produce a finite prediction (validation
+            rows).
 
     Returns:
         float: RMSE over all valid pairs (lower is better).
 
     Raises:
         InvalidPredictionError: If any expected row has a non-finite
-            prediction (with ``expected`` given).
+            prediction.
         ValueError: If no valid pair remains after dropping non-expected
             non-finite pairs (an OOF estimate is impossible).
     """

@@ -37,6 +37,7 @@ from sklearn.metrics import mean_squared_error
 
 from configurable_automl_engine.models import create_model
 from configurable_automl_engine.trainer import ModelTrainer
+from configurable_automl_engine.common.errors import InvalidPredictionError
 from configurable_automl_engine.common.metrics import oof_rmse
 from configurable_automl_engine.validation import iter_splits
 from tests.trainer_helpers import score_with_trainer, trainer_preprocessor
@@ -188,27 +189,41 @@ def test_oof_rmse_over_vector():
     y_true = np.array([1.0, 2.0, 3.0, 4.0])
     y_pred = np.array([1.1, 1.9, 3.2, 4.0])
     expected = float(np.sqrt(mean_squared_error(y_true, y_pred)))
-    assert oof_rmse(y_true, y_pred) == pytest.approx(expected, rel=1e-12)
+    assert oof_rmse(y_true, y_pred, expected=np.ones(4, dtype=bool)) == pytest.approx(
+        expected, rel=1e-12
+    )
 
 
-def test_oof_rmse_masks_non_finite_pairs():
-    """NaN/None/inf in y_pred or y_true are dropped, not crash the metric."""
-    y_true = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-    y_pred = np.array([1.0, np.nan, 3.0, np.inf, 5.0])
-    # Valid pairs: 0, 2, 4 — the errors are zero.
-    assert oof_rmse(y_true, y_pred) == pytest.approx(0.0)
+def test_oof_rmse_masks_non_finite_targets_only():
+    """A non-finite target is a coverage gap and is masked.
 
+    A non-finite prediction on an expected row is a quality defect and
+    raises instead (the mask is mandatory)."""
     y_true_nan = np.array([1.0, np.nan, 3.0])
     y_pred_ok = np.array([1.0, 2.0, 3.0])
-    assert oof_rmse(y_true_nan, y_pred_ok) == pytest.approx(0.0)
+    assert oof_rmse(
+        y_true_nan, y_pred_ok, expected=np.ones(3, dtype=bool)
+    ) == pytest.approx(0.0)
+
+
+def test_oof_rmse_expected_non_finite_prediction_raises():
+    """A non-finite prediction on an expected row raises (a quality defect)."""
+    y_true = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    y_pred = np.array([1.0, np.nan, 3.0, np.inf, 5.0])
+    with pytest.raises(InvalidPredictionError, match="non-finite predictions"):
+        oof_rmse(y_true, y_pred, expected=np.ones(5, dtype=bool))
 
 
 def test_oof_rmse_no_valid_pairs_raises():
     """No valid pair → ValueError (the OOF estimate is impossible)."""
+    # All expected targets are non-finite: the mask empties out (a coverage
+    # gap, not a prediction defect) → the OOF estimate is impossible.
     with pytest.raises(ValueError, match="No valid"):
-        oof_rmse(np.array([1.0, 2.0]), np.array([np.nan, np.nan]))
-    with pytest.raises(ValueError, match="No valid"):
-        oof_rmse(np.array([1.0, 2.0]), np.array([np.inf, -np.inf]))
+        oof_rmse(
+            np.array([np.nan, np.nan]),
+            np.array([1.0, 2.0]),
+            expected=np.ones(2, dtype=bool),
+        )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

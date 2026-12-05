@@ -147,12 +147,16 @@ def test_oof_rmse_expected_row_with_inf_pred_raises():
         oof_rmse(y_true, y_pred, expected=np.array([True, True]))
 
 
-def test_oof_rmse_without_expected_keeps_legacy_masking():
-    """Without ``expected`` the legacy masking contract holds: any non-finite
-    pair is dropped (no raise)."""
+def test_oof_rmse_requires_the_expected_mask():
+    """The mask is mandatory: the legacy no-mask mode is removed.
+
+    A partially-predicting model can no longer be scored on its private
+    subset — a non-finite prediction on an expected row raises instead of
+    being dropped."""
     y_true = np.array([1.0, 2.0, 3.0])
     y_pred = np.array([1.0, np.nan, 3.0])
-    assert oof_rmse(y_true, y_pred) == pytest.approx(0.0)
+    with pytest.raises(InvalidPredictionError, match="non-finite predictions"):
+        oof_rmse(y_true, y_pred, expected=np.ones(3, dtype=bool))
 
 
 def test_pooled_scorer_value_expected_row_with_nan_raises():
@@ -479,6 +483,65 @@ def test_trainer_oof_finite_folds_collected_normally():
     assert scores.oof_score == pytest.approx(
         float(np.sqrt(mean_squared_error(y, np.full(len(y), 1.0)))), rel=1e-9
     )
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  5. Finalists comparison: the common-row contract
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def test_finalists_are_compared_on_common_rows():
+    """A finalist with non-finite OOF predictions is penalized by the common
+    row set, not scored on its private subset.
+
+    "partial" has the better stored scalar ``rmse_oof`` but NaN on the first
+    half and a worse error on the shared rows; the ranking must use the rows
+    both finalists predicted, so "honest" wins."""
+    from configurable_automl_engine.training_engine.robust_winner import (
+        select_robust_winner,
+    )
+    from configurable_automl_engine.training_engine.sanity_gate import ModelSanityGate
+    from configurable_automl_engine.training_engine.state import FinalistCandidate
+
+    rng = np.random.default_rng(0)
+    y = rng.normal(size=60)
+    n = len(y)
+    half = n // 2
+    partial = y + rng.normal(scale=0.5, size=n)
+    partial[:half] = np.nan
+    honest = y + rng.normal(scale=0.05, size=n)
+    common = np.arange(half, n)
+    assert np.sqrt(np.mean((honest[common] - y[common]) ** 2)) < np.sqrt(
+        np.mean((partial[common] - y[common]) ** 2)
+    )
+    candidates = {
+        "partial": FinalistCandidate(
+            algo_name="partial",
+            model=None,
+            params={},
+            cv_score=-0.09,
+            rmse_oof=0.001,
+            y_pred_oof=partial,
+            y_pred_full=partial,
+        ),
+        "honest": FinalistCandidate(
+            algo_name="honest",
+            model=None,
+            params={},
+            cv_score=-0.05,
+            rmse_oof=0.5,
+            y_pred_oof=honest,
+            y_pred_full=honest,
+        ),
+    }
+    result = select_robust_winner(
+        candidates,
+        pd.DataFrame(np.zeros((n, 2))),
+        pd.Series(y),
+        ModelSanityGate(check_dead_features=False),
+        mode="active",
+    )
+    assert result.winner_algo == "honest"
 
 
 def test_invalid_prediction_error_is_value_error():

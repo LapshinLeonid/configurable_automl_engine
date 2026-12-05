@@ -34,6 +34,7 @@ from .robust_winner import (
     _fallback_sort_key,
     _fmt_audit_value,
     _is_audit_budget_skip,
+    common_row_rmse,
     select_robust_winner,
 )
 from .sanity_gate import ModelSanityGate, SanityCheckResult
@@ -71,23 +72,30 @@ def _rank_cv_best(working_set: dict[str, PhaseResult]) -> list[str]:
 def _rank_sanity_candidates(
     result: RobustWinnerResult,
     candidate_models: Mapping[str, FinalistCandidate],
+    y: object,
 ) -> list[str]:
     """Deterministic ranking of the ``sanity_gate`` select step.
 
-    The strategy's ranking metric is the aggregated multi-split ``RMSE_oof``:
-    candidates that passed the audit are sorted by ascending ``RMSE_oof``
-    (None — last, ties — pool order), followed by the rejected ones per the
-    fallback criterion. The first element of the ranking always matches
-    ``result.winner_algo``."""
-
-    def _rmse_key(name: str) -> tuple[bool, float]:
-        rmse = candidate_models[name].rmse_oof
-        return (rmse is None, rmse if rmse is not None else float("inf"))
-
+    The strategy's ranking metric is ``RMSE_oof`` computed on the COMMON row
+    set of the pool (``common_row_rmse``): candidates that passed the audit
+    are sorted by ascending common-row ``RMSE_oof`` (None — last, ties — pool
+    order), followed by the rejected ones per the fallback criterion. The
+    first element of the ranking always matches ``result.winner_algo``."""
     valid = [n for n in result.pool if result.audit[n].is_valid]
     invalid = [n for n in result.pool if not result.audit[n].is_valid]
-    return sorted(valid, key=_rmse_key) + sorted(
-        invalid, key=lambda n: _fallback_sort_key(n, result.audit, candidate_models)
+    valid_scores, _n_valid = common_row_rmse(valid, candidate_models, y)
+    invalid_scores, _n_invalid = common_row_rmse(invalid, candidate_models, y)
+    return sorted(
+        valid,
+        key=lambda n: (
+            valid_scores.get(n) is None,
+            valid_scores.get(n) if valid_scores.get(n) is not None else float("inf"),
+        ),
+    ) + sorted(
+        invalid,
+        key=lambda n: _fallback_sort_key(
+            n, result.audit, candidate_models, invalid_scores
+        ),
     )
 
 
@@ -384,8 +392,9 @@ def _select_sanity_gate(
        are evaluated per repeat and aggregated by the median (for D — the
        ``RMSE_oof / RMSE_full`` ratio);
     4. ``select_robust_winner`` (``active`` mode): rank the candidates that
-       passed the audit by the aggregated ``RMSE_oof``, with a fallback
-       criterion on total disqualification.
+       passed the audit by the common-row ``RMSE_oof`` (the rows every
+       candidate predicted), with a fallback criterion on total
+       disqualification.
 
     Gate disqualifications enter the circuit breaker
     (``disqualified_algorithms``) on par with HPO failures; the exception is
@@ -437,7 +446,7 @@ def _select_sanity_gate(
         ctx.disqualified_algorithms, result
     )
 
-    ranked = _rank_sanity_candidates(result, candidates)
+    ranked = _rank_sanity_candidates(result, candidates, prepared.y)
     _log_winner_audit(result)
     n_repeats = max((audit.n_repeats for audit in result.audit.values()), default=1)
     section = _sanity_gate_section(

@@ -61,9 +61,7 @@ def rmse(y_true: Target, y_pred: Target) -> float:
     return float(np.sqrt(mean_squared_error(y_true, y_pred)))
 
 
-def resolve_expected_valid_mask(
-    yt: Array, yp: Array, expected: Array | None
-) -> BoolArray:
+def resolve_expected_valid_mask(yt: Array, yp: Array, expected: BoolArray) -> BoolArray:
     """Resolve the shared masking contract of ``oof_rmse``/``pooled_scorer_value``.
 
     The two cases of the non-finite prediction policy:
@@ -79,35 +77,35 @@ def resolve_expected_valid_mask(
       validation rows must not get a good estimate from the few rows it
       predicted).
 
+    The mask is mandatory: it is always supplied by the caller from the split
+    design (which rows the validation strategy required the model to
+    predict), never derived from the prediction values. The former
+    no-mask mode (drop every non-finite pair) is removed so that a
+    partially-predicting model can no longer be scored on a private subset.
+
     Args:
         yt: The true values as a float array.
         yp: The predictions as a float array.
-        expected: An optional boolean mask aligned with ``yp``: True where
+        expected: A boolean mask aligned with ``yp``: True where
             the model was required to produce a finite prediction.
-            ``None`` — every row is expected: any non-finite pair is dropped.
 
     Returns:
         BoolArray: The boolean mask of the rows entering the estimate.
 
     Raises:
         InvalidPredictionError: If any expected row has a non-finite
-            prediction (with ``expected`` given).
+            prediction.
     """
-    mask: BoolArray
-    if expected is None:
-        mask = np.isfinite(yt) & np.isfinite(yp)
-    else:
-        exp = np.asarray(expected, dtype=bool)
-        if not np.isfinite(yp[exp]).all():
-            raise InvalidPredictionError(
-                "Model returned non-finite predictions for validation samples "
-                f"({int((~np.isfinite(yp[exp])).sum())} of {int(exp.sum())} "
-                "expected rows)"
-            )
-        # Rows outside the expected set (e.g. the train part of a hold-out)
-        # are excluded from the estimate even when their values are finite.
-        mask = exp & np.isfinite(yt) & np.isfinite(yp)
-    return mask
+    exp = np.asarray(expected, dtype=bool)
+    if not np.isfinite(yp[exp]).all():
+        raise InvalidPredictionError(
+            "Model returned non-finite predictions for validation samples "
+            f"({int((~np.isfinite(yp[exp])).sum())} of {int(exp.sum())} "
+            "expected rows)"
+        )
+    # Rows outside the expected set (e.g. the train part of a hold-out)
+    # are excluded from the estimate even when their values are finite.
+    return exp & np.isfinite(yt) & np.isfinite(yp)
 
 
 def pooled_scorer_value(
@@ -115,24 +113,23 @@ def pooled_scorer_value(
     y_true: Target,
     y_pred: Target,
     *,
-    expected: Array | None = None,
+    expected: BoolArray,
 ) -> float:
     """Compute a scorer value over the whole aligned vector at once.
 
     Applies the raw metric function (with the scorer's sign and kwargs) over
-    the concatenated vector, dropping non-finite pairs — the same masking
-    contract as ``oof_rmse``. Used to estimate non-additive metrics (RMSE,
-    MSE, R², nRMSE) over the pooled OOF vector instead of averaging per-fold
-    values.
+    the concatenated vector — the same masking contract as ``oof_rmse``.
+    Used to estimate non-additive metrics (RMSE, MSE, R², nRMSE) over the
+    pooled OOF vector instead of averaging per-fold values.
 
-    With ``expected`` the masking splits into the two fundamentally different
-    cases (the same contract as ``oof_rmse``): rows outside the expected set
-    (e.g. the train part of ``train_test_split``) stay masked out — a normal
-    coverage gap by design — while a non-finite prediction on an EXPECTED row
-    raises ``InvalidPredictionError``: the model was required to predict it,
-    and silently scoring only the rows it happened to predict would reward a
-    model that fails on most of the validation rows. Without ``expected``
-    any non-finite pair is dropped.
+    The masking splits into the two fundamentally different cases (the same
+    contract as ``oof_rmse``): rows outside the expected set (e.g. the train
+    part of ``train_test_split``) stay masked out — a normal coverage gap by
+    design — while a non-finite prediction on an EXPECTED row raises
+    ``InvalidPredictionError``: the model was required to predict it, and
+    silently scoring only the rows it happened to predict would reward a
+    model that fails on most of the validation rows. The mask is mandatory
+    and is always supplied by the caller from the split design.
 
     Args:
         scorer: A scikit-learn ``make_scorer`` object (its raw metric parts
@@ -140,16 +137,16 @@ def pooled_scorer_value(
             ``common.sklearn_compat.scorer_raw_parts``).
         y_true: True values aligned with ``y_pred`` by position.
         y_pred: Predictions aligned with ``y_true`` by position.
-        expected: An optional boolean mask aligned with ``y_pred``: True
+        expected: A boolean mask aligned with ``y_pred``: True
             where the model was required to produce a finite prediction
-            (validation rows). ``None`` — every row is expected.
+            (validation rows).
 
     Returns:
         float: The raw (sign-applied) metric value over all valid pairs.
 
     Raises:
         InvalidPredictionError: If any expected row has a non-finite
-            prediction (with ``expected`` given).
+            prediction.
         ValueError: If no valid pair remains after dropping non-finite pairs,
             or if the scorer does not expose a raw ``_score_func`` (it cannot
             be pooled).

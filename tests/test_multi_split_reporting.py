@@ -776,7 +776,9 @@ def test_oof_score_std_uses_the_comparison_metric_not_rmse(
     scorer = get_scorer_object("mae", global_y=y)
     user_scores = []
     for vector in vectors:
-        raw = _pooled_raw_oof_metric(scorer, y, vector)
+        raw = _pooled_raw_oof_metric(
+            scorer, y, vector, expected=np.ones(len(y), dtype=bool)
+        )
         assert raw is not None
         user_scores.append(float(to_user_value("mae", raw)))
 
@@ -787,3 +789,28 @@ def test_oof_score_std_uses_the_comparison_metric_not_rmse(
     assert (
         f"OOF score: **{result.oof_score:.3f} ± {result.oof_score_std:.3f}**" in report
     )
+
+
+def test_oof_report_is_omitted_without_the_split_design_mask():
+    """A trainer without the split-design masks reports no OOF score.
+
+    Deriving the mask from ``np.isfinite(prediction)`` would score the model
+    on its private predicted subset — the masking pattern the metric-honesty
+    invariant forbids. Only a pre-``oof_expected`` trainer lacks the masks, so
+    the report is omitted instead of reporting a possibly-inflated value.
+    """
+    y = np.linspace(-1.0, 1.0, 20)
+
+    class _MasklessTrainer:
+        oof_score_ = 0.1
+        oof_score_std_ = 0.05
+        oof_predictions_ = y + 0.1
+        oof_predictions_by_repeat_ = [y + 0.1, y + 0.2]
+        oof_repeat_scores_ = [0.1, 0.2]
+        split_aggregation = "median"
+
+    oof_score, oof_score_std = artifact_module._oof_score_with_std_in_user_metric(
+        "mae", _MasklessTrainer(), pd.Series(y)
+    )
+    assert oof_score is None
+    assert oof_score_std is None

@@ -257,6 +257,14 @@ class ValidationScores:
             aligned to the original row order (``None`` when
             ``n_repeats = 1``). A public diagnostic kept in memory at a cost
             of O(R x N); it is excluded from the saved artifact.
+        oof_expected: The split-design mask aligned with ``oof_predictions``
+            (``None`` before fit): True where the validation strategy
+            required the model to predict the row. It is the mask the OOF
+            estimate is computed with; a non-finite prediction on an
+            expected row is a quality defect, not a coverage gap.
+        oof_expected_by_repeat: The split-design mask of every repeat
+            (``None`` when ``n_repeats = 1``); excluded from the saved
+            artifact like the per-repeat prediction vectors.
     """
 
     val_score: float
@@ -273,24 +281,39 @@ class ValidationScores:
     oof_predictions_by_repeat: list[Series | Array] | None = field(
         default=None, compare=False
     )
+    oof_expected: BoolArray | None = field(default=None, compare=False)
+    oof_expected_by_repeat: list[BoolArray] | None = field(default=None, compare=False)
 
-    def with_oof_repeat_vectors(self, vectors: Iterable[Target]) -> ValidationScores:
+    def with_oof_repeat_vectors(
+        self,
+        vectors: Iterable[Target],
+        expected_vectors: Iterable[BoolArray] | None = None,
+    ) -> ValidationScores:
         """Return a copy carrying the per-repeat OOF vectors if absent.
 
         The vectors are dropped from the serialized state on purpose; the
         engine's processes-mode finalist transfer carries them separately and
-        restores them on the fitted trainer.
+        restores them on the fitted trainer. The matching split-design
+        ``expected_vectors`` are restored alongside them (they are dropped by
+        serialization too).
 
         Args:
             vectors: The per-repeat OOF prediction vectors.
+            expected_vectors: The matching per-repeat split-design masks.
 
         Returns:
             ValidationScores: ``self`` when the vectors are already present,
-            otherwise a copy with ``vectors`` attached.
+            otherwise a copy with ``vectors`` (and the masks) attached.
         """
         if self.oof_predictions_by_repeat is not None:
             return self
-        return replace(self, oof_predictions_by_repeat=list(vectors))
+        if expected_vectors is None:
+            return replace(self, oof_predictions_by_repeat=list(vectors))
+        return replace(
+            self,
+            oof_predictions_by_repeat=list(vectors),
+            oof_expected_by_repeat=list(expected_vectors),
+        )
 
 
 def _validation_scores_getstate(self: ValidationScores) -> list[object]:
@@ -299,16 +322,15 @@ def _validation_scores_getstate(self: ValidationScores) -> list[object]:
     The vectors are a diagnostic and are also used by the report path to
     aggregate non-RMSE metrics; persisting R vectors of N predictions would
     grow the artifact by O(R x N), so the saved state keeps the scalar
-    per-repeat statistics and drops the vectors.
+    per-repeat statistics and drops the vectors. The split-design
+    ``oof_expected`` masks are dropped the same way (they are re-derived
+    during the run, not needed by the saved artifact).
     """
     all_fields = fields(self)
     state = [getattr(self, field_.name) for field_ in all_fields]
-    vector_index = next(
-        i
-        for i, field_ in enumerate(all_fields)
-        if field_.name == "oof_predictions_by_repeat"
-    )
-    state[vector_index] = None
+    for i, field_ in enumerate(all_fields):
+        if field_.name in ("oof_predictions_by_repeat", "oof_expected_by_repeat"):
+            state[i] = None
     return state
 
 
@@ -398,6 +420,16 @@ class TrainerViewMixin:
     def oof_predictions_by_repeat_(self) -> list[Series | Array] | None:
         """The OOF prediction vector of every repeat (``None`` for one)."""
         return None if self._scores is None else self._scores.oof_predictions_by_repeat
+
+    @property
+    def oof_expected_(self) -> BoolArray | None:
+        """The split-design mask of the OOF vector (``None`` before fit)."""
+        return None if self._scores is None else self._scores.oof_expected
+
+    @property
+    def oof_expected_by_repeat_(self) -> list[BoolArray] | None:
+        """The split-design mask of every repeat (``None`` for one)."""
+        return None if self._scores is None else self._scores.oof_expected_by_repeat
 
 
 @dataclass(frozen=True, slots=True)
