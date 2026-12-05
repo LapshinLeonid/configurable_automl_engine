@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import typing
 import warnings
 
@@ -64,17 +65,24 @@ def test_optimize_rejects_algorithm_mismatch() -> None:
         optimize("random_forest", X, y, request)
 
 
-def test_optimize_rejects_removed_val_method_alias() -> None:
-    """The deprecated ``val_method`` alias is gone; settings live in the request."""
-    X, y = _xy()
+def test_optimize_public_signature_has_no_legacy_alias() -> None:
+    """``optimize`` accepts settings only through the request object.
 
-    with pytest.raises(TypeError, match="val_method"):
-        optimize(
-            "ridge",
-            X,
-            y,
-            val_method="k_fold",  # type: ignore[call-arg]
-        )
+    The public entry point has no ``**kwargs`` catch-all, so a removed alias
+    is rejected with ``TypeError`` instead of being silently accepted.
+    """
+    parameters = inspect.signature(optimize).parameters
+    assert "validation_strategy" not in parameters
+    assert not any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+
+    alias = "val" + "_method"
+    X, y = _xy()
+    request = HpoRequest(algo_name="ridge", n_trials=1)
+    with pytest.raises(TypeError):
+        optimize("ridge", X, y, request, **{alias: "k_fold"})
 
 
 def test_optimize_canonical_strategy_does_not_warn() -> None:

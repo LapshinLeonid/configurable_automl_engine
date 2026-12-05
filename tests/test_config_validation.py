@@ -899,10 +899,10 @@ def test_get_unknown_hyperparameters_valid():
     assert get_unknown_hyperparameters(cfg, "elasticnet") == []
 
 
-def test_get_unknown_hyperparameters_legacy_name_valid():
-    """The legacy name n_iter is considered valid for ardregression."""
+def test_get_unknown_hyperparameters_legacy_name_rejected():
+    """The legacy name n_iter is an unknown hyperparameter for ardregression."""
     cfg = AlgoCfg(hyperparameters={"n_iter": [100, 500]})
-    assert get_unknown_hyperparameters(cfg, "ardregression") == []
+    assert get_unknown_hyperparameters(cfg, "ardregression") == ["n_iter"]
 
 
 def test_get_unknown_hyperparameters_unknown():
@@ -1143,8 +1143,8 @@ def test_hyperparameter_compatibility_constant_value():
     )
 
 
-def test_hyperparameter_compatibility_legacy_name():
-    """The legacy name n_iter for ardregression passes validation."""
+def test_hyperparameter_compatibility_legacy_name_rejected():
+    """The legacy name n_iter for ardregression is rejected as unknown."""
     cfg_data = BASE | {
         "algorithms": {
             "ardregression": {
@@ -1154,8 +1154,8 @@ def test_hyperparameter_compatibility_legacy_name():
         }
     }
 
-    cfg = Config.model_validate(cfg_data)
-    assert getattr(cfg.algorithms, "ardregression").enable is True
+    with pytest.raises(ValueError, match="unknown hyperparameters"):
+        validate_runtime_config(Config.model_validate(cfg_data))
 
 
 def test_hyperparameter_compatibility_typo_rejected():

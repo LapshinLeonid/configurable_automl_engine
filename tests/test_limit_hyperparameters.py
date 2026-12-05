@@ -52,15 +52,14 @@ def test_prepare_search_space_limit_true_only_user_params():
     assert space["alpha"].high == 1.0
 
 
-def test_prepare_search_space_limit_true_remaps_legacy_names():
-    """limit=True still remaps legacy names (n_iter → max_iter for ARD)."""
+def test_prepare_search_space_limit_true_keeps_user_names():
+    """limit=True keeps the user-listed names unchanged (no legacy remap)."""
     user = {
         "n_iter": SearchSpaceEntry.model_validate([50, 500, "int", 50]),
     }
     space = build_search_space("ardregression", user, limit=True)
-    assert set(space) == {"max_iter"}
-    assert "n_iter" not in space
-    assert space["max_iter"].low == 50
+    assert set(space) == {"n_iter"}
+    assert space["n_iter"].low == 50
 
 
 def test_prepare_search_space_limit_false_merges_into_defaults():

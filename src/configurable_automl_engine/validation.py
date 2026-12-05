@@ -110,16 +110,16 @@ class InvalidDataError(ValidationError):
 
 
 # ═══════════════════════════════ helper CV factory ═══════════════════════════
-def norm_val_method(val_method: ValidationStrategy | str) -> str:
+def norm_validation_strategy(validation_strategy: ValidationStrategy | str) -> str:
     """
-    Brings the input method to a single string identifier.
+    Brings the input validation strategy to a single string identifier.
     This is the central point for the Enum -> String mapping.
     """
     # If an Enum object is passed, immediately return its string value
-    if isinstance(val_method, ValidationStrategy):
-        return val_method.value
+    if isinstance(validation_strategy, ValidationStrategy):
+        return validation_strategy.value
     # If a string is passed, try to lower-case it
-    return str(val_method).lower()
+    return str(validation_strategy).lower()
 
 
 def resolved_n_repeats(n_repeats: int | None, method: ValidationStrategy | str) -> int:
@@ -151,7 +151,7 @@ def resolved_n_repeats(n_repeats: int | None, method: ValidationStrategy | str) 
         raise ValueError(f"n_repeats must be a positive integer, got {n_repeats!r}")
     if n_repeats < 1:
         raise ValueError(f"n_repeats must be >= 1, got {n_repeats!r}")
-    if n_repeats > 1 and norm_val_method(method) == "loo":
+    if n_repeats > 1 and norm_validation_strategy(method) == "loo":
         log.warning(
             "validation strategy 'loo' has deterministic folds: "
             "n_repeats=%d is meaningless (repeating it would only multiply "
@@ -271,7 +271,7 @@ def aggregate_split_scores(
 def make_cv(
     n_samples: int,
     *,
-    val_method: ValidationStrategy | str,
+    validation_strategy: ValidationStrategy | str,
     n_folds: int,
     random_state: int | None,
     test_size: float,
@@ -282,7 +282,7 @@ def make_cv(
     A factory of scikit-learn validation objects with an adaptation mechanism for data size.
     Args:
         n_samples: The total number of samples.
-        val_method: The desired strategy
+        validation_strategy: The desired strategy
         (Enum or string: 'k_fold', 'loo', 'train_test_split', 'auto').
         n_folds: The number of folds (used for 'k_fold').
         random_state: The random number generator initializer for reproducibility.
@@ -308,7 +308,7 @@ def make_cv(
         If n_samples < max(4, 2 * n_folds), the 'k_fold' strategy is automatically
         replaced by 'train_test_split' to preserve statistical significance.
     """
-    method = norm_val_method(val_method)
+    method = norm_validation_strategy(validation_strategy)
     # Validate the repeat count at the single extension point (a non-positive
     # or non-integer value is rejected for every caller). The 'loo' +
     # repeats check is NOT applied here: with 'auto' the actual method is
@@ -514,12 +514,12 @@ def iter_splits(
         ValidationError: On a critical error during validation object initialization.
         ValueError: If ``n_repeats`` is not a positive integer.
     """
-    method_str = norm_val_method(method)
+    method_str = norm_validation_strategy(method)
     _validate_split_inputs(X, y)
     n_features = X.shape[1] if method_str == "auto" else None
     final_method, cv, decision = make_cv(
         len(X),
-        val_method=method_str,
+        validation_strategy=method_str,
         n_folds=n_folds,
         random_state=random_state,
         test_size=test_size,

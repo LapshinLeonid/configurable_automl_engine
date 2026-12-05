@@ -483,16 +483,16 @@ def _resolve_validation_settings(
     Raises:
         RuntimeError: If ``k_fold`` is resolved without a cross-validator.
     """
-    val_method_eff, cv_obj, auto_decision = make_cv(
+    validation_strategy_eff, cv_obj, auto_decision = make_cv(
         n_samples=len(X),
-        val_method=cfg.general.validation_strategy,
+        validation_strategy=cfg.general.validation_strategy,
         n_folds=cfg.general.n_folds,
         random_state=random_state,
         test_size=0.2,
         n_features=X.shape[1],
     )
-    resolved_validation = ValidationStrategy(val_method_eff)
-    if val_method_eff == "k_fold":
+    resolved_validation = ValidationStrategy(validation_strategy_eff)
+    if validation_strategy_eff == "k_fold":
         if cv_obj is None:
             raise RuntimeError(
                 "k_fold validation requires a configured cross-validator."
@@ -500,7 +500,7 @@ def _resolve_validation_settings(
         resolved_n_folds = int(cv_obj.get_n_splits())
     else:
         resolved_n_folds = cfg.general.n_folds
-    if val_method_eff == "train_test_split" and auto_decision is not None:
+    if validation_strategy_eff == "train_test_split" and auto_decision is not None:
         resolved_test_size: float | int = int(auto_decision["test_size"])
     else:
         resolved_test_size = 0.2

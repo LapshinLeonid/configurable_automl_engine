@@ -678,16 +678,12 @@ def testbuild_search_space_other_algorithms_unaffected(tmp_path: Path, monkeypat
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Legacy-name remap in build_search_space (n_iter → max_iter for ARD)
+# ARD default space and user overrides in build_search_space
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def testbuild_search_space_remaps_ard_default_n_iter():
-    """The default ARDRegression space exposes max_iter (not the legacy n_iter).
-
-    The default space itself uses the modern name, so a per-trial remap ---
-    and its repeated "Remapped ..." DEBUG log line --- is not needed.
-    """
+def testbuild_search_space_ard_default_uses_max_iter():
+    """The default ARDRegression space exposes max_iter (not the legacy n_iter)."""
     space = build_search_space("ardregression", None)
     assert "max_iter" in space
     assert "n_iter" not in space
@@ -695,20 +691,19 @@ def testbuild_search_space_remaps_ard_default_n_iter():
     assert space["max_iter"].high == 1000
 
 
-def testbuild_search_space_remaps_ard_user_legacy_n_iter():
-    """A user override with the legacy n_iter key is remapped once."""
+def testbuild_search_space_ard_user_legacy_n_iter_not_remapped():
+    """A user override with the legacy n_iter key is passed through unchanged."""
     space = build_search_space(
         "ardregression",
         {"n_iter": SearchSpaceEntry.model_validate([50, 500, "int", 50])},
     )
-    assert "max_iter" in space
-    assert "n_iter" not in space
-    assert space["max_iter"].low == 50
-    assert space["max_iter"].high == 500
+    assert "n_iter" in space
+    assert space["max_iter"].low == 100
+    assert space["max_iter"].high == 1000
 
 
-def testbuild_search_space_other_algos_not_remapped():
-    """Algorithms without legacy mappings keep their keys untouched."""
+def testbuild_search_space_other_algos_unchanged():
+    """Other algorithms keep their user keys untouched."""
     space = build_search_space("elasticnet", {"alpha": [1e-4, 1.0]})
     assert "alpha" in space
     assert "max_iter" not in space

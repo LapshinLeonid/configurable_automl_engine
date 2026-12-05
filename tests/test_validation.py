@@ -23,15 +23,15 @@ def _dummy_data(n=100):
     return X, y
 
 
-# --- Tests for make_cv and norm_val_method (Target: 100% Coverage) ---
+# --- Tests for make_cv and norm_validation_strategy (Target: 100% Coverage) ---
 
 
-def test_norm_val_method_enum():
+def test_norm_validation_strategy_enum():
     """Lines 41-42 coverage: passing a ValidationStrategy (Enum)."""
     # Test via direct reference to the strategy
     method_name, _, _ = make_cv(
         100,
-        val_method=ValidationStrategy.k_fold,
+        validation_strategy=ValidationStrategy.k_fold,
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -45,21 +45,21 @@ def test_make_cv_loo_error():
     Fixed: match corresponds to the text 'at least 2 samples'.
     """
     with pytest.raises(InvalidDataError, match="at least 2 samples"):
-        make_cv(1, val_method="loo", n_folds=5, random_state=42, test_size=0.2)
+        make_cv(1, validation_strategy="loo", n_folds=5, random_state=42, test_size=0.2)
 
 
 def test_make_cv_kfold_fallback():
     """Coverage of the fallback branches: when there is too little data for KFold."""
     # Case 1: n_samples < 4 (even if n_folds is small)
     method_name, cv, _ = make_cv(
-        3, val_method="k_fold", n_folds=2, random_state=42, test_size=0.2
+        3, validation_strategy="k_fold", n_folds=2, random_state=42, test_size=0.2
     )
     assert method_name == "train_test_split"
     assert cv is None
 
     # Case 2: n_samples < 2 * n_folds (e.g. 5 < 2*3)
     method_name2, cv2, _ = make_cv(
-        5, val_method="k_fold", n_folds=3, random_state=42, test_size=0.2
+        5, validation_strategy="k_fold", n_folds=3, random_state=42, test_size=0.2
     )
     assert method_name2 == "train_test_split"
     assert cv2 is None
@@ -68,7 +68,7 @@ def test_make_cv_kfold_fallback():
 def test_make_cv_loo_success():
     """Coverage of successful LOO creation."""
     method_name, cv, _ = make_cv(
-        10, val_method="loo", n_folds=5, random_state=42, test_size=0.2
+        10, validation_strategy="loo", n_folds=5, random_state=42, test_size=0.2
     )
     assert method_name == "loo"
     assert isinstance(cv, LeaveOneOut)
@@ -115,7 +115,7 @@ def test_make_cv_invalid_string():
     """
     with pytest.raises(ValueError, match="Unknown validation method"):
         make_cv(
-            100, val_method="not_a_strategy", n_folds=5, random_state=42, test_size=0.2
+            100, validation_strategy="not_a_strategy", n_folds=5, random_state=42, test_size=0.2
         )
 
 
@@ -153,7 +153,7 @@ def test_make_cv_train_test_split_branch():
     """
     method_name, cv_obj, _ = make_cv(
         n_samples=100,
-        val_method="train_test_split",
+        validation_strategy="train_test_split",
         n_folds=5,
         random_state=42,
         test_size=0.2,

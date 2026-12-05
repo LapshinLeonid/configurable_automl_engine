@@ -6,14 +6,12 @@ from sklearn.linear_model import ARDRegression, ElasticNet
 from sklearn.svm import SVR
 
 from configurable_automl_engine.models import (
-    LEGACY_PARAM_MAPPINGS,
     _get_constructor_param_info,
     _get_factory,
     clean_hyperparameters,
     create_model,
     get_allowed_hyperparameters,
     get_param_numeric_type,
-    remap_legacy_param_names,
 )
 
 
@@ -78,19 +76,12 @@ def test_get_constructor_param_info_self_only():
     assert accepted == frozenset()
 
 
-def test_legacy_param_mappings_contains_ard():
-    """LEGACY_PARAM_MAPPINGS has the expected entry for ardregression."""
-    assert "ardregression" in LEGACY_PARAM_MAPPINGS
-    assert LEGACY_PARAM_MAPPINGS["ardregression"]["n_iter"] == "max_iter"
-
-
-def test_clean_hyperparameters_remapping():
-    """clean_hyperparameters remaps n_iter -> max_iter for ARDRegression."""
+def test_clean_hyperparameters_drops_legacy_n_iter():
+    """The legacy n_iter is not remapped: it is an unknown ARD parameter."""
     raw = {"n_iter": 500, "tol": 1e-4}
     cleaned = clean_hyperparameters("ardregression", ARDRegression, raw)
-    assert "max_iter" in cleaned
-    assert cleaned["max_iter"] == 500
     assert "n_iter" not in cleaned
+    assert "max_iter" not in cleaned
     assert cleaned["tol"] == 1e-4
 
 
@@ -102,36 +93,16 @@ def test_clean_hyperparameters_drops_unknown_params():
     assert "totally_fake_param" not in cleaned
 
 
-def test_clean_hyperparameters_remapped_key_kept_if_valid():
-    """If the remapped key IS valid for the target class, it is kept."""
-    raw = {"n_iter": 500}
-    # ElasticNet DOES accept max_iter
-    cleaned = clean_hyperparameters("ardregression", ElasticNet, raw)
-    assert "max_iter" in cleaned
-    assert cleaned["max_iter"] == 500
-
-
 def test_clean_hyperparameters_empty_dict():
     """An empty hyperparams dict returns an empty dict."""
     cleaned = clean_hyperparameters("elasticnet", ElasticNet, {})
     assert cleaned == {}
 
 
-def test_clean_hyperparameters_no_remapping_for_other_algo():
-    """non-ard algo does not trigger remapping."""
-    raw = {"n_iter": 500, "alpha": 1.0}
-    cleaned = clean_hyperparameters("elasticnet", ElasticNet, raw)
-    # n_iter is not a valid ElasticNet param -> dropped, not remapped
-    assert "n_iter" not in cleaned
-    assert "alpha" in cleaned
-
-
-def test_create_model_ard_with_legacy_n_iter():
-    """ARDRegression can be created with legacy 'n_iter' param."""
-    model = create_model("ardregression", n_iter=300, tol=1e-4)
-    assert isinstance(model, ARDRegression)
-    # The clean function should have remapped n_iter -> max_iter
-    assert model.max_iter == 300
+def test_create_model_ard_rejects_legacy_n_iter():
+    """The legacy 'n_iter' param is an unknown ARD hyperparameter."""
+    with pytest.raises(ValueError, match="unknown hyperparameters"):
+        create_model("ardregression", n_iter=12345, tol=1e-4)
 
 
 def test_create_model_svr_default_max_iter():
@@ -182,12 +153,12 @@ def test_create_model_isotonic_invalid_out_of_bounds_rejected():
         create_model("isotonic_regression", out_of_bounds="clamp")
 
 
-def test_clean_hyperparameters_logs_remapped(caplog):
-    """clean_hyperparameters logs at DEBUG level when remapping."""
+def test_clean_hyperparameters_logs_legacy_n_iter_dropped(caplog):
+    """clean_hyperparameters logs the legacy n_iter as a dropped param."""
     with caplog.at_level(logging.DEBUG, logger="configurable_automl_engine.models"):
         raw = {"n_iter": 500, "tol": 1e-4}
         clean_hyperparameters("ardregression", ARDRegression, raw)
-    assert any("Remapped" in record.message for record in caplog.records)
+    assert any("Dropped" in record.message for record in caplog.records)
 
 
 def test_clean_hyperparameters_logs_dropped(caplog):
@@ -196,44 +167,6 @@ def test_clean_hyperparameters_logs_dropped(caplog):
         raw = {"alpha": 1.0, "fake_param": 99}
         clean_hyperparameters("elasticnet", ElasticNet, raw)
     assert any("Dropped" in record.message for record in caplog.records)
-
-
-def test_remap_legacy_param_names_renames_ard_n_iter():
-    """remap_legacy_param_names turns n_iter into max_iter for ardregression."""
-    raw = {"n_iter": 500, "tol": 1e-4}
-    remapped = remap_legacy_param_names("ardregression", raw)
-    assert remapped == {"max_iter": 500, "tol": 1e-4}
-    # The input dict is not mutated.
-    assert raw == {"n_iter": 500, "tol": 1e-4}
-
-
-def test_remap_legacy_param_names_case_insensitive():
-    """The algorithm name is matched case-insensitively for the remap."""
-    raw = {"n_iter": 300}
-    assert remap_legacy_param_names("ARDRegression", raw) == {"max_iter": 300}
-
-
-def test_remap_legacy_param_names_alias_not_resolved():
-    """Short aliases are not supported: 'ard' gets no legacy remap."""
-    raw = {"n_iter": 300}
-    assert remap_legacy_param_names("ard", raw) == {"n_iter": 300}
-
-
-def test_remap_legacy_param_names_modern_key_wins():
-    """If both n_iter and max_iter are present, the modern name wins."""
-    raw = {"n_iter": 300, "max_iter": 900}
-    assert remap_legacy_param_names("ardregression", raw) == {"max_iter": 900}
-
-
-def test_remap_legacy_param_names_other_algo_unchanged():
-    """Algorithms without legacy mappings are copied unchanged."""
-    raw = {"alpha": 1.0, "max_iter": 500}
-    assert remap_legacy_param_names("elasticnet", raw) == raw
-
-
-def test_remap_legacy_param_names_empty():
-    """An empty dict stays empty."""
-    assert remap_legacy_param_names("ardregression", {}) == {}
 
 
 def test_create_model_invalid_type():
@@ -372,11 +305,11 @@ def test_get_allowed_hyperparameters_nondefault_params_included():
     assert "alpha" in gpr_allowed
 
 
-def test_get_allowed_hyperparameters_legacy_names_included():
-    """Legacy names from LEGACY_PARAM_MAPPINGS count as allowed."""
+def test_get_allowed_hyperparameters_legacy_names_excluded():
+    """The legacy n_iter is not an allowed ARDRegression hyperparameter."""
     allowed = get_allowed_hyperparameters("ardregression")
     assert "max_iter" in allowed
-    assert "n_iter" in allowed  # remapped to max_iter
+    assert "n_iter" not in allowed
 
 
 def test_get_allowed_hyperparameters_isotonic_feature_index_included():

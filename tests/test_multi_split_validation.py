@@ -31,7 +31,7 @@ from configurable_automl_engine.validation import (
     aggregate_split_scores,
     iter_splits,
     make_cv,
-    norm_val_method,
+    norm_validation_strategy,
     repeat_index_of,
     repeated_seed,
     resolved_n_repeats,
@@ -289,7 +289,7 @@ def test_n_repeats_zero_is_an_error_not_runtime_crash() -> None:
 
 def test_make_cv_accepts_n_repeats_and_normalizes() -> None:
     method, cv, _ = make_cv(
-        100, val_method="k_fold", n_folds=5, random_state=42, test_size=0.2, n_repeats=3
+        100, validation_strategy="k_fold", n_folds=5, random_state=42, test_size=0.2, n_repeats=3
     )
     assert method == "k_fold"
     assert cv is not None
@@ -299,7 +299,7 @@ def test_make_cv_n_repeats_negative_rejected() -> None:
     with pytest.raises(ValueError, match="n_repeats must be >= 1"):
         make_cv(
             100,
-            val_method="k_fold",
+            validation_strategy="k_fold",
             n_folds=5,
             random_state=42,
             test_size=0.2,
@@ -533,13 +533,13 @@ def test_loo_repeats_effectively_single(caplog: pytest.LogCaptureFixture) -> Non
     assert any("IGNORED" in record.message for record in caplog.records)
 
 
-def test_norm_val_method_unaffected_by_multi_split() -> None:
-    assert norm_val_method("k_fold") == "k_fold"
+def test_norm_validation_strategy_unaffected_by_multi_split() -> None:
+    assert norm_validation_strategy("k_fold") == "k_fold"
     assert (
-        norm_val_method("repeated") == "repeated"
+        norm_validation_strategy("repeated") == "repeated"
     )  # not a strategy: make_cv rejects it
     with pytest.raises(ValueError, match="Unknown validation method"):
-        make_cv(100, val_method="repeated", n_folds=5, random_state=42, test_size=0.2)
+        make_cv(100, validation_strategy="repeated", n_folds=5, random_state=42, test_size=0.2)
 
 
 # ─────────────── review fixes: resolved-method guard & seeds ───────────── #

@@ -38,6 +38,7 @@ from configurable_automl_engine.common.definitions import (
     RunStepStatus,
     SerializationFormat,
 )
+from tests.trainer_factory import make_trainer
 from configurable_automl_engine.experiment.ensemble import (
     EnsembleMember,
     EnsembleModel,

@@ -398,7 +398,7 @@ def _effective_validation_method(
     try:
         effective_method, _, _ = _val.make_cv(
             n_samples,
-            val_method=method,
+            validation_strategy=method,
             n_folds=n_folds,
             random_state=random_state,
             test_size=test_size,

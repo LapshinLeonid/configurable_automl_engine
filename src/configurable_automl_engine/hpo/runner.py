@@ -54,7 +54,7 @@ from configurable_automl_engine.models import (
     resolve_algorithm_name,
 )
 from configurable_automl_engine.preprocessing import validate_target_for_transform
-from configurable_automl_engine.validation import make_cv, norm_val_method
+from configurable_automl_engine.validation import make_cv, norm_validation_strategy
 
 from .evaluation import (
     FoldScoringSettings,
@@ -935,7 +935,7 @@ def plan_validation(X: Frame, y: TargetInput, request: HpoRequest) -> Validation
     )
     method, cv_obj, auto_decision = make_cv(
         n_samples,
-        val_method=request.validation_strategy,
+        validation_strategy=request.validation_strategy,
         n_folds=request.n_folds,
         random_state=request.random_state,
         test_size=request.train_test_split_test_size,
@@ -956,7 +956,7 @@ def plan_validation(X: Frame, y: TargetInput, request: HpoRequest) -> Validation
     # decision is passed to iter_splits so that the test size is not
     # recomputed and cannot diverge between n_samples_eff and the actual
     # split.
-    resolved_via_auto = norm_val_method(request.validation_strategy) == "auto"
+    resolved_via_auto = norm_validation_strategy(request.validation_strategy) == "auto"
     if method == "train_test_split" and resolved_via_auto and auto_decision is not None:
         split_test_size: float | int = int(auto_decision["test_size"])
     else:

@@ -243,7 +243,7 @@ def test_choose_kfold_high_variance_warning():
 def test_make_cv_auto_kfold():
     method, cv, _ = make_cv(
         100,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -257,7 +257,7 @@ def test_make_cv_auto_kfold():
 def test_make_cv_auto_enum():
     method, cv, _ = make_cv(
         100,
-        val_method=ValidationStrategy.auto,
+        validation_strategy=ValidationStrategy.auto,
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -270,7 +270,7 @@ def test_make_cv_auto_enum():
 def test_make_cv_auto_loo():
     method, cv, _ = make_cv(
         10,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -283,7 +283,7 @@ def test_make_cv_auto_loo():
 def test_make_cv_auto_relabel_loo():
     method, cv, _ = make_cv(
         5,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -297,7 +297,7 @@ def test_make_cv_auto_mid_size_kfold():
     """auto on mid-size data resolves to a fixed 5-fold KFold."""
     method, cv, decision = make_cv(
         1000,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -313,7 +313,7 @@ def test_make_cv_auto_train_test_split():
     """auto on large samples (N >= 50000) resolves to a train/test split."""
     method, cv, _ = make_cv(
         50000,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -327,7 +327,7 @@ def test_make_cv_auto_kfold_with_warning():
     """auto resolving to k-fold with the low-confidence warning."""
     method, cv, decision = make_cv(
         31,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -344,7 +344,7 @@ def test_make_cv_auto_fixed_kfold_motivating_case():
     """auto on 24x2 resolves to a 4-fold KFold (fixed k-fold branch)."""
     method, cv, decision = make_cv(
         24,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -367,7 +367,7 @@ def test_make_cv_auto_high_dimensional_warning():
     """auto resolving to high-dimensional train-test split with warning."""
     method, cv, _ = make_cv(
         60000,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -381,7 +381,7 @@ def test_make_cv_auto_fallback_no_p():
     """auto without n_features safely falls back to k_fold."""
     method, cv, _ = make_cv(
         100,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -394,7 +394,7 @@ def test_make_cv_auto_fallback_no_p_small_sample():
     """auto fallback to k_fold then to train_test_split when N too small."""
     method, cv, _ = make_cv(
         3,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -410,7 +410,7 @@ def test_make_cv_auto_invalid_n():
     with pytest.raises(validation_module.InvalidDataError, match="N < 2"):
         make_cv(
             1,
-            val_method="auto",
+            validation_strategy="auto",
             n_folds=5,
             random_state=42,
             test_size=0.2,
@@ -422,7 +422,7 @@ def test_make_cv_auto_invalid_p_fallback():
     """auto with non-positive P safely falls back to k_fold."""
     method, cv, _ = make_cv(
         100,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -504,7 +504,7 @@ def test_iter_splits_auto_train_test_split_dynamic_test_size(monkeypatch):
     }
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples, *, validation_strategy, n_folds, random_state, test_size, n_features=None, n_repeats=None
     ):
         return "train_test_split", None, fake_decision
 
@@ -567,7 +567,7 @@ def test_get_effective_train_size_auto_fallback_small_sample_no_p():
     # make_cv resolves the same inputs to train_test_split (consistency).
     method, cv, decision = make_cv(
         3,
-        val_method="auto",
+        validation_strategy="auto",
         n_folds=5,
         random_state=42,
         test_size=0.2,
@@ -620,7 +620,7 @@ def test_tuner_passes_n_features_for_auto(monkeypatch):
     captured_eff = {}
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples, *, validation_strategy, n_folds, random_state, test_size, n_features=None, n_repeats=None
     ):
         captured_cv["n_features"] = n_features
         captured_cv["n_samples"] = n_samples
@@ -684,7 +684,7 @@ def test_tuner_auto_train_test_split_uses_resolved_test_size(monkeypatch):
     captured = {}
 
     def fake_make_cv(
-        n_samples, *, val_method, n_folds, random_state, test_size, n_features=None, n_repeats=None
+        n_samples, *, validation_strategy, n_folds, random_state, test_size, n_features=None, n_repeats=None
     ):
         # auto resolves to train_test_split; expose the resolved decision.
         return (

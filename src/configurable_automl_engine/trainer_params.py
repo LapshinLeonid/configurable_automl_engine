@@ -23,7 +23,7 @@ from configurable_automl_engine.preprocessing_presets import PreprocessingOverri
 from configurable_automl_engine.validation import (
     SUPPORTED_SPLIT_AGGREGATIONS,
     SUPPORTED_VALIDATION_METHODS,
-    norm_val_method,
+    norm_validation_strategy,
 )
 
 from .common.definitions import SerializationFormat, TargetTransform, ValidationStrategy
@@ -196,7 +196,7 @@ def _validate_validation_strategy(
     validation.SUPPORTED_VALIDATION_METHODS — the single extension point of
     the strategy interface: adding a new strategy (e.g., TimeSeriesSplit)
     does not require changes here."""
-    normalized_strategy = norm_val_method(validation_strategy)
+    normalized_strategy = norm_validation_strategy(validation_strategy)
     if normalized_strategy not in SUPPORTED_VALIDATION_METHODS:
         raise TrainingError(
             f"Unknown validation_strategy: {validation_strategy!r}. "

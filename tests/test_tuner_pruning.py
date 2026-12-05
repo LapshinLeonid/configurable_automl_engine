@@ -2176,7 +2176,7 @@ def test_optimize_auto_kfold_pruning_passes_resolved_k():
     def fake_make_cv(
         n_samples,
         *,
-        val_method,
+        validation_strategy,
         n_folds,
         random_state,
         test_size,
@@ -2407,7 +2407,7 @@ def test_optimize_auto_kfold_low_confidence_k2():
     def fake_make_cv(
         n_samples,
         *,
-        val_method,
+        validation_strategy,
         n_folds,
         random_state,
         test_size,
@@ -2569,7 +2569,7 @@ def test_optimize_auto_train_test_split_pruning_not_applied(caplog):
     def fake_make_cv(
         n_samples,
         *,
-        val_method,
+        validation_strategy,
         n_folds,
         random_state,
         test_size,

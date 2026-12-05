@@ -9,7 +9,7 @@ from sklearn.model_selection import KFold, LeaveOneOut
 
 # Fixed imports
 from configurable_automl_engine.common.definitions import ValidationStrategy
-from configurable_automl_engine.validation import norm_val_method
+from configurable_automl_engine.validation import norm_validation_strategy
 from optuna.trial import Trial
 from typing import Any, Callable
 
@@ -20,13 +20,13 @@ def _objective(
     X,
     y,
     *,
-    val_method: str | ValidationStrategy,
+    validation_strategy: str | ValidationStrategy,
     n_folds: int,
     model_factory: Callable[[Trial], Any],
     random_state: int | None = 42,
 ) -> float:
     """Objective function "accuracy" for an external unit test."""
-    method = norm_val_method(val_method)
+    method = norm_validation_strategy(validation_strategy)
 
     if method == "train_test_split":
         clf = model_factory(trial)
@@ -39,7 +39,7 @@ def _objective(
         cv = LeaveOneOut()
     else:
         raise ValueError(
-            "val_method must be 'train_test_split', 'k_fold' or 'loo'"
+            "validation_strategy must be 'train_test_split', 'k_fold' or 'loo'"
         )
 
     scores: list[float] = []
@@ -74,7 +74,7 @@ def test_objective_mean_equals_accuracy():
         trial=optuna.trial.FixedTrial({}),
         X=X,
         y=y,
-        val_method="train_test_split",
+        validation_strategy="train_test_split",
         n_folds=1,
         model_factory=factory,
     )

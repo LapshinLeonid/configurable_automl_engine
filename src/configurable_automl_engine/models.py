@@ -166,14 +166,6 @@ def requires_dense_input(algorithm: str) -> bool:
 
 
 # ----------------------------------------------------------------------------- #
-#                  Parameter-name mappings (API drift)                         #
-# ----------------------------------------------------------------------------- #
-LEGACY_PARAM_MAPPINGS: dict[str, dict[str, str]] = {
-    # ARDRegression: sklearn 1.2+ uses `max_iter` instead of `n_iter`
-    "ardregression": {"n_iter": "max_iter"},
-}
-
-# ----------------------------------------------------------------------------- #
 #                  Signature introspection (cached)                             #
 # ----------------------------------------------------------------------------- #
 
@@ -398,13 +390,11 @@ def clean_hyperparameters(
     estimator_cls: type,
     hyperparams: Params,
 ) -> Params:
-    """Filter and remap hyperparameters to match the estimator constructor.
+    """Filter hyperparameters to match the estimator constructor.
 
-    1. **Remap** the names listed in :data:`LEGACY_PARAM_MAPPINGS` (e.g.
-       ``n_iter`` → ``max_iter`` for ARDRegression).
-    2. **Drop** keys that are not accepted by the constructor, unless the
+    1. **Drop** keys that are not accepted by the constructor, unless the
        constructor accepts ``**kwargs``.
-    3. **Log** every remap and drop at DEBUG level.
+    2. **Log** every drop at DEBUG level.
 
     Args:
         algo_key: Normalised algorithm key (e.g. ``"ardregression"``).
@@ -415,70 +405,16 @@ def clean_hyperparameters(
         A clean dict containing only valid constructor kwargs.
     """
     accepted_params, accepts_var_kwargs = _get_constructor_param_info(estimator_cls)
-    mappings = LEGACY_PARAM_MAPPINGS.get(algo_key, {})
     cleaned: Params = {}
 
     for key, value in hyperparams.items():
-        # 1. Remap the mapped keys
-        if key in mappings:
-            new_key = mappings[key]
-            if new_key not in hyperparams and (
-                new_key in accepted_params or accepts_var_kwargs
-            ):
-                cleaned[new_key] = value
-                logger.debug("Remapped '%s' -> '%s' for %s", key, new_key, algo_key)
-            continue
-
-        # 2. Keep valid keys; drop unknown ones
+        # Keep valid keys; drop unknown ones
         if key in accepted_params or accepts_var_kwargs:
             cleaned[key] = value
         else:
             logger.debug("Dropped unknown param '%s' for %s", key, algo_key)
 
     return cleaned
-
-
-def remap_legacy_param_names(algo_key: str, hyperparams: Params) -> Params:
-    """Remap the names from ``LEGACY_PARAM_MAPPINGS``, once before the Optuna loop.
-
-    Renames the keys listed in :data:`LEGACY_PARAM_MAPPINGS` (e.g. ``n_iter`` →
-    ``max_iter`` for ARDRegression) in a search-space / parameter dict.
-    Unlike :func:`clean_hyperparameters`, which runs on every model
-    instantiation and logs every remap, this function normalizes the names a
-    single time while the search space is being prepared — otherwise an Optuna
-    sweep of ~100 trials would emit ~100 identical "Remapped ..." DEBUG lines.
-
-    If both the mapped and the current name are present, the mapped key is
-    dropped (the current name wins), matching the priority used by
-    :func:`clean_hyperparameters`.
-
-    Args:
-        algo_key: Algorithm name (e.g. ``'ardregression'``).
-        hyperparams: Parameter dict whose keys are hyperparameter names; the
-            values are passed through unchanged (``SearchSpaceEntry`` objects,
-            raw values, etc.).
-
-    Returns:
-        A new dict with the mapped keys renamed to their current equivalents.
-        The input dict is not mutated.
-    """
-    resolved = resolve_algorithm_name(algo_key)
-    mappings = LEGACY_PARAM_MAPPINGS.get(resolved, {})
-    if not mappings:
-        return dict(hyperparams)
-
-    remapped: Params = {}
-    for key, value in hyperparams.items():
-        if key in mappings:
-            new_key = mappings[key]
-            # The current name wins: if it is already present, keep it and
-            # drop the mapped key (same priority as clean_hyperparameters).
-            if new_key in hyperparams:
-                continue
-            remapped[new_key] = value
-        else:
-            remapped[key] = value
-    return remapped
 
 
 @lru_cache(maxsize=128)
@@ -542,9 +478,7 @@ def get_allowed_hyperparameters(algo_key: str) -> frozenset[str] | None:
     derived from the estimator constructor signature (same criterion as
     :func:`clean_hyperparameters`), falling back to an overridden
     ``get_params(deep=False)`` when the signature cannot be introspected and
-    the fallback exposes additional names, plus the mapped parameter names
-    from :data:`LEGACY_PARAM_MAPPINGS` that would be remapped to an accepted
-    constructor parameter. Tuner-level data-adapter hints are added as
+    the fallback exposes additional names. Tuner-level data-adapter hints are added as
     documented exceptions: ``kernel_type`` for
     ``gaussian_process_regression``, ``feature_index`` for
     ``isotonic_regression``.
@@ -587,9 +521,6 @@ def get_allowed_hyperparameters(algo_key: str) -> frozenset[str] | None:
         return None
 
     allowed = set(accepted_params)
-    for legacy, target in LEGACY_PARAM_MAPPINGS.get(resolved, {}).items():
-        if target in accepted_params:
-            allowed.add(legacy)
     # The kernel family selector of GaussianProcessRegressor: a
     # tuner-level hint translated to a concrete kernel by
     # ``create_model`` (not a constructor parameter).
@@ -798,7 +729,7 @@ def create_model(
     if apply_defaults is not None:
         hyperparams = apply_defaults(hyperparams)
 
-    # Clean / remap hyperparameters before instantiation
+    # Clean hyperparameters before instantiation
     hyperparams = clean_hyperparameters(algo_key, estimator_cls, hyperparams)
 
     return estimator_cls(**hyperparams)

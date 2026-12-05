@@ -116,10 +116,10 @@ def test_create_model_rejects_unknown_hyperparameters() -> None:
         create_model("ridge", alpha=1.0, totally_fake_param=42)
 
 
-def test_create_model_accepts_legacy_names_and_random_state() -> None:
-    """Legacy names are remapped; ``random_state`` is dropped where unsupported."""
-    model = create_model("ardregression", n_iter=300)
-    assert model.get_params()["max_iter"] == 300
+def test_create_model_rejects_legacy_n_iter_and_drops_random_state() -> None:
+    """The legacy ``n_iter`` is rejected; ``random_state`` is dropped if unsupported."""
+    with pytest.raises(ValueError, match="unknown hyperparameters"):
+        create_model("ardregression", n_iter=300)
     knn = create_model("nearest_neighbors_regression", n_neighbors=3, random_state=1)
     assert "random_state" not in knn.get_params()
 

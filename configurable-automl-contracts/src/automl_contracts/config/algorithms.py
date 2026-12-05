@@ -163,9 +163,8 @@ class AlgoCfg(BaseModel):
         default=None,
         description=(
             "Keys must correspond to the algorithm's allowed hyperparameters: "
-            "the constructor parameters of the sklearn estimator (including legacy "
-            "names from LEGACY_PARAM_MAPPINGS). The source of truth is "
-            "models.get_allowed_hyperparameters."
+            "the constructor parameters of the sklearn estimator. The source of "
+            "truth is models.get_allowed_hyperparameters."
         ),
     )
     preprocessing: PreprocessingOverride | None = Field(

@@ -40,10 +40,7 @@ from configurable_automl_engine.hpo.default_spaces import (
     compute_svr_epsilon_bounds,
     normalize_hyperparameter_entry,
 )
-from configurable_automl_engine.models import (
-    remap_legacy_param_names,
-    resolve_algorithm_name,
-)
+from configurable_automl_engine.models import resolve_algorithm_name
 
 from .plans import PreprocessingPlan, SearchSpacePlan
 from .trial_pipeline import (
@@ -112,11 +109,6 @@ def build_search_space(
     range" (bounds scaled by the spread of ``y``), which
     ``plan_search_space`` injects once the data is known.
 
-    Hyperparameter names mapped in ``LEGACY_PARAM_MAPPINGS`` (e.g.
-    ``n_iter`` → ``max_iter`` for ARDRegression) are remapped ONCE here,
-    before the Optuna loop — not at every model instantiation (which would
-    log an identical "Remapped ..." line for ~100 trials).
-
     The merge is idempotent: merging an already-merged space again changes
     nothing (all ``DEFAULT_SPACES`` keys are already present, and a missing
     SVR ``epsilon`` again means "adaptive").
@@ -138,16 +130,13 @@ def build_search_space(
         if not user_overrides:
             return {}
         # Only the user-listed parameters are searched; everything else
-        # stays at the estimator default. The mapped names are applied once.
-        return remap_legacy_param_names(algo_name, dict(user_overrides))
+        # stays at the estimator default.
+        return dict(user_overrides)
 
     resolved = resolve_algorithm_name(algo_name)
     space: Params = dict(DEFAULT_SPACES.get(resolved, {}))
     if user_overrides:
-        # Apply LEGACY_PARAM_MAPPINGS to the user overrides BEFORE the merge so
-        # that an explicit user value (e.g. ARDRegression n_iter → max_iter) wins
-        # over the system default of the current name.
-        space.update(remap_legacy_param_names(algo_name, dict(user_overrides)))
+        space.update(user_overrides)
 
     # Adaptive epsilon for SVR: the epsilon search bounds are scaled by the
     # y_train spread at runtime (plan_search_space), so the default blind
@@ -158,9 +147,7 @@ def build_search_space(
     if resolved == "svr" and not (user_overrides and "epsilon" in user_overrides):
         space.pop("epsilon", None)
 
-    # Apply LEGACY_PARAM_MAPPINGS once (e.g. ARDRegression n_iter → max_iter)
-    # so that per-trial clean_hyperparameters has nothing to remap/log.
-    return remap_legacy_param_names(algo_name, space)
+    return space
 
 
 # ═════════════════════════════ helper utilities ═════════════════════════════
