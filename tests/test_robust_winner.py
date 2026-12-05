@@ -62,7 +62,11 @@ from configurable_automl_engine.common.metrics import oof_rmse
 from configurable_automl_engine.common.errors import TrainingError
 from configurable_automl_engine.training_engine.sanity_gate import (
     Circuit,
+    DeadFeatureThresholds,
+    DiversityThresholds,
+    GeneralizationGapSettings,
     ModelSanityGate,
+    PermutationSettings,
     SanityCheckResult,
 )
 
@@ -666,9 +670,7 @@ def test_negative_deep_tree_rejected_by_circuit_g():
         y_full=y_full,
         model=tree,
     )
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, generalization_gap_mode="reject"
-    )
+    gate = ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject"), check_diversity=False, check_unique=False)
     res = select_robust_winner(
         {"deep_tree": cand}, pd.DataFrame(X), pd.Series(y), gate, mode="active"
     )
@@ -713,12 +715,7 @@ def test_warn_mode_extra_trees_with_infinite_gap_wins_by_rmse_oof():
             y_full=y_full,
         ),
     }
-    gate = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        generalization_gap_mode="warn",
-    )
+    gate = ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="warn"), check_diversity=False, check_unique=False, check_dead_features=False)
     res = select_robust_winner(
         cands, pd.DataFrame(X), pd.Series(y), gate, mode="active"
     )
@@ -903,8 +900,8 @@ def test_train_finalists_failure_skips_candidate_and_logs_reason(
         "elasticnet": PhaseResult(score=-0.081, params={"alpha": 0.5, "l1_ratio": 0.5}),
     }
 
-    def _fake_fit(algo_name, *args, **kwargs):
-        if algo_name == "elasticnet":
+    def _fake_fit(request, *args, **kwargs):
+        if request.algo_name == "elasticnet":
             raise RuntimeError("boom: fit failed")
         return _FakeTrainer(len(prepared.y))
 

@@ -12,7 +12,10 @@ import os
 
 import pytest
 
-from configurable_automl_engine.training_engine.thread_pool import run_parallel
+from configurable_automl_engine.training_engine.thread_pool import (
+    ParallelTask,
+    run_parallel,
+)
 
 from . import parallel_tasks as tasks
 
@@ -50,13 +53,7 @@ def collected():
 def test_worker_records_reach_the_parent_handlers(method, collected):
     if method not in multiprocessing.get_all_start_methods():
         pytest.skip(f"{method} is not available")
-    pids = run_parallel(
-        tasks.log_records,
-        args_seq=[("a",), ("b",)],
-        mode="processes",
-        max_workers=2,
-        mp_context=method,
-    )
+    pids = run_parallel(ParallelTask(tasks.log_records, args_seq=[("a",), ("b",)]), mode="processes", max_workers=2, mp_context=method)
     assert all(isinstance(p, int) and p != os.getpid() for p in pids)
     messages = sorted(r.getMessage().splitlines()[0] for r in collected.records)
     # INFO and above arrive exactly once per task; DEBUG is below the parent's
@@ -72,5 +69,5 @@ def test_worker_records_reach_the_parent_handlers(method, collected):
 
 def test_handler_level_is_respected(collected):
     collected.setLevel(logging.WARNING)
-    run_parallel(tasks.log_records, args_seq=[("a",)], mode="processes")
+    run_parallel(ParallelTask(tasks.log_records, args_seq=[("a",)]), mode="processes")
     assert sorted(r.levelname for r in collected.records) == ["ERROR", "WARNING"]

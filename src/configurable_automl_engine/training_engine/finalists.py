@@ -40,10 +40,10 @@ if TYPE_CHECKING:
     from configurable_automl_engine.trainer import ModelTrainer
 
 from ..tuner import WORST_SCORE_THRESHOLD
-from .artifact import _build_trainer
+from .artifact import FittedModelSpec, _build_trainer
 from .hpo_phases import _algorithms_as_dict
 from .state import FinalistCandidate, PhaseResult, PreparedData
-from .thread_pool import run_parallel_outcomes
+from .thread_pool import ParallelTask, run_parallel_outcomes
 
 _LOG = logging.getLogger(__name__)
 
@@ -513,22 +513,51 @@ def _family_diversity_topup(
 # --------------------------------------------------------------------------- #
 
 
-def _fit_finalist(
-    algo_name: str,
-    algo_cfg: AlgoCfg,
-    X: pd.DataFrame,
-    y: Series,
-    best_params: dict[str, object],
-    cfg: Config,
-    metric_name_sklearn: str,
-    *,
-    validation_strategy: ValidationStrategy | str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    target_transform: TargetTransform = TargetTransform.none,
-    datetime_expansion: dict[str, list[str]] | None = None,
-) -> ModelTrainer:
+@dataclass(frozen=True, slots=True)
+class FinalistFitRequest:
+    """The inputs of one finalist training on 100% of the data.
+
+    Attributes:
+        algo_name: The algorithm name.
+        algo_cfg: The algorithm configuration.
+        X: The full feature matrix.
+        y: The full target vector.
+        best_params: The best hyperparameters from HPO.
+        cfg: The root config.
+        metric_name_sklearn: The metric name in sklearn semantics.
+        validation_strategy: The resolved validation strategy.
+        n_folds: The number of folds (for 'k_fold').
+        test_size: The hold-out size.
+        random_state: The engine seed (``general.random_state``) for the
+            finalist's splits and model seeds; ``None`` — a non-reproducible
+            fit.
+        target_transform: The target transformation of the ``model`` step
+            (``general.target_transform``): the same transformation the HPO
+            trials trained on, so the finalist — a potential final artifact
+            via ``persist_artifact(pre_trained_trainer=...)`` — matches the
+            search scale.
+        datetime_expansion: The datetime expansion applied upstream
+            (``PreparedData.datetime_expansion``); registered on the trainer
+            BEFORE fit so that the datetime-derived component columns are
+            excluded from winsorization.
+    """
+
+    algo_name: str
+    algo_cfg: AlgoCfg
+    X: pd.DataFrame
+    y: Series
+    best_params: dict[str, object]
+    cfg: Config
+    metric_name_sklearn: str
+    validation_strategy: ValidationStrategy | str
+    n_folds: int
+    test_size: float
+    random_state: int | None
+    target_transform: TargetTransform = TargetTransform.none
+    datetime_expansion: dict[str, list[str]] | None = None
+
+
+def _fit_finalist(request: FinalistFitRequest) -> ModelTrainer:
     """Train a finalist on 100% of the data and return its ``ModelTrainer``.
 
     Performs exactly one training pass (``ModelTrainer.fit``): validation
@@ -537,45 +566,25 @@ def _fit_finalist(
     no duplicated training.
 
     Args:
-        algo_name: The algorithm name.
-        algo_cfg: The algorithm configuration.
-        X: The full feature matrix.
-        y: The full target vector.
-        best_params: The best hyperparameters from HPO.
-        cfg: The root config.
-        metric_name_sklearn: The metric name in sklearn semantics.
-        validation_strategy: The resolved
-            validation strategy.
-        n_folds: The number of folds (for 'k_fold').
-        test_size: The hold-out size.
-        random_state: The engine seed (``general.random_state``)
-            for the finalist's splits and model seeds; ``None`` — a
-            non-reproducible fit.
-        target_transform: The target transformation of the ``model`` step
-            (``general.target_transform``): the same transformation the HPO
-            trials trained on, so the finalist — a potential final artifact
-            via ``persist_artifact(pre_trained_trainer=...)`` — matches the
-            search scale. Default ``TargetTransform.none``.
-        datetime_expansion: The datetime
-            expansion applied upstream (``PreparedData.datetime_expansion``);
-            registered on the trainer BEFORE fit so that the datetime-derived
-            component columns are excluded from winsorization.
+        request: The finalist fit request (see :class:`FinalistFitRequest`).
     """
     trainer = _build_trainer(
-        algo_name,
-        algo_cfg,
-        best_params,
-        cfg,
-        metric_name_sklearn=metric_name_sklearn,
-        validation_strategy=validation_strategy,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=random_state,
-        target_transform=target_transform,
+        FittedModelSpec(
+            algo_name=request.algo_name,
+            algo_cfg=request.algo_cfg,
+            best_params=request.best_params,
+            cfg=request.cfg,
+            metric_name_sklearn=request.metric_name_sklearn,
+            validation_strategy=request.validation_strategy,
+            n_folds=request.n_folds,
+            test_size=request.test_size,
+            random_state=request.random_state,
+            target_transform=request.target_transform,
+        )
     )
-    if datetime_expansion:
-        trainer.register_datetime_expansion(datetime_expansion)
-    trainer.fit(X, y)
+    if request.datetime_expansion:
+        trainer.register_datetime_expansion(request.datetime_expansion)
+    trainer.fit(request.X, request.y)
     return trainer
 
 
@@ -738,19 +747,21 @@ def _train_finalist_worker(
     """
     try:
         trainer = _fit_finalist(
-            spec.algo_name,
-            spec.algo_cfg,
-            X,
-            spec.y,
-            spec.params,
-            spec.cfg,
-            spec.metric_name_sklearn,
-            validation_strategy=spec.validation_strategy,
-            n_folds=spec.n_folds,
-            test_size=spec.test_size,
-            random_state=spec.random_state,
-            target_transform=spec.target_transform,
-            datetime_expansion=spec.datetime_expansion,
+            FinalistFitRequest(
+                algo_name=spec.algo_name,
+                algo_cfg=spec.algo_cfg,
+                X=X,
+                y=spec.y,
+                best_params=spec.params,
+                cfg=spec.cfg,
+                metric_name_sklearn=spec.metric_name_sklearn,
+                validation_strategy=spec.validation_strategy,
+                n_folds=spec.n_folds,
+                test_size=spec.test_size,
+                random_state=spec.random_state,
+                target_transform=spec.target_transform,
+                datetime_expansion=spec.datetime_expansion,
+            )
         )
     except Exception as err:  # noqa: BLE001 — the finalist is excluded
         _LOG.warning(
@@ -857,8 +868,10 @@ def _train_finalists(
         return {}
     if cfg.general.parallel_strategy == "algorithms" and len(specs) > 1:
         outcomes = run_parallel_outcomes(
-            _train_finalist_worker,
-            args_seq=[(spec, prepared.X) for spec in specs],
+            ParallelTask(
+                _train_finalist_worker,
+                args_seq=[(spec, prepared.X) for spec in specs],
+            ),
             max_workers=cfg.general.max_workers,
             mode=cfg.general.parallel_mode,
             # X is transferred through shared memory (or the disk cache)

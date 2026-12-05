@@ -37,7 +37,10 @@ import configurable_automl_engine.training_engine.component as component
 import configurable_automl_engine.training_engine.artifact as artifact_mod
 import configurable_automl_engine.training_engine.data_prep as data_prep_mod
 import configurable_automl_engine.training_engine.hpo_phases as hpo_phases_mod
-from configurable_automl_engine.training_engine.artifact import persist_artifact
+from configurable_automl_engine.training_engine.artifact import (
+    ArtifactLocation,
+    persist_artifact,
+)
 from configurable_automl_engine.training_engine.component import (
     execute_phases,
     train_best_model,
@@ -664,15 +667,7 @@ def test_persist_artifact_basic_result():
     with patch.object(
         artifact_mod, "_fit_and_save", return_value=trainer_mock
     ) as mock_fit:
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=-1.5,
-            final_params={"alpha": 1.0},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=-1.5, final_params={"alpha": 1.0}, model_path_override=None), disqualified_algorithms={})
 
     assert result["algorithm"] == "random_forest"
     # For mae, the "raw" -1.5 is inverted into the natural positive value
@@ -685,26 +680,18 @@ def test_persist_artifact_basic_result():
     assert "sanity_gate" not in result
 
     mock_fit.assert_called_once()
-    kwargs = mock_fit.call_args
-    assert kwargs.kwargs["metric_name_sklearn"] == "mae"
-    assert kwargs.kwargs["validation_strategy"] == ValidationStrategy.train_test_split
-    assert kwargs.kwargs["n_folds"] == 5
-    assert kwargs.kwargs["test_size"] == 0.2
+    spec = mock_fit.call_args.args[0]
+    assert spec.metric_name_sklearn == "mae"
+    assert spec.validation_strategy == ValidationStrategy.train_test_split
+    assert spec.n_folds == 5
+    assert spec.test_size == 0.2
 
 
 def test_persist_artifact_r2_score_not_inverted():
     cfg = Config.model_validate(_cfg_dict(phases=[]))
     prepared = _prepared(metric_user="r2", metric_sklearn="r2")
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.85,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.85, final_params={}, model_path_override=None), disqualified_algorithms={})
     assert result["score"] == 0.85
 
 
@@ -713,15 +700,7 @@ def test_persist_artifact_model_path_override(tmp_path: Path):
     prepared = _prepared()
     override = tmp_path / "custom" / "best.pkl"
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=override,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=override), disqualified_algorithms={})
     assert result["model_path"] == str(override)
 
 
@@ -731,15 +710,7 @@ def test_persist_artifact_adds_disqualified_and_additional_metrics():
     trainer_mock = MagicMock()
     trainer_mock.additional_scores = {"r2": 0.75}
     with patch.object(artifact_mod, "_fit_and_save", return_value=trainer_mock):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={"elasticnet": "bad tuner"},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={"elasticnet": "bad tuner"})
     assert result["disqualified_algorithms"] == {"elasticnet": "bad tuner"}
     assert result["additional_metrics"] == {"r2": 0.75}
 
@@ -749,15 +720,7 @@ def test_persist_artifact_disqualified_copy_is_independent():
     prepared = _prepared()
     disqualified = {"elasticnet": "boom"}
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms=disqualified,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms=disqualified)
     disqualified["elasticnet"] = "changed"
     assert result["disqualified_algorithms"] == {"elasticnet": "boom"}
 
@@ -769,15 +732,7 @@ def test_persist_artifact_propagates_fit_failure():
         artifact_mod, "_fit_and_save", side_effect=RuntimeError("Disk full")
     ):
         with pytest.raises(RuntimeError, match="Disk full"):
-            persist_artifact(
-                cfg=cfg,
-                prepared=prepared,
-                winner_algo="random_forest",
-                final_score=0.9,
-                final_params={},
-                model_path_override=None,
-                disqualified_algorithms={},
-            )
+            persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
 
 def test_persist_artifact_pre_trained_trainer_skips_retraining(tmp_path: Path):
@@ -789,16 +744,7 @@ def test_persist_artifact_pre_trained_trainer_skips_retraining(tmp_path: Path):
     override = tmp_path / "best.pkl"
 
     with patch.object(artifact_mod, "_fit_and_save") as mock_fit:
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=override,
-            disqualified_algorithms={},
-            pre_trained_trainer=trainer_mock,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=override), disqualified_algorithms={}, pre_trained_trainer=trainer_mock)
 
     mock_fit.assert_not_called()  # no retraining of the winner is needed
     trainer_mock.save.assert_called_once_with(override)
@@ -815,15 +761,7 @@ def test_persist_artifact_adds_sanity_gate_sections():
     trainer_mock = MagicMock()
     trainer_mock.additional_scores = {}
     with patch.object(artifact_mod, "_fit_and_save", return_value=trainer_mock):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            sanity_gate_sections={
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, sanity_gate_sections={
                 "gate_select": {
                     "strategy": "sanity_gate",
                     "pool": ["ridge", "elasticnet"],
@@ -833,8 +771,7 @@ def test_persist_artifact_adds_sanity_gate_sections():
                     "winner_rmse_oof": 0.25,
                     "overhead_seconds": 1.25,
                 }
-            },
-        )
+            })
     assert result["sanity_gate"] == {
         "gate_select": {
             "strategy": "sanity_gate",
@@ -853,15 +790,7 @@ def test_persist_artifact_sanity_sections_absent_by_default():
     cfg = Config.model_validate(_cfg_dict(phases=[]))
     prepared = _prepared()
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
     assert "sanity_gate" not in result
     # The removed warn_only keys never appear again.
     for key in (
@@ -877,16 +806,7 @@ def test_persist_artifact_empty_sanity_sections_absent():
     cfg = Config.model_validate(_cfg_dict(phases=[]))
     prepared = _prepared()
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            sanity_gate_sections={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, sanity_gate_sections={})
     assert "sanity_gate" not in result
 
 
@@ -896,16 +816,7 @@ def test_persist_artifact_sanity_sections_copy_is_independent():
     prepared = _prepared()
     sections = {"gate": {"pool": ["ridge"], "disqualified": {}}}
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="random_forest",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            sanity_gate_sections=sections,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="random_forest", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, sanity_gate_sections=sections)
     sections["gate"]["pool"].append("mutated")
     assert result["sanity_gate"] == {"gate": {"pool": ["ridge"], "disqualified": {}}}
 
@@ -948,7 +859,7 @@ def test_train_best_model_orchestrates_steps_in_order():
         patch.object(
             component,
             "persist_artifact",
-            side_effect=lambda **kw: record("persist_artifact", expected_result),
+            side_effect=lambda *a, **kw: record("persist_artifact", expected_result),
         ) as persist_mock,
         # The ExperimentResult assembly is stubbed: this test checks the
         # orchestration order of the legacy dict pipeline only.
@@ -964,7 +875,8 @@ def test_train_best_model_orchestrates_steps_in_order():
         "persist_artifact",
     ]
     persist_kwargs = persist_mock.call_args.kwargs
-    assert persist_kwargs["winner_algo"] == "rf"
+    location = persist_mock.call_args.args[0]
+    assert location.winner_algo == "rf"
     assert persist_kwargs["disqualified_algorithms"] == {}
     assert persist_kwargs["pre_trained_trainer"] is None
     assert persist_kwargs["sanity_gate_sections"] is None
@@ -1028,7 +940,8 @@ def test_train_best_model_passes_context_to_persist():
 
     assert out is expected
     kwargs = mock_persist.call_args.kwargs
-    assert kwargs["winner_algo"] == "ridge"
+    location = mock_persist.call_args.args[0]
+    assert location.winner_algo == "ridge"
     assert kwargs["disqualified_algorithms"] == {"elasticnet": "Circuit A"}
     assert kwargs["pre_trained_trainer"] is trainer
     assert kwargs["sanity_gate_sections"] == {"gate": {"pool": ["ridge"]}}
@@ -1280,14 +1193,6 @@ def test_general_random_state_none_report_and_prepared(caplog):
     ):
         prepared = prepare_dataset(cfg, _df(n_rows=20), "target")
         ctx = execute_phases(cfg, prepared)
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo=ctx.winner_algo or "random_forest",
-            final_score=0.5,
-            final_params={"p": 1},
-            model_path_override="/tmp/seed_report.pkl",
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo=ctx.winner_algo or "random_forest", final_score=0.5, final_params={"p": 1}, model_path_override="/tmp/seed_report.pkl"), disqualified_algorithms={})
 
     assert result["random_state"] is None

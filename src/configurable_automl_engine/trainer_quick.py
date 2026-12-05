@@ -9,6 +9,7 @@ re-exported from there, and ``trainer`` imports this module.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -119,40 +120,15 @@ def _log_training_finished(
     )
 
 
-def run_train_model(
-    trainer_cls: _TrainerFactory,
-    cfg_or_algo: ParamsInput | str,
-    metric_or_testsize: str | float,
-    params_or_metric: ParamsInput | str,
-    X: FrameInput | None = None,
-    y: TargetInput | str | None = None,
-    enable_logging: bool = False,
-    random_state: int | None = 42,
-    log_path: str | Path | None = None,
-    *,
-    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None = None,
-    feature_selection_active: bool | None = None,
-) -> float:
-    """Run the ``train_model`` facade with the given trainer class.
+@dataclass(frozen=True, slots=True)
+class TrainInvocation:
+    """The full input of the ``train_model`` facade.
 
-    ``trainer.train_model`` calls this with ``ModelTrainer`` (passing the
-    class keeps this module independent of ``trainer``, which re-exports the
-    facade). The full argument table lives in API_REFERENCE.md
-    ("train_model(cfg_or_algo, metric_or_testsize, ...)").
+    Groups the facade arguments so that :func:`run_train_model` takes a
+    single object; ``trainer.train_model`` keeps the documented positional
+    signature and builds this object.
 
-    Accepts both a config dict and the positional argument form; returns the
-    metric value computed on held-out data (the same validation method used
-    in ``ModelTrainer.fit()`` — not a train score).
-
-    The feature selection parameters (``feature_selection_cfg`` /
-    ``feature_selection_active``) are keyword-only: in the "config dict"
-    branch, the same-named dict keys take precedence over the explicit
-    arguments. A key present in the config with the value ``None`` is
-    treated as "value not set": in that case, as when the key is absent, the
-    explicit function argument is used (fallback). In the simple API branch,
-    the function arguments are used directly.
-
-    Args:
+    Attributes:
         trainer_cls: The trainer class to instantiate (``ModelTrainer``).
         cfg_or_algo: Configuration dict or algorithm name.
         metric_or_testsize: Metric or test sample size.
@@ -161,117 +137,175 @@ def run_train_model(
         y: Target variable vector.
         enable_logging: Flag enabling logging.
         random_state: Random seed.
-        log_path: Path to the log file. Used only when
-            ``enable_logging`` is True: file logging is initialized with
-            ``setup_logging(logfile=...)`` so the "Training finished" message
-            and the library logs are written to this file. ``None`` — no file
-            is created here and messages go to the already configured handlers
-            (e.g. the console). The file handler is attached once per process:
-            if one is already registered, the first path wins and later
-            ``log_path`` values do not re-route the output. In the "config
-            dict" branch, the ``log_path`` key takes precedence over this
-            argument, except when the key is present with the value ``None`` —
-            then this argument is used (fallback).
-        feature_selection_cfg: Feature selection configuration (method,
-            percentile, min_features, etc.), with the config-key precedence
-            rule above. ``None`` — ``FeatureSelectionCfg()``
-            (mode='disabled').
-        feature_selection_active: Explicit boolean flag of
-            feature selection activity (takes precedence over the mode from
-            ``feature_selection_cfg``), with the config-key precedence rule
-            above. Non-boolean values are rejected by the ``ModelTrainer``
-            constructor (strict typing). ``None`` — the decision is based on
-            the configuration.
+        log_path: Path to the log file (see :func:`run_train_model`).
+        feature_selection_cfg: Feature selection configuration.
+        feature_selection_active: Explicit feature-selection flag.
     """
-    algo: str = ""
-    metric: str = ""
-    hyperparams: Params = {}
-    rs: int | None = random_state
 
+    trainer_cls: _TrainerFactory
+    cfg_or_algo: ParamsInput | str
+    metric_or_testsize: str | float
+    params_or_metric: ParamsInput | str
+    X: FrameInput | None = None
+    y: TargetInput | str | None = None
+    enable_logging: bool = False
+    random_state: int | None = 42
+    log_path: str | Path | None = None
+    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None = None
+    feature_selection_active: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedInvocation:
+    """The facade arguments after the config-dict/simple-API resolution."""
+
+    algo: str
+    metric: str
+    hyperparams: Params
+    random_state: int | None
+    enable_logging: bool
+    log_path: str | Path | None
+    data_os: bool
+    data_os_multiplier: float
+    data_os_algorithm: str
+    feature_selection_cfg: FeatureSelectionCfg | ParamsInput | None
+    feature_selection_active: bool | None
+
+
+def _resolve_config_invocation(
+    cfg: Params, invocation: TrainInvocation
+) -> _ResolvedInvocation:
+    """Resolve the "config dict" branch of the facade arguments.
+
+    Config keys take precedence over the explicit arguments; a key present
+    with the value ``None`` is treated as "value not set" and falls back to
+    the explicit argument (see :class:`TrainInvocation`).
+    """
+    log_path = invocation.log_path
+    if "log_path" in cfg and cfg["log_path"] is not None:
+        log_path = cast(str | Path | None, cfg["log_path"])
     fs_cfg: FeatureSelectionCfg | ParamsInput | None
-    fs_active: bool | None
-
-    # The "config dict" case
-    if isinstance(cfg_or_algo, dict):
-        cfg: Params = cfg_or_algo
-        algo = str(cfg.get("algorithm", ""))
-        metric = str(cfg.get("metric", ""))
-        hyperparams = cast(Params, cfg.get("hyperparams", {}))
-        rs = cast(int | None, cfg.get("random_state", 42))
-        enable_logging = bool(cfg.get("enable_logging", False))
-        # ``log_path`` follows the same precedence rule as
-        # ``feature_selection_cfg``: the config key takes precedence over the
-        # explicit argument, except when the key is present with the value
-        # None ("value not set") — then the explicit argument is used
-        # (fallback).
-        if "log_path" in cfg and cfg["log_path"] is not None:
-            log_path = cast(str | Path | None, cfg["log_path"])
-        data_os = bool(cfg.get("data_oversampling", False))
-        data_os_mult = as_float(cfg.get("data_oversampling_multiplier", 1.0))
-        data_os_alg = str(cfg.get("data_oversampling_algorithm", "random"))
-        # Config keys take precedence over the explicit arguments (similarly to
-        # ``data_oversampling``); a key with the value None is treated as
-        # "value not set" and falls back to the function argument (see docstring).
-        if "feature_selection_cfg" in cfg and cfg["feature_selection_cfg"] is not None:
-            fs_cfg = cast(
-                FeatureSelectionCfg | ParamsInput | None,
-                cfg["feature_selection_cfg"],
-            )
-        else:
-            fs_cfg = feature_selection_cfg
-        if (
-            "feature_selection_active" in cfg
-            and cfg["feature_selection_active"] is not None
-        ):
-            fs_active = cast(bool | None, cfg["feature_selection_active"])
-        else:
-            fs_active = feature_selection_active
+    if "feature_selection_cfg" in cfg and cfg["feature_selection_cfg"] is not None:
+        fs_cfg = cast(
+            FeatureSelectionCfg | ParamsInput | None, cfg["feature_selection_cfg"]
+        )
     else:
-        # Simple API
-        # A None algorithm stays empty here; the type check below raises
-        # "Invalid algorithm" for any non-string/non-dict input.
-        algo = cfg_or_algo if isinstance(cfg_or_algo, str) else ""
-        metric = str(metric_or_testsize)
-        hyperparams = cast(Params, params_or_metric)
-        rs = random_state
-        data_os = False
-        data_os_mult = 1.0
-        data_os_alg = "random"
-        fs_cfg = feature_selection_cfg
-        fs_active = feature_selection_active
+        fs_cfg = invocation.feature_selection_cfg
+    fs_active: bool | None
+    if (
+        "feature_selection_active" in cfg
+        and cfg["feature_selection_active"] is not None
+    ):
+        fs_active = cast(bool | None, cfg["feature_selection_active"])
+    else:
+        fs_active = invocation.feature_selection_active
+    return _ResolvedInvocation(
+        algo=str(cfg.get("algorithm", "")),
+        metric=str(cfg.get("metric", "")),
+        hyperparams=cast(Params, cfg.get("hyperparams", {})),
+        random_state=cast(int | None, cfg.get("random_state", 42)),
+        enable_logging=bool(cfg.get("enable_logging", False)),
+        log_path=log_path,
+        data_os=bool(cfg.get("data_oversampling", False)),
+        data_os_multiplier=as_float(cfg.get("data_oversampling_multiplier", 1.0)),
+        data_os_algorithm=str(cfg.get("data_oversampling_algorithm", "random")),
+        feature_selection_cfg=fs_cfg,
+        feature_selection_active=fs_active,
+    )
+
+
+def _resolve_simple_invocation(invocation: TrainInvocation) -> _ResolvedInvocation:
+    """Resolve the positional "simple API" branch of the facade arguments."""
+    cfg_or_algo = invocation.cfg_or_algo
+    return _ResolvedInvocation(
+        # A None algorithm stays empty here; the type check in
+        # ``run_train_model`` raises "Invalid algorithm" for any
+        # non-string/non-dict input.
+        algo=cfg_or_algo if isinstance(cfg_or_algo, str) else "",
+        metric=str(invocation.metric_or_testsize),
+        hyperparams=cast(Params, invocation.params_or_metric),
+        random_state=invocation.random_state,
+        enable_logging=invocation.enable_logging,
+        log_path=invocation.log_path,
+        data_os=False,
+        data_os_multiplier=1.0,
+        data_os_algorithm="random",
+        feature_selection_cfg=invocation.feature_selection_cfg,
+        feature_selection_active=invocation.feature_selection_active,
+    )
+
+
+def _resolve_invocation(invocation: TrainInvocation) -> _ResolvedInvocation:
+    """Resolve the facade arguments (config dict or simple API)."""
+    cfg_or_algo = invocation.cfg_or_algo
+    if isinstance(cfg_or_algo, dict):
+        return _resolve_config_invocation(cfg_or_algo, invocation)
+    return _resolve_simple_invocation(invocation)
+
+
+def run_train_model(invocation: TrainInvocation) -> float:
+    """Run the ``train_model`` facade with the given trainer class.
+
+    ``trainer.train_model`` calls this with ``ModelTrainer`` (passing the
+    class keeps this module independent of ``trainer``, which re-exports the
+    facade). The full argument table lives in API_REFERENCE.md
+    ("train_model(cfg_or_algo, metric_or_testsize, ...)"); the arguments are
+    grouped into a :class:`TrainInvocation`.
+
+    Accepts both a config dict and the positional argument form; returns the
+    metric value computed on held-out data (the same validation method used
+    in ``ModelTrainer.fit()`` — not a train score).
+
+    The feature selection parameters (``feature_selection_cfg`` /
+    ``feature_selection_active``) follow the config-key precedence rule
+    described in :class:`TrainInvocation`.
+
+    Args:
+        invocation: The grouped facade arguments (see
+            :class:`TrainInvocation`).
+
+    Raises:
+        TrainingError: For an invalid algorithm, missing hyperparameters,
+            or a trainer that returned no score.
+    """
+    resolved = _resolve_invocation(invocation)
+    cfg_or_algo = invocation.cfg_or_algo
 
     # Validate the algorithm
     if not isinstance(cfg_or_algo, (str, dict)):
         raise TrainingError("Invalid algorithm")
-    algo_key = algo.lower()
+    algo_key = resolved.algo.lower()
 
-    if not hyperparams and algo_key not in ["isotonic", "isotonic_regression"]:
+    if not resolved.hyperparams and algo_key not in (
+        "isotonic",
+        "isotonic_regression",
+    ):
         raise TrainingError("Model parameters are not specified")
 
     # Create and train the ModelTrainer
-    trainer = trainer_cls(
+    trainer = invocation.trainer_cls(
         _facade_trainer_settings(
-            algorithm=algo,
-            hyperparams=hyperparams,
-            metric=metric,
-            random_state=rs,
-            data_oversampling=data_os,
-            data_oversampling_multiplier=data_os_mult,
-            data_oversampling_algorithm=data_os_alg,
-            feature_selection_cfg=fs_cfg,
-            feature_selection_active=fs_active,
+            algorithm=resolved.algo,
+            hyperparams=resolved.hyperparams,
+            metric=resolved.metric,
+            random_state=resolved.random_state,
+            data_oversampling=resolved.data_os,
+            data_oversampling_multiplier=resolved.data_os_multiplier,
+            data_oversampling_algorithm=resolved.data_os_algorithm,
+            feature_selection_cfg=resolved.feature_selection_cfg,
+            feature_selection_active=resolved.feature_selection_active,
         )
     )
-    trainer.fit(cast(Frame, X), cast(Target | str, y))
+    trainer.fit(cast(Frame, invocation.X), cast(Target | str, invocation.y))
     val_score = trainer.val_score
     if val_score is None:
         raise TrainingError("Model did not return a metric value")
 
     _log_training_finished(
-        enable_logging=enable_logging,
-        log_path=log_path,
+        enable_logging=resolved.enable_logging,
+        log_path=resolved.log_path,
         algo_key=algo_key,
-        metric=metric,
+        metric=resolved.metric,
         val_score=val_score,
         trainer=trainer,
     )

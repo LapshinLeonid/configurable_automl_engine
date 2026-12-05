@@ -42,6 +42,7 @@ from configurable_automl_engine.training_engine.parallel_executor import (
     force_shutdown,
 )
 from configurable_automl_engine.training_engine.thread_pool import (
+    ParallelTask,
     run_parallel,
     DiskPersistenceManager,
 )
@@ -88,7 +89,7 @@ def failing_task():
 def test_run_parallel_threads_basic():
     """1. Check operation in threads mode."""
     args = [(1, 2), (3, 4), (5, 6)]
-    results = run_parallel(simple_task, args_seq=args, mode="threads")
+    results = run_parallel(ParallelTask(simple_task, args_seq=args), mode="threads")
 
     assert sorted(results) == [3, 7, 11]
 
@@ -97,7 +98,7 @@ def test_run_parallel_processes_cpu_bound():
     """2. Check operation in processes mode."""
     # Use a small number of tasks for the test
     args = [(i,) for i in range(3)]
-    results = run_parallel(cpu_bound_task, args_seq=args, mode="processes")
+    results = run_parallel(ParallelTask(cpu_bound_task, args_seq=args), mode="processes")
 
     assert len(results) == 3
     assert all(isinstance(r, str) for r in results)
@@ -106,7 +107,7 @@ def test_run_parallel_processes_cpu_bound():
 def test_run_parallel_error_propagation(caplog):
     """Updated: check the log on a task error (format 'Task 0 failed')."""
     with caplog.at_level(logging.ERROR):
-        results = run_parallel(failing_task, args_seq=[()], mode="threads")
+        results = run_parallel(ParallelTask(failing_task, args_seq=[()]), mode="threads")
 
     assert results == [None]
     # In the real code: logger.error(f"Task {idx} failed: {e}")
@@ -120,18 +121,14 @@ def test_run_parallel_empty_args():
     def get_one():
         return 1
 
-    results = run_parallel(get_one)
+    results = run_parallel(ParallelTask(get_one))
     assert results == [1]
 
 
 def test_run_parallel_validation_error():
     """Additional: check mismatched argument lengths."""
     with pytest.raises(ValueError, match="must be of equal length"):
-        run_parallel(
-            simple_task,
-            args_seq=[(1,)],
-            kwargs_seq=[{}, {}],  # Different lengths
-        )
+        run_parallel(ParallelTask(simple_task, args_seq=[(1,)], kwargs_seq=[{}, {}]))
 
 
 def test_run_parallel_threads_timeout_ignored_with_warning(caplog):
@@ -143,9 +140,7 @@ def test_run_parallel_threads_timeout_ignored_with_warning(caplog):
     discarded.
     """
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            simple_task, args_seq=[(1, 2), (3, 4)], mode="threads", timeout=0.1
-        )
+        results = run_parallel(ParallelTask(simple_task, args_seq=[(1, 2), (3, 4)]), mode="threads", timeout=0.1)
     assert sorted(results) == [3, 7]
     assert "Timeouts are ignored in threads mode" in caplog.text
 
@@ -153,7 +148,7 @@ def test_run_parallel_threads_timeout_ignored_with_warning(caplog):
 def test_run_parallel_threads_without_timeout_no_warning(caplog):
     """Without timeouts a threads run works and emits no warning."""
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(simple_task, args_seq=[(1, 2)], mode="threads")
+        results = run_parallel(ParallelTask(simple_task, args_seq=[(1, 2)]), mode="threads")
     assert results == [3]
     assert "Timeouts are ignored" not in caplog.text
 
@@ -166,7 +161,7 @@ def test_run_parallel_invalid_algorithm_error_is_not_fatal(caplog):
     """InvalidAlgorithmError — an ordinary task failure: the result is None,
     not an interruption of the whole batch."""
     with caplog.at_level(logging.ERROR):
-        results = run_parallel(raise_invalid, args_seq=[()])
+        results = run_parallel(ParallelTask(raise_invalid, args_seq=[()]))
 
     assert results == [None]
     assert "Task 0 failed" in caplog.text
@@ -185,7 +180,7 @@ def test_run_parallel_keyboard_interrupt_propagates(caplog):
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(KeyboardInterrupt):
-            run_parallel(raise_ki, args_seq=[()])
+            run_parallel(ParallelTask(raise_ki, args_seq=[()]))
 
     # In the updated code the line is: "Interrupted by user"
     assert "Interrupted by user" in caplog.text
@@ -202,7 +197,7 @@ def test_run_parallel_generic_exception_logged_and_returns_none(caplog):
         raise ValueError("boom")
 
     with caplog.at_level(logging.ERROR):
-        results = run_parallel(boom, args_seq=[()])
+        results = run_parallel(ParallelTask(boom, args_seq=[()]))
 
     assert results == [None]
     # In the real code: "Task 0 failed: boom"
@@ -220,7 +215,7 @@ def test_run_parallel_process_pool_init_error_falls_back_to_threads(caplog):
         side_effect=RuntimeError("OS Error"),
     ):
         with caplog.at_level(logging.WARNING):
-            results = run_parallel(simple_task, args_seq=args, mode="processes")
+            results = run_parallel(ParallelTask(simple_task, args_seq=args), mode="processes")
 
     assert results == [11]
     assert "falling back to threads" in caplog.text
@@ -234,7 +229,7 @@ def test_run_parallel_process_pool_missing_attr_propagates(monkeypatch):
     monkeypatch.delattr(parallel_executor, "ProcessPoolExecutor", raising=False)
 
     with pytest.raises(NameError):
-        run_parallel(lambda x: x, args_seq=[(5,)], mode="processes")
+        run_parallel(ParallelTask(lambda x: x, args_seq=[(5,)]), mode="processes")
 
 
 # Helper function for tests
@@ -386,9 +381,7 @@ def test_run_parallel_with_shared_memory():
     # Expected result: (10+20+30) * 1 = 60 and (10+20+30) * 2 = 120
     args = [(df, 1), (df, 2)]
 
-    results = run_parallel(
-        process_df_task, args_seq=args, mode="processes", shared_args_indices=[0]
-    )
+    results = run_parallel(ParallelTask(process_df_task, args_seq=args), mode="processes", shared_args_indices=[0])
 
     assert sorted(results) == [60, 120]
 
@@ -418,12 +411,7 @@ def test_run_parallel_reuses_shm_segment_for_same_df():
         "configurable_automl_engine.training_engine.parallel_transport.SharedDataFrame",
         CountingSharedDataFrame,
     ):
-        results = run_parallel(
-            process_df_task,
-            args_seq=args,
-            mode="processes",
-            shared_args_indices=[0],
-        )
+        results = run_parallel(ParallelTask(process_df_task, args_seq=args), mode="processes", shared_args_indices=[0])
 
     assert sorted(results) == [60 * i for i in range(1, 11)]
     # Only one segment was created for the shared df object
@@ -435,9 +423,7 @@ def test_run_parallel_with_disk_persistence():
     df = pd.DataFrame({"val": [1, 2, 3]})
     args = [(df, 10)]
 
-    results = run_parallel(
-        process_df_task, args_seq=args, mode="processes", disk_args_indices=[0]
-    )
+    results = run_parallel(ParallelTask(process_df_task, args_seq=args), mode="processes", disk_args_indices=[0])
 
     assert results == [60]
 
@@ -452,9 +438,7 @@ def test_run_parallel_shm_cleanup_on_error():
     df = pd.DataFrame({"a": [1]})
 
     # Call and ignore the error (it will be logged as Task Failed)
-    results = run_parallel(
-        failing_df_task, args_seq=[(df,)], mode="processes", shared_args_indices=[0]
-    )
+    results = run_parallel(ParallelTask(failing_df_task, args_seq=[(df,)]), mode="processes", shared_args_indices=[0])
     assert results == [None]
     # If nothing crashed here and no memory leaked (checked manually or with monitoring tools),
     # the finally block executed.
@@ -490,13 +474,7 @@ def test_run_parallel_mixed_shm_and_disk():
     df_disk = pd.DataFrame({"b": [2]})
 
     # 2. Pass the global function
-    results = run_parallel(
-        mixed_task_global,
-        args_seq=[(df_shm, df_disk)],
-        mode="processes",
-        shared_args_indices=[0],
-        disk_args_indices=[1],
-    )
+    results = run_parallel(ParallelTask(mixed_task_global, args_seq=[(df_shm, df_disk)]), mode="processes", shared_args_indices=[0], disk_args_indices=[1])
     assert results == [3]
 
 
@@ -561,12 +539,7 @@ def test_worker_proxy_integration():
     df = pd.DataFrame({"val": [1, 2, 3]})
 
     # 2. Call run_parallel with a function that can be imported
-    results = run_parallel(
-        func=worker_sum_func,  # Pass a regular function instead of a lambda
-        args_seq=[(df,)],
-        mode="processes",
-        shared_args_indices=[0],
-    )
+    results = run_parallel(ParallelTask(worker_sum_func, args_seq=[(df,)]), mode="processes", shared_args_indices=[0])
 
     # 3. Check the result
     assert results is not None, (
@@ -882,12 +855,7 @@ def test_run_parallel_threads_global_timeout_ignored(caplog):
     with a warning, the task runs to completion and returns its result.
     """
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            slow_task,
-            args_seq=[(0.4,)],
-            mode="threads",
-            timeout=0.1,
-        )
+        results = run_parallel(ParallelTask(slow_task, args_seq=[(0.4,)]), mode="threads", timeout=0.1)
     assert results == ["done"]
     assert "Timeouts are ignored in threads mode" in caplog.text
 
@@ -899,13 +867,7 @@ def task_with_kwargs(df, multiplier=1, add=0):
 def test_run_parallel_processes_with_kwargs():
     df = pd.DataFrame({"a": [1, 1]})
     # Pass both args and kwargs
-    results = run_parallel(
-        task_with_kwargs,
-        args_seq=[(df,)],
-        kwargs_seq=[{"multiplier": 2, "add": 5}],
-        mode="processes",
-        shared_args_indices=[0],
-    )
+    results = run_parallel(ParallelTask(task_with_kwargs, args_seq=[(df,)], kwargs_seq=[{"multiplier": 2, "add": 5}]), mode="processes", shared_args_indices=[0])
     assert results == [9]  # (2 * 2) + 5
 
 
@@ -916,13 +878,7 @@ def global_identity_func(x):
 
 def test_run_parallel_duplicate_indices_handling():
     df = pd.DataFrame({"a": [1]})
-    results = run_parallel(
-        global_identity_func,  # Instead of a lambda
-        args_seq=[(df,)],
-        mode="processes",
-        shared_args_indices=[0],
-        disk_args_indices=[0],
-    )
+    results = run_parallel(ParallelTask(global_identity_func, args_seq=[(df,)]), mode="processes", shared_args_indices=[0], disk_args_indices=[0])
     assert results == [1]
 
 
@@ -1103,9 +1059,7 @@ def test_force_shutdown_of_an_already_shut_down_pool():
 
 def test_threads_collects_every_result():
     """Threads mode collects every result in the input order."""
-    results = run_parallel(
-        simple_task, args_seq=[(1, 2), (3, 4), (5, 6)], mode="threads"
-    )
+    results = run_parallel(ParallelTask(simple_task, args_seq=[(1, 2), (3, 4), (5, 6)]), mode="threads")
     assert results == [3, 7, 11]
 
 
@@ -1118,12 +1072,7 @@ def test_run_parallel_threads_task_timeout_ignored(caplog):
     the task runs to completion and returns its result.
     """
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            slow_task,
-            args_seq=[(0.3,)],
-            mode="threads",
-            task_timeout=0.01,
-        )
+        results = run_parallel(ParallelTask(slow_task, args_seq=[(0.3,)]), mode="threads", task_timeout=0.01)
     assert results == ["done"]
     assert "Timeouts are ignored in threads mode" in caplog.text
 
@@ -1148,14 +1097,7 @@ def test_run_parallel_processes_queued_tasks_get_full_budget():
     # 10 tasks of 0.2s with max_workers=2: the last tasks start only
     # ~0.8-1.0s after submit (significantly later than task_timeout=0.8 from
     # submit), but each real execution (0.2s) fits into 0.8s with margin.
-    results = run_parallel(
-        slow_task,
-        args_seq=[(0.2,)] * 10,
-        mode="processes",
-        max_workers=2,
-        task_timeout=0.8,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(slow_task, args_seq=[(0.2,)] * 10), mode="processes", max_workers=2, task_timeout=0.8, shutdown_grace_period=0.1)
     assert results == ["done"] * 10
 
 
@@ -1165,14 +1107,7 @@ def test_run_parallel_processes_task_timeout_still_enforced():
     After a task has really started, it must fit into task_timeout seconds of
     execution — otherwise it is forcibly marked as timed out (result None).
     """
-    results = run_parallel(
-        slow_task,
-        args_seq=[(0.5,)],
-        mode="processes",
-        max_workers=1,
-        task_timeout=0.2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(slow_task, args_seq=[(0.5,)]), mode="processes", max_workers=1, task_timeout=0.2, shutdown_grace_period=0.1)
     assert results == [None]
 
 
@@ -1187,14 +1122,7 @@ def test_run_parallel_never_starting_task_is_bounded():
     deadline never expired).
     """
     started = time.time()
-    results = run_parallel(
-        hang_task,
-        args_seq=[(60.0,), (60.0,)],
-        mode="processes",
-        max_workers=1,
-        task_timeout=0.5,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(hang_task, args_seq=[(60.0,), (60.0,)]), mode="processes", max_workers=1, task_timeout=0.5, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, None]
     assert elapsed < 15  # finished in ~2*task_timeout + grace, not hung forever
@@ -1202,11 +1130,7 @@ def test_run_parallel_never_starting_task_is_bounded():
 
 def test_threads_slow_task_runs_to_completion():
     """Threads mode has no timeout: a slow task simply runs to completion."""
-    results = run_parallel(
-        slow_task,
-        args_seq=[(0.5,)],
-        mode="threads",
-    )
+    results = run_parallel(ParallelTask(slow_task, args_seq=[(0.5,)]), mode="threads")
     assert results == ["done"]  # the task must complete normally
 
 
@@ -1217,12 +1141,7 @@ def test_run_parallel_generic_exception_no_timeout(caplog):
         raise ValueError("No-timeout failure")
 
     with caplog.at_level(logging.ERROR):
-        results = run_parallel(
-            failing_task,
-            args_seq=[()],
-            mode="threads",
-            timeout=None,  # disable the global timeout
-        )
+        results = run_parallel(ParallelTask(failing_task, args_seq=[()]), mode="threads", timeout=None)
 
     assert results == [None]
     assert "Task 0 failed" in caplog.text
@@ -1237,9 +1156,7 @@ def test_run_parallel_invalid_algorithm_error_is_not_fatal_no_timeout(caplog):
     """Cover the else branch (timeout_for_ac is None): InvalidAlgorithmError
     is handled as an ordinary task failure."""
     with caplog.at_level(logging.ERROR):
-        results = run_parallel(
-            raise_invalid_no_timeout, args_seq=[()], timeout=None
-        )
+        results = run_parallel(ParallelTask(raise_invalid_no_timeout, args_seq=[()]), timeout=None)
 
     assert results == [None]
     assert "Task 0 failed" in caplog.text
@@ -1255,9 +1172,7 @@ def test_run_parallel_keyboard_interrupt_propagates_no_timeout(caplog):
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(KeyboardInterrupt):
-            run_parallel(
-                raise_keyboard_interrupt_no_timeout, args_seq=[()], timeout=None
-            )
+            run_parallel(ParallelTask(raise_keyboard_interrupt_no_timeout, args_seq=[()]), timeout=None)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1284,14 +1199,7 @@ def test_run_parallel_processes_hung_task_frees_worker():
     remaining tasks: the fast tasks run right after the hung one times out.
     """
     started = time.time()
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (0.1,), (0.1,)],
-        mode="processes",
-        max_workers=1,
-        task_timeout=2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (0.1,), (0.1,)]), mode="processes", max_workers=1, task_timeout=2, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, "done", "done"]
     # ~ task_timeout + pool restart + two 0.1s runs; the old behavior took the
@@ -1308,14 +1216,7 @@ def test_run_parallel_processes_multiple_hung_tasks_each_restart():
     the last (fast) task still gets its turn.
     """
     started = time.time()
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (30.0,), (30.0,), (0.1,)],
-        mode="processes",
-        max_workers=1,
-        task_timeout=0.5,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (30.0,), (30.0,), (0.1,)]), mode="processes", max_workers=1, task_timeout=0.5, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, None, None, "done"]
     # 3 waves x task_timeout + restart overhead.
@@ -1335,14 +1236,7 @@ def test_run_parallel_processes_hang_detected_without_queue_delay():
     tasks exist, so the call returns right after the hung task times out.
     """
     started = time.time()
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (0.1,), (0.1,)],
-        mode="processes",
-        max_workers=2,
-        task_timeout=2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (0.1,), (0.1,)]), mode="processes", max_workers=2, task_timeout=2, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, "done", "done"]
     # ~ task_timeout + a few poll intervals; the old behavior took
@@ -1358,14 +1252,7 @@ def test_run_parallel_processes_restart_preserves_queued_tasks():
     run after the pool restart triggered by the first hung tasks' timeouts.
     """
     started = time.time()
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (30.0,), (0.1,), (0.1,)],
-        mode="processes",
-        max_workers=2,
-        task_timeout=2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (30.0,), (0.1,), (0.1,)]), mode="processes", max_workers=2, task_timeout=2, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, None, "done", "done"]
     assert elapsed < 8
@@ -1381,14 +1268,7 @@ def test_run_parallel_processes_healthy_inflight_task_resubmitted():
     ("hung-ended") — collateral progress loss, not a wrong result.
     """
     started = time.time()
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (0.9,), (1.5,)],
-        mode="processes",
-        max_workers=2,
-        task_timeout=2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (0.9,), (1.5,)]), mode="processes", max_workers=2, task_timeout=2, shutdown_grace_period=0.1)
     elapsed = time.time() - started
     assert results == [None, "done", "hung-ended"]
     assert elapsed < 8
@@ -1400,14 +1280,7 @@ def test_run_parallel_processes_completed_results_survive_restart():
     The fast task completes before the hung one times out; after the pool
     restart caused by the hung task its result must stay in the output.
     """
-    results = run_parallel(
-        choose_hang_or_fast,
-        args_seq=[(30.0,), (0.1,)],
-        mode="processes",
-        max_workers=2,
-        task_timeout=2,
-        shutdown_grace_period=0.1,
-    )
+    results = run_parallel(ParallelTask(choose_hang_or_fast, args_seq=[(30.0,), (0.1,)]), mode="processes", max_workers=2, task_timeout=2, shutdown_grace_period=0.1)
     assert results == [None, "done"]
 
 
@@ -1461,9 +1334,7 @@ def test_run_parallel_disk_cache_reuses_file_for_same_df(monkeypatch):
 
     monkeypatch.setattr(DiskPersistenceManager, "save_df", counting_save)
 
-    results = run_parallel(
-        df_row_count, args_seq=args, mode="processes", shared_args_indices=[0]
-    )
+    results = run_parallel(ParallelTask(df_row_count, args_seq=args), mode="processes", shared_args_indices=[0])
 
     assert results == [3, 3, 3]
     assert len(saved) == 1  # one parquet file per df object
@@ -1588,7 +1459,7 @@ import multiprocessing as mp
 import pandas as pd
 
 from configurable_automl_engine.common.shared_frame import SharedDataFrame
-from configurable_automl_engine.training_engine.thread_pool import run_parallel
+from configurable_automl_engine.training_engine.thread_pool import ParallelTask, run_parallel
 
 
 def worker_mixed_dtypes(df):
@@ -1606,7 +1477,7 @@ def main():
     )
     assert SharedDataFrame.is_compatible(df) is False
     results = run_parallel(
-        worker_mixed_dtypes, args_seq=[(df,)], mode="processes",
+        ParallelTask(worker_mixed_dtypes, args_seq=[(df,)]), mode="processes",
         shared_args_indices=[0]
     )
     assert results == [15], results
@@ -1665,13 +1536,7 @@ def test_run_parallel_parquet_write_failure_falls_back_to_pickle(caplog):
         ),
         caplog.at_level(logging.WARNING),
     ):
-        results = run_parallel(
-            process_df_task,
-            args_seq=[(df, 1)],
-            mode="processes",
-            shared_args_indices=[0],
-            disk_args_indices=[1],  # a non-DataFrame index: must be preserved
-        )
+        results = run_parallel(ParallelTask(process_df_task, args_seq=[(df, 1)]), mode="processes", shared_args_indices=[0], disk_args_indices=[1])
 
     assert results == [6]
     assert "transferring dataframes through pickle instead" in caplog.text
@@ -1715,12 +1580,7 @@ def test_run_parallel_preparation_failure_cleans_shm_segments(caplog, monkeypatc
         ),
     )
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            process_df_task,
-            args_seq=[(df1, 1), (df2, 2)],
-            mode="processes",
-            shared_args_indices=[0],
-        )
+        results = run_parallel(ParallelTask(process_df_task, args_seq=[(df1, 1), (df2, 2)]), mode="processes", shared_args_indices=[0])
 
     assert results == [6, 30]
     assert "transferring dataframes through pickle instead" in caplog.text
@@ -2097,9 +1957,7 @@ def test_run_parallel_typical_numeric_dataset_uses_shm(monkeypatch):
 
     monkeypatch.setattr(DiskPersistenceManager, "save_df", counting_save)
 
-    results = run_parallel(
-        df_row_count, args_seq=[(df,)], mode="processes", shared_args_indices=[0]
-    )
+    results = run_parallel(ParallelTask(df_row_count, args_seq=[(df,)]), mode="processes", shared_args_indices=[0])
 
     assert results == [100]
     assert saved == []  # no parquet write: the frame rode through SHM
@@ -2123,7 +1981,7 @@ import multiprocessing as mp
 import pandas as pd
 
 from configurable_automl_engine.common.shared_frame import SharedDataFrame
-from configurable_automl_engine.training_engine.thread_pool import run_parallel
+from configurable_automl_engine.training_engine.thread_pool import ParallelTask, run_parallel
 
 
 def worker_int64_float64(df):
@@ -2149,18 +2007,18 @@ def main():
     )
     assert SharedDataFrame.is_compatible(df) is True
     via_shm = run_parallel(
-        worker_int64_float64, args_seq=[(df,)], mode="processes",
+        ParallelTask(worker_int64_float64, args_seq=[(df,)]), mode="processes",
         shared_args_indices=[0]
     )
     via_pickle = run_parallel(
-        worker_int64_float64, args_seq=[(df,)], mode="processes"
+        ParallelTask(worker_int64_float64, args_seq=[(df,)]), mode="processes"
     )
     assert via_shm == via_pickle == [2**53], (via_shm, via_pickle)
 
     df_bool = pd.DataFrame({{"a": [True, False, True]}})
     assert SharedDataFrame.is_compatible(df_bool) is True
     via_bool = run_parallel(
-        worker_all_bool, args_seq=[(df_bool,)], mode="processes",
+        ParallelTask(worker_all_bool, args_seq=[(df_bool,)]), mode="processes",
         shared_args_indices=[0]
     )
     assert via_bool == ["bool"], via_bool
@@ -2212,7 +2070,7 @@ import multiprocessing as mp
 import pandas as pd
 
 from configurable_automl_engine.common.shared_frame import SharedDataFrame
-from configurable_automl_engine.training_engine.thread_pool import run_parallel
+from configurable_automl_engine.training_engine.thread_pool import ParallelTask, run_parallel
 
 
 def worker_extension(df):
@@ -2228,11 +2086,11 @@ def main():
     # shared_args_indices=[0]: the frame is rejected by is_compatible and
     # routed through the parquet path instead of crashing a worker.
     via_disk = run_parallel(
-        worker_extension, args_seq=[(df,)], mode="processes",
+        ParallelTask(worker_extension, args_seq=[(df,)]), mode="processes",
         shared_args_indices=[0]
     )
     via_pickle = run_parallel(
-        worker_extension, args_seq=[(df,)], mode="processes"
+        ParallelTask(worker_extension, args_seq=[(df,)]), mode="processes"
     )
     assert via_disk == via_pickle == [([1, 2, 3], [0.5, 1.5, 2.5])], (
         via_disk, via_pickle
@@ -2430,12 +2288,7 @@ def test_run_parallel_no_room_routes_frame_to_disk(caplog, monkeypatch):
         fake_has_free_space,
     )
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            process_df_task,
-            args_seq=[(df, 2)],
-            mode="processes",
-            shared_args_indices=[0],
-        )
+        results = run_parallel(ParallelTask(process_df_task, args_seq=[(df, 2)]), mode="processes", shared_args_indices=[0])
 
     assert results == [42]  # (1+2+3+4+5+6) * 2
     assert "routing the dataframe through the disk cache instead" in caplog.text
@@ -2455,12 +2308,7 @@ def test_run_parallel_broken_shm_statvfs_routes_frame_to_disk(caplog, monkeypatc
 
     monkeypatch.setattr("os.statvfs", broken_statvfs)
     df = pd.DataFrame({"a": [2, 4, 6]})
-    results = run_parallel(
-        process_df_task,
-        args_seq=[(df, 2)],
-        mode="processes",
-        shared_args_indices=[0],
-    )
+    results = run_parallel(ParallelTask(process_df_task, args_seq=[(df, 2)]), mode="processes", shared_args_indices=[0])
     assert results == [24]  # (2+4+6) * 2
 
 
@@ -2488,12 +2336,7 @@ def test_run_parallel_no_room_disk_full_falls_back_to_pickle(caplog, monkeypatch
         failing_save_df,
     )
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            process_df_task,
-            args_seq=[(df, 3)],
-            mode="processes",
-            shared_args_indices=[0],
-        )
+        results = run_parallel(ParallelTask(process_df_task, args_seq=[(df, 3)]), mode="processes", shared_args_indices=[0])
 
     assert results == [18]  # (1+5) * 3
     assert "transferring dataframes through pickle instead" in caplog.text
@@ -2538,12 +2381,7 @@ def test_run_parallel_shm_segment_created_before_failure_still_cleaned(
         TrackingSharedDataFrame,
     )
 
-    results = run_parallel(
-        mixed_task_global,
-        args_seq=[(df1, df2)],
-        mode="processes",
-        shared_args_indices=[0, 1],
-    )
+    results = run_parallel(ParallelTask(mixed_task_global, args_seq=[(df1, df2)]), mode="processes", shared_args_indices=[0, 1])
     assert results == [5]  # df1.iloc[0,0] + df2.iloc[0,0] == 1 + 4
     assert len(imported_names) == 1  # only df1 entered SHM
 
@@ -2744,9 +2582,6 @@ def test_run_parallel_large_processes_with_forced_no_disk_uses_pickle(
         failing_save_df,
     )
     with caplog.at_level(logging.WARNING):
-        results = run_parallel(
-            df_row_count, args_seq=[(df,)], mode="processes",
-            shared_args_indices=[0]
-        )
+        results = run_parallel(ParallelTask(df_row_count, args_seq=[(df,)]), mode="processes", shared_args_indices=[0])
     assert results == [3]
     assert "transferring dataframes through pickle instead" in caplog.text

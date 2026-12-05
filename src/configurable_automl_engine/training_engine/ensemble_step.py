@@ -46,7 +46,7 @@ from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.validation import resolved_n_repeats
 
 from .config_parser import Config
-from .finalists import _fit_finalist
+from .finalists import FinalistFitRequest, _fit_finalist
 from .hpo_phases import _algorithms_as_dict
 from .state import PhaseContext, PreparedData
 
@@ -320,35 +320,39 @@ def _train_ensemble_members(
             return None
         try:
             evaluation_trainer = _fit_finalist(
-                name,
-                algos[name],
-                prepared.X,
-                prepared.y,
-                record.params,
-                cfg,
-                prepared.metric_sklearn,
-                validation_strategy=prepared.resolved_validation,
-                n_folds=prepared.resolved_n_folds,
-                test_size=prepared.resolved_test_size,
-                random_state=cfg.general.random_state,
-                target_transform=cfg.general.target_transform,
-                datetime_expansion=prepared.datetime_expansion,
-            )
-            if has_holdout:
-                trainer = _fit_finalist(
-                    name,
-                    algos[name],
-                    full_X,
-                    full_y,
-                    record.params,
-                    cfg,
-                    prepared.metric_sklearn,
+                FinalistFitRequest(
+                    algo_name=name,
+                    algo_cfg=algos[name],
+                    X=prepared.X,
+                    y=prepared.y,
+                    best_params=record.params,
+                    cfg=cfg,
+                    metric_name_sklearn=prepared.metric_sklearn,
                     validation_strategy=prepared.resolved_validation,
                     n_folds=prepared.resolved_n_folds,
                     test_size=prepared.resolved_test_size,
                     random_state=cfg.general.random_state,
                     target_transform=cfg.general.target_transform,
                     datetime_expansion=prepared.datetime_expansion,
+                )
+            )
+            if has_holdout:
+                trainer = _fit_finalist(
+                    FinalistFitRequest(
+                        algo_name=name,
+                        algo_cfg=algos[name],
+                        X=full_X,
+                        y=full_y,
+                        best_params=record.params,
+                        cfg=cfg,
+                        metric_name_sklearn=prepared.metric_sklearn,
+                        validation_strategy=prepared.resolved_validation,
+                        n_folds=prepared.resolved_n_folds,
+                        test_size=prepared.resolved_test_size,
+                        random_state=cfg.general.random_state,
+                        target_transform=cfg.general.target_transform,
+                        datetime_expansion=prepared.datetime_expansion,
+                    )
                 )
             else:
                 trainer = evaluation_trainer

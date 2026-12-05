@@ -59,6 +59,8 @@ from configurable_automl_engine.trainer_params import (
     build_trainer_settings,
 )
 from configurable_automl_engine.trainer_scoring import (
+    RepeatSettings,
+    ValidationScoringSettings,
     score_on_validation_splits,
 )
 from configurable_automl_engine.trainer_scoring_aggregate import _finalize_oof
@@ -291,14 +293,16 @@ def test_score_on_validation_splits_is_pure(strategy: str, metric: str) -> None:
         features.X,
         y,
         make_steps,
-        feature_selection_active=False,
-        metric=metric,
-        additional_metrics=["mae"] if metric != "mae" else [],
-        validation_strategy=strategy,
-        n_folds=3,
-        test_size=0.2,
-        random_state=0,
-        algorithm="ridge",
+        settings=ValidationScoringSettings(
+            feature_selection_active=False,
+            metric=metric,
+            additional_metrics=["mae"] if metric != "mae" else [],
+            validation_strategy=strategy,
+            n_folds=3,
+            test_size=0.2,
+            random_state=0,
+            algorithm="ridge",
+        ),
     )
 
     assert np.isfinite(scores.val_score)
@@ -316,19 +320,7 @@ def test_score_on_validation_splits_all_folds_fail() -> None:
         raise ValueError("cannot build")
 
     with pytest.raises(TrainingError, match="Validation scoring failed for all folds"):
-        score_on_validation_splits(
-            X,
-            y,
-            broken_steps,
-            feature_selection_active=False,
-            metric="rmse",
-            additional_metrics=[],
-            validation_strategy="k_fold",
-            n_folds=3,
-            test_size=0.2,
-            random_state=0,
-            algorithm="ridge",
-        )
+        score_on_validation_splits(X, y, broken_steps, settings=ValidationScoringSettings(feature_selection_active=False, metric="rmse", additional_metrics=[], validation_strategy="k_fold", n_folds=3, test_size=0.2, random_state=0, algorithm="ridge"))
 
 
 def test_finalize_and_align_oof() -> None:

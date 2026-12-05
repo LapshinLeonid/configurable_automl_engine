@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -68,23 +69,71 @@ from .state import PreparedData
 _LOG = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class FittedModelSpec:
+    """The inputs shared by the trainer assembly and the final fit.
+
+    Groups the algorithm, its configuration, the found hyperparameters and
+    the validation settings, so that :func:`_build_trainer` and
+    :func:`_fit_and_save` take a single object.
+
+    Attributes:
+        algo_name: The name of the selected algorithm.
+        algo_cfg: The algorithm configuration.
+        best_params: The found optimal hyperparameters.
+        cfg: The common configuration object.
+        metric_name_sklearn: The main metric name in sklearn format.
+        validation_strategy: The resolved validation strategy.
+        n_folds: The number of folds (for 'k_fold').
+        test_size: The hold-out size.
+        random_state: The engine seed from ``general.random_state``.
+        target_transform: The target transformation of the ``model`` step.
+        repeat_scoring: Whether to run the repeated validation scoring of
+            ``general.n_repeats``.
+    """
+
+    algo_name: str
+    algo_cfg: AlgoCfg
+    best_params: Params
+    cfg: Config
+    metric_name_sklearn: str = "r2"
+    validation_strategy: ValidationStrategy | str = "auto"
+    n_folds: int = 5
+    test_size: float = 0.2
+    random_state: int | None = None
+    target_transform: TargetTransform = TargetTransform.none
+    repeat_scoring: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactLocation:
+    """The identity and location of the artifact to persist.
+
+    Groups the winner's identification, its score and hyperparameters, and
+    the destination path, so that :func:`persist_artifact` keeps only the
+    report sections and the pre-trained trainer as separate arguments.
+
+    Attributes:
+        cfg: The configuration object.
+        prepared: The prepared data and settings.
+        winner_algo: The name of the winning algorithm.
+        final_score: The raw winner score.
+        final_params: The winner's best hyperparameters.
+        model_path_override: An alternative model save path.
+    """
+
+    cfg: Config
+    prepared: PreparedData
+    winner_algo: str
+    final_score: float
+    final_params: Params
+    model_path_override: str | Path | None = None
+
+
 # --------------------------------------------------------------------------- #
 #  Final fit & save                                                           #
 # --------------------------------------------------------------------------- #
-def _build_trainer(
-    algo_name: str,
-    algo_cfg: AlgoCfg,
-    best_params: Params,
-    cfg: Config,
-    metric_name_sklearn: str = "r2",
-    *,
-    validation_strategy: ValidationStrategy | str = "auto",
-    n_folds: int = 5,
-    test_size: float = 0.2,
-    random_state: int | None = None,
-    target_transform: TargetTransform = TargetTransform.none,
-    repeat_scoring: bool = True,
-) -> ModelTrainer:
+def _build_trainer(spec: FittedModelSpec) -> ModelTrainer:
     """Construct a ``ModelTrainer`` for an algorithm from its configuration.
 
     The single assembly point for the trainer, used both by the final training
@@ -94,36 +143,31 @@ def _build_trainer(
     validation settings to the trainer.
 
     Args:
-        algo_name: The name of the selected algorithm.
-        algo_cfg: The algorithm configuration.
-        best_params: The found optimal hyperparameters.
-        cfg: The common configuration object.
-        metric_name_sklearn: The main metric name in sklearn format.
-        validation_strategy: The resolved
-            validation strategy (the engine passes the method resolved once
-            in ``prepare_dataset``, so the final ``val_score`` is computed
-            with the same method as the model comparison estimate in HPO).
-        n_folds: The number of folds (for 'k_fold').
-        test_size: The hold-out size.
-        random_state: The engine seed from
-            ``general.random_state``; drives the ModelTrainer's data splits
-            and model seeds. ``None`` — non-reproducible final training.
-        target_transform: The target transformation of the ``model`` step
-            (``general.target_transform``): the same transformation the HPO
-            trials trained on, so the final (and hold-out) model matches the
-            search. Default ``TargetTransform.none``. The
+        spec: The model specification (see :class:`FittedModelSpec`). The
+            ``validation_strategy`` is the method resolved once in
+            ``prepare_dataset``, so the final ``val_score`` is computed with
+            the same method as the model comparison estimate in HPO. The
             ``general.target_transform_skew_threshold`` of the run is
             forwarded into the trainer settings, so the fold-local ``auto``
-            resolution inside the trainer uses the same threshold as the
-            HPO trials.
-        repeat_scoring: Whether to run the repeated validation scoring of
-            ``general.n_repeats``. The hold-out trainer discards its
-            validation scores, so it passes ``False`` and uses one split.
+            resolution inside the trainer uses the same threshold as the HPO
+            trials.
 
     Raises:
         ValueError: If ``best_params`` is ``None`` (a signal of a complete HPO
             failure).
     """
+    algo_name = spec.algo_name
+    algo_cfg = spec.algo_cfg
+    best_params = spec.best_params
+    cfg = spec.cfg
+    metric_name_sklearn = spec.metric_name_sklearn
+    validation_strategy = spec.validation_strategy
+    n_folds = spec.n_folds
+    test_size = spec.test_size
+    random_state = spec.random_state
+    target_transform = spec.target_transform
+    repeat_scoring = spec.repeat_scoring
+
     if best_params is None:
         raise ValueError(
             f"Algorithm '{algo_name}' produced no hyperparameters "
@@ -209,66 +253,31 @@ def _build_trainer(
 
 
 def _fit_and_save(
-    algo_name: str,
-    algo_cfg: AlgoCfg,
+    spec: FittedModelSpec,
     X: Frame,
     y: Target,
-    best_params: Params,
     model_path: Path,
-    cfg: Config,
-    metric_name_sklearn: str = "r2",
-    *,
-    validation_strategy: ValidationStrategy | str = "auto",
-    n_folds: int = 5,
-    test_size: float = 0.2,
-    random_state: int | None = None,
     datetime_expansion: dict[str, list[str]] | None = None,
-    target_transform: TargetTransform = TargetTransform.none,
 ) -> ModelTrainer:
     """Train the final model and save the result to disk.
 
     Args:
-        algo_name: The name of the selected algorithm.
-        algo_cfg: The algorithm configuration with the trainer path.
+        spec: The model specification (see :class:`FittedModelSpec`); the
+            algorithm configuration carries the trainer path.
         X: The full feature matrix for training.
         y: The full target vector.
-        best_params: The found optimal hyperparameters.
         model_path: The path to save the model file to.
-        cfg: The common configuration object used to obtain the
-            oversampling settings.
-        metric_name_sklearn: The main metric name in sklearn format.
-        validation_strategy: The resolved
-            validation strategy of the final model.
-        n_folds: The number of folds (for 'k_fold').
-        test_size: The hold-out size (a fraction or a number
-            of rows after 'auto' resolution).
-        random_state: The engine seed (``general.random_state``)
-            for the final model's splits and model seeds.
         datetime_expansion: The datetime
             expansion applied upstream (``PreparedData.datetime_expansion``);
             registered on the trainer before saving so that the artifact
             accepts the raw input schema.
-        target_transform: The target transformation of the ``model`` step
-            (``general.target_transform``); forwarded to the trainer so the
-            final model trains on the transformed target like the HPO trials.
 
     Raises:
         ValueError: If ``best_params`` is ``None`` — a sign that HPO returned
             no valid hyperparameters (protection against the TypeError
             'NoneType' object is not iterable).
     """
-    trainer = _build_trainer(
-        algo_name,
-        algo_cfg,
-        best_params,
-        cfg,
-        metric_name_sklearn=metric_name_sklearn,
-        validation_strategy=validation_strategy,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=random_state,
-        target_transform=target_transform,
-    )
+    trainer = _build_trainer(spec)
     # The expansion is registered BEFORE fit: the datetime-derived component
     # columns are excluded from winsorization when the preprocessor is
     # assembled (year/month/day features are bounded by construction).
@@ -586,17 +595,19 @@ def _compute_holdout_score(
         # contract. The validation parameters are forwarded so the pipeline
         # matches the engine's fit.
         holdout_trainer = _build_trainer(
-            winner_algo,
-            winner_cfg,
-            final_params,
-            cfg,
-            metric_name_sklearn=to_sklearn_name(prepared.metric_user),
-            validation_strategy=prepared.resolved_validation,
-            n_folds=prepared.resolved_n_folds,
-            test_size=prepared.resolved_test_size,
-            random_state=prepared.random_state,
-            target_transform=cfg.general.target_transform,
-            repeat_scoring=False,
+            FittedModelSpec(
+                algo_name=winner_algo,
+                algo_cfg=winner_cfg,
+                best_params=final_params,
+                cfg=cfg,
+                metric_name_sklearn=to_sklearn_name(prepared.metric_user),
+                validation_strategy=prepared.resolved_validation,
+                n_folds=prepared.resolved_n_folds,
+                test_size=prepared.resolved_test_size,
+                random_state=prepared.random_state,
+                target_transform=cfg.general.target_transform,
+                repeat_scoring=False,
+            )
         )
         # The expansion is registered BEFORE fit: the datetime-derived
         # component columns are excluded from winsorization.
@@ -649,13 +660,8 @@ def _compute_holdout_score(
 
 
 def persist_artifact(
+    location: ArtifactLocation,
     *,
-    cfg: Config,
-    prepared: PreparedData,
-    winner_algo: str,
-    final_score: float,
-    final_params: Params,
-    model_path_override: str | Path | None,
     disqualified_algorithms: dict[str, str],
     pre_trained_trainer: ModelTrainer | None = None,
     sanity_gate_sections: dict[str, JSONDict] | None = None,
@@ -675,15 +681,9 @@ def persist_artifact(
     only when their data is present.
 
     Args:
-        cfg: The configuration object.
-        prepared: The prepared data and settings.
-        winner_algo: The name of the winning algorithm (from the terminal
-            select step context).
-        final_score: The raw winner score (already passed the
-            ``is_valid_winner_score`` invariant).
-        final_params: The winner's best hyperparameters.
-        model_path_override: An alternative model save
-            path.
+        location: The winner's identity and the artifact destination (see
+            :class:`ArtifactLocation`); ``final_score`` is the raw winner
+            score (already passed the ``is_valid_winner_score`` invariant).
         disqualified_algorithms: Disqualified algorithms
             (name → reason); added to the result when present.
         pre_trained_trainer: The winner's already-trained
@@ -720,6 +720,13 @@ def persist_artifact(
         Exception: The final training/saving error is propagated (logged
             before being re-raised).
     """
+    cfg = location.cfg
+    prepared = location.prepared
+    winner_algo = location.winner_algo
+    final_score = location.final_score
+    final_params = location.final_params
+    model_path_override = location.model_path_override
+
     model_path = Path(model_path_override or cfg.general.path_to_model)
     winner_cfg = _algorithms_as_dict(cfg.algorithms)[winner_algo]
     full_X, full_y = _full_training_data(prepared)
@@ -805,20 +812,22 @@ def _fit_or_reuse_trainer(
             trainer.save(model_path)
         else:
             trainer = _fit_and_save(
-                winner_algo,
-                winner_cfg,
+                FittedModelSpec(
+                    algo_name=winner_algo,
+                    algo_cfg=winner_cfg,
+                    best_params=final_params,
+                    cfg=cfg,
+                    metric_name_sklearn=prepared.metric_sklearn,
+                    validation_strategy=prepared.resolved_validation,
+                    n_folds=prepared.resolved_n_folds,
+                    test_size=prepared.resolved_test_size,
+                    random_state=cfg.general.random_state,
+                    target_transform=cfg.general.target_transform,
+                ),
                 full_X,
                 full_y,
-                final_params,
                 model_path,
-                cfg,
-                metric_name_sklearn=prepared.metric_sklearn,
-                validation_strategy=prepared.resolved_validation,
-                n_folds=prepared.resolved_n_folds,
-                test_size=prepared.resolved_test_size,
-                random_state=cfg.general.random_state,
-                datetime_expansion=prepared.datetime_expansion,
-                target_transform=cfg.general.target_transform,
+                prepared.datetime_expansion,
             )
         _LOG.info("Model saved to %s", model_path.resolve())
     except Exception as e:

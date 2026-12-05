@@ -11,7 +11,11 @@ from typing import Any
 
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_data import build_trainer_preprocessor
-from configurable_automl_engine.trainer_scoring import score_on_validation_splits
+from configurable_automl_engine.trainer_scoring import (
+    RepeatSettings,
+    ValidationScoringSettings,
+    score_on_validation_splits,
+)
 from configurable_automl_engine.trainer_state import ValidationScores
 
 
@@ -45,18 +49,4 @@ def score_with_trainer(
 ) -> ValidationScores:
     """The validation estimate ``fit()`` computes with these components."""
     settings = trainer.settings
-    return score_on_validation_splits(
-        X,
-        y,
-        trainer._steps_factory(preprocessor, model),
-        feature_selection_active=feature_selection_active,
-        metric=settings.metric,
-        additional_metrics=settings.additional_metrics,
-        validation_strategy=settings.validation_strategy,
-        n_folds=settings.n_folds,
-        test_size=settings.test_size,
-        random_state=settings.random_state,
-        algorithm=settings.algorithm,
-        n_repeats=settings.n_repeats,
-        split_aggregation=settings.split_aggregation,
-    )
+    return score_on_validation_splits(X, y, trainer._steps_factory(preprocessor, model), settings=ValidationScoringSettings(feature_selection_active=feature_selection_active, metric=settings.metric, additional_metrics=settings.additional_metrics, validation_strategy=settings.validation_strategy, n_folds=settings.n_folds, test_size=settings.test_size, random_state=settings.random_state, algorithm=settings.algorithm), repeats=RepeatSettings(n_repeats=settings.n_repeats, split_aggregation=settings.split_aggregation))

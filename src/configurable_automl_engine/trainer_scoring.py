@@ -9,7 +9,8 @@ policy. Pure functions take pipelines from ``make_steps`` and return
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from itertools import chain, groupby
 from typing import cast
 
@@ -52,21 +53,56 @@ StepsFactory = Callable[[bool, Frame | None], list[tuple[str, object]]]
 _LOG = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class RepeatSettings:
+    """The repeated-split configuration of the validation scoring.
+
+    Attributes:
+        n_repeats: The number of repeated validation splits (``None`` → 1).
+            The effective count is resolved by ``validation.iter_splits``
+            (LOO repeats are ignored with a WARNING).
+        split_aggregation: How the per-repeat values are combined: 'median'
+            (default) or 'mean'. Used only when more than one repeat is
+            produced.
+    """
+
+    n_repeats: int | None = None
+    split_aggregation: str = "median"
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationScoringSettings:
+    """The split and metric settings of ``score_on_validation_splits``.
+
+    Attributes:
+        feature_selection_active: Flag enabling the feature selection step.
+        metric: The primary metric.
+        additional_metrics: The additional (informational) metrics.
+        validation_strategy: The validation method.
+        n_folds: The number of folds of ``k_fold``.
+        test_size: The hold-out size of ``train_test_split``.
+        random_state: The seed of the splits (``None`` — the fixed fallback
+            seed 42). Repeat r uses ``random_state + r``.
+        algorithm: The algorithm name (fallback WARNING deduplication).
+    """
+
+    feature_selection_active: bool
+    metric: str
+    additional_metrics: Sequence[str]
+    validation_strategy: str
+    n_folds: int
+    test_size: float
+    random_state: int | None
+    algorithm: str
+
+
 def score_on_validation_splits(
     X: Frame,
     y: Target,
     make_steps: StepsFactory,
     *,
-    feature_selection_active: bool,
-    metric: str,
-    additional_metrics: list[str],
-    validation_strategy: str,
-    n_folds: int,
-    test_size: float,
-    random_state: int | None,
-    algorithm: str,
-    n_repeats: int | None = None,
-    split_aggregation: str = "median",
+    settings: ValidationScoringSettings,
+    repeats: RepeatSettings | None = None,
 ) -> ValidationScores:
     """Evaluate model quality on held-out data.
 
@@ -125,21 +161,10 @@ def score_on_validation_splits(
         y: Target variable (full data).
         make_steps: Builds fresh pipeline steps for a fold
             (``make_steps(feature_selection_active, X_for_estimate)``).
-        feature_selection_active: Flag enabling the feature selection step.
-        metric: The primary metric.
-        additional_metrics: The additional (informational) metrics.
-        validation_strategy: The validation method.
-        n_folds: The number of folds of ``k_fold``.
-        test_size: The hold-out size of ``train_test_split``.
-        random_state: The seed of the splits (``None`` — the fixed fallback
-            seed 42). Repeat r uses ``random_state + r``.
-        algorithm: The algorithm name (fallback WARNING deduplication).
-        n_repeats: The number of repeated validation splits (``None`` → 1).
-            The effective count is resolved by ``validation.iter_splits`` (LOO repeats
-            are ignored with a WARNING).
-        split_aggregation: How the per-repeat values are combined: 'median'
-            (default) or 'mean'. Used only when more than one repeat is
-            produced.
+        settings: The split and metric settings (see
+            :class:`ValidationScoringSettings`).
+        repeats: The repeated-split configuration (see :class:`RepeatSettings`);
+            ``None`` — a single split with median aggregation.
 
     Returns:
         ValidationScores: ``val_score``, the additional scores and the OOF
@@ -151,13 +176,18 @@ def score_on_validation_splits(
             metric in any repeat, or on a critical split-initialization
             error.
     """
+    if repeats is None:
+        repeats = RepeatSettings()
+
     # Deterministic splits: with random_state=None (non-fixed main
     # training) the validation splits must still be reproducible (a fixed
     # fallback seed, as in the feature selection auto-check).
-    splits_seed = random_state if random_state is not None else 42
-    method = validation_strategy
+    splits_seed = settings.random_state if settings.random_state is not None else 42
+    method = settings.validation_strategy
 
-    scorer, add_scorers = _build_validation_scorers(metric, additional_metrics, y)
+    scorer, add_scorers = _build_validation_scorers(
+        settings.metric, settings.additional_metrics, y
+    )
 
     # Pull the first split eagerly so validation initialization errors
     # (insufficient data, unknown method, etc.) abort training immediately
@@ -169,11 +199,11 @@ def score_on_validation_splits(
             X,
             y,
             method=method,
-            n_folds=n_folds,
-            test_size=test_size,
+            n_folds=settings.n_folds,
+            test_size=settings.test_size,
             random_state=splits_seed,
             include_indices=True,
-            n_repeats=n_repeats,
+            n_repeats=repeats.n_repeats,
         )
         first_split = next(split_iterator, None)
     except Exception as err:
@@ -184,12 +214,12 @@ def score_on_validation_splits(
         X,
         n_samples,
         method=method,
-        n_folds=n_folds,
-        test_size=test_size,
+        n_folds=settings.n_folds,
+        test_size=settings.test_size,
         random_state=splits_seed,
     )
 
-    pool_primary = is_non_additive_metric(metric)
+    pool_primary = is_non_additive_metric(settings.metric)
     pool_additive = {mname: is_non_additive_metric(mname) for mname in add_scorers}
 
     outcomes: list[_RepeatScoring] = []
@@ -205,7 +235,7 @@ def score_on_validation_splits(
                         repeat_index,
                         n_samples,
                         make_steps,
-                        feature_selection_active=feature_selection_active,
+                        feature_selection_active=settings.feature_selection_active,
                         scorer=scorer,
                         add_scorers=add_scorers,
                         pool_primary=pool_primary,
@@ -224,12 +254,12 @@ def score_on_validation_splits(
             X,
             n_samples,
             method=effective_method,
-            metric=metric,
+            metric=settings.metric,
             scorer=scorer,
             add_scorers=add_scorers,
             pool_primary=pool_primary,
             pool_additive=pool_additive,
-            algorithm=algorithm,
+            algorithm=settings.algorithm,
         )
     return _multi_repeat_scores(
         ScoringPlan(
@@ -237,13 +267,13 @@ def score_on_validation_splits(
             X=X,
             n_samples=n_samples,
             method=effective_method,
-            metric=metric,
+            metric=settings.metric,
             scorer=scorer,
             add_scorers=add_scorers,
             pool_primary=pool_primary,
             pool_additive=pool_additive,
-            algorithm=algorithm,
-            split_aggregation=split_aggregation,
+            algorithm=settings.algorithm,
+            split_aggregation=repeats.split_aggregation,
         )
     )
 
@@ -351,7 +381,7 @@ def _score_repeat(
 
 
 def _build_validation_scorers(
-    metric: str, additional_metrics: list[str], y: Target
+    metric: str, additional_metrics: Sequence[str], y: Target
 ) -> tuple[Scorer, dict[str, Scorer]]:
     """Build the primary scorer and the additional-metric scorers.
 

@@ -219,7 +219,7 @@ def test_p6_ensemble_members_retrain_with_configured_target_transform(
     original_fit_finalist = ensemble_step._fit_finalist
 
     def spying_fit_finalist(*args: Any, **kwargs: Any) -> Any:
-        recorded.append(kwargs.get("target_transform"))
+        recorded.append(args[0].target_transform)
         return original_fit_finalist(*args, **kwargs)
 
     monkeypatch.setattr(ensemble_step, "_fit_finalist", spying_fit_finalist)
@@ -746,16 +746,9 @@ def test_holdout_members_refit_on_full_data_comparison_stays_on_train_part(
     fits: list[tuple[str, int, Any, Any]] = []
     original_fit = ensemble_step._fit_finalist
 
-    def capturing_fit(
-        algo_name: str,
-        algo_cfg: Any,
-        X: pd.DataFrame,
-        y: pd.Series,
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        trainer = original_fit(algo_name, algo_cfg, X, y, *args, **kwargs)
-        fits.append((algo_name, len(X), trainer, y))
+    def capturing_fit(request: Any, **kwargs: Any) -> Any:
+        trainer = original_fit(request, **kwargs)
+        fits.append((request.algo_name, len(request.X), trainer, request.y))
         return trainer
 
     monkeypatch.setattr(ensemble_step, "_fit_finalist", capturing_fit)
@@ -826,7 +819,10 @@ def test_holdout_members_use_configured_target_transform(
 
     def capturing_fit(*args: Any, **kwargs: Any) -> Any:
         trainer = original_fit(*args, **kwargs)
-        recorded.append((args[0], len(args[2]), kwargs.get("target_transform")))
+        request = args[0]
+        recorded.append(
+            (request.algo_name, len(request.X), request.target_transform)
+        )
         return trainer
 
     monkeypatch.setattr(ensemble_step, "_fit_finalist", capturing_fit)

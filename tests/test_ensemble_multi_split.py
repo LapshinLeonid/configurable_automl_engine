@@ -352,7 +352,7 @@ def test_engine_comparison_values_and_determinism(
 
     def capturing_fit(*args: Any, **kwargs: Any) -> Any:
         trainer = original_fit(*args, **kwargs)
-        captured[args[0]] = trainer
+        captured[args[0].algo_name] = trainer
         return trainer
 
     monkeypatch.setattr(ensemble_step, "_fit_finalist", capturing_fit)

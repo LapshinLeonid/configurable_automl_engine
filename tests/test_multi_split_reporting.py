@@ -39,7 +39,11 @@ from configurable_automl_engine.common.metrics import (
 from configurable_automl_engine import AutoMLExperiment
 from configurable_automl_engine.experiment import ExperimentResult
 from configurable_automl_engine.experiment.reporting import MarkdownReporter
-from configurable_automl_engine.trainer_scoring import score_on_validation_splits
+from configurable_automl_engine.trainer_scoring import (
+    RepeatSettings,
+    ValidationScoringSettings,
+    score_on_validation_splits,
+)
 from configurable_automl_engine.training_engine import artifact as artifact_module
 from configurable_automl_engine.training_engine.artifact import _pooled_raw_oof_metric
 from configurable_automl_engine.training_engine.component import _winner_repeat_scores
@@ -514,21 +518,7 @@ def _score(
     n_repeats: int | None,
     split_aggregation: str,
 ) -> Any:
-    return score_on_validation_splits(
-        X,
-        y,
-        _make_steps,
-        feature_selection_active=False,
-        metric="rmse",
-        additional_metrics=["mae", "r2"],
-        validation_strategy="k_fold",
-        n_folds=4,
-        test_size=0.2,
-        random_state=random_state,
-        algorithm="ridge",
-        n_repeats=n_repeats,
-        split_aggregation=split_aggregation,
-    )
+    return score_on_validation_splits(X, y, _make_steps, settings=ValidationScoringSettings(feature_selection_active=False, metric="rmse", additional_metrics=["mae", "r2"], validation_strategy="k_fold", n_folds=4, test_size=0.2, random_state=random_state, algorithm="ridge"), repeats=RepeatSettings(n_repeats=n_repeats, split_aggregation=split_aggregation))
 
 
 @pytest.mark.parametrize("aggregation", ["median", "mean"])

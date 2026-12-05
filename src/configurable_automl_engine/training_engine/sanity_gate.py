@@ -52,7 +52,16 @@ from configurable_automl_engine.training_engine.sanity_result import (
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Circuit", "GeneralizationGapMode", "ModelSanityGate", "SanityCheckResult"]
+__all__ = [
+    "Circuit",
+    "DeadFeatureThresholds",
+    "DiversityThresholds",
+    "GeneralizationGapMode",
+    "GeneralizationGapSettings",
+    "ModelSanityGate",
+    "PermutationSettings",
+    "SanityCheckResult",
+]
 
 
 @dataclass
@@ -68,6 +77,120 @@ class _CircuitsOutcome:
     reasons: list[str] = field(default_factory=list)
     reason_circuits: list[Circuit | None] = field(default_factory=list)
     soft_warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DiversityThresholds:
+    """Circuit A/B thresholds of the sanity gate.
+
+    Attributes:
+        min_prediction_diversity: Circuit A threshold — ``Var(y_pred_oof) /
+            Var(y)`` (default 0.15, soft). Applied only in the non-adaptive
+            mode.
+        adaptive_diversity: Adaptive mode of circuit A relative to the
+            constant model (default True).
+        min_unique_count: Absolute lower bound for nunique (circuit B).
+        min_unique_ratio: Lower bound for the share of unique predictions,
+            in (0, 1].
+    """
+
+    min_prediction_diversity: float = 0.15
+    adaptive_diversity: bool = True
+    min_unique_count: int = 5
+    min_unique_ratio: float = 0.05
+
+    def __post_init__(self) -> None:
+        if not 0 < self.min_prediction_diversity <= 1:
+            raise ValueError("min_prediction_diversity must be in (0, 1]")
+        if self.min_unique_count < 1:
+            raise ValueError("min_unique_count must be >= 1")
+        if not 0 < self.min_unique_ratio <= 1:
+            raise ValueError("min_unique_ratio must be in (0, 1]")
+
+
+@dataclass(frozen=True)
+class DeadFeatureThresholds:
+    """Circuit C thresholds of the sanity gate.
+
+    Attributes:
+        max_dead_feature_ratio: Dead-feature share threshold (circuit C);
+            above it — a soft signal, and combined with a circuit A failure
+            (when ``dead_features_require_low_diversity``) — a
+            disqualification.
+        dead_features_require_low_diversity: Allow the combined
+            disqualification "many dead features AND low diversity".
+        zero_coef_tolerance: Coefficients with ``abs(coef) <=`` this value
+            count as zero (linear path of circuit C).
+    """
+
+    max_dead_feature_ratio: float = 0.4
+    dead_features_require_low_diversity: bool = True
+    zero_coef_tolerance: float = 1e-12
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.max_dead_feature_ratio <= 1:
+            raise ValueError("max_dead_feature_ratio must be in [0, 1]")
+        if self.zero_coef_tolerance < 0:
+            raise ValueError("zero_coef_tolerance must be >= 0")
+
+
+@dataclass(frozen=True)
+class GeneralizationGapSettings:
+    """Circuit D settings of the sanity gate.
+
+    Attributes:
+        max_generalization_gap: Circuit D threshold — ``RMSE_oof /
+            RMSE_full`` (default 1.5, ``>= 1``).
+        generalization_gap_mode: Circuit D routing of a gap violation:
+            ``"warn"`` (default) — ``soft_warnings``; ``"reject"`` — a reason
+            and disqualification.
+    """
+
+    max_generalization_gap: float = 1.5
+    generalization_gap_mode: GeneralizationGapMode = "warn"
+
+    def __post_init__(self) -> None:
+        if self.max_generalization_gap < 1:
+            raise ValueError("max_generalization_gap must be >= 1")
+        if self.generalization_gap_mode not in ("warn", "reject"):
+            raise ValueError(
+                "generalization_gap_mode must be 'warn' or 'reject'; "
+                f"got {self.generalization_gap_mode!r}"
+            )
+
+
+@dataclass(frozen=True)
+class PermutationSettings:
+    """The permutation-sensitivity settings of circuit C.
+
+    Attributes:
+        check_permutation_sensitivity: Enable the permutation sensitivity
+            audit of circuit C for nonlinear models (cost control).
+        permutation_max_rows: Row subsampling cap for the permutation path.
+        permutation_max_features: Cap on checked columns in the permutation
+            path.
+        permutation_repeats: Shuffle repeats per column.
+        permutation_seed: Fixed seed for permutation determinism.
+        permutation_tolerance: Relative "deadness" threshold of a feature in
+            the permutation path.
+    """
+
+    check_permutation_sensitivity: bool = True
+    permutation_max_rows: int = 5000
+    permutation_max_features: int = 100
+    permutation_repeats: int = 3
+    permutation_seed: int = 42
+    permutation_tolerance: float = 1e-3
+
+    def __post_init__(self) -> None:
+        if self.permutation_repeats < 1:
+            raise ValueError("permutation_repeats must be >= 1")
+        if self.permutation_max_rows < 1:
+            raise ValueError("permutation_max_rows must be >= 1")
+        if self.permutation_max_features < 1:
+            raise ValueError("permutation_max_features must be >= 1")
+        if self.permutation_tolerance < 0:
+            raise ValueError("permutation_tolerance must be >= 0")
 
 
 class ModelSanityGate:
@@ -131,126 +254,66 @@ class ModelSanityGate:
     def __init__(
         self,
         *,
-        min_prediction_diversity: float = 0.15,
-        adaptive_diversity: bool = True,
-        min_unique_count: int = 5,
-        min_unique_ratio: float = 0.05,
-        max_dead_feature_ratio: float = 0.4,
-        dead_features_require_low_diversity: bool = True,
-        zero_coef_tolerance: float = 1e-12,
-        max_generalization_gap: float = 1.5,
-        generalization_gap_mode: GeneralizationGapMode = "warn",
-        check_permutation_sensitivity: bool = True,
-        permutation_max_rows: int = 5000,
-        permutation_max_features: int = 100,
-        permutation_repeats: int = 3,
-        permutation_seed: int = 42,
-        permutation_tolerance: float = 1e-3,
+        diversity: DiversityThresholds | None = None,
+        dead_features: DeadFeatureThresholds | None = None,
+        generalization_gap: GeneralizationGapSettings | None = None,
+        permutation: PermutationSettings | None = None,
         check_diversity: bool = True,
         check_unique: bool = True,
         check_dead_features: bool = True,
         check_generalization_gap: bool = True,
         warn_only: bool = False,
     ) -> None:
-        """Initialize the gate with thresholds and circuit flags.
+        """Initialize the gate with grouped thresholds and circuit flags.
 
-                Args:
-                    min_prediction_diversity: circuit A threshold, in (0, 1]
-                        (default 0.15 — soft). Applied only in the
-                        non-adaptive mode.
-                    adaptive_diversity: adaptive mode A relative to the constant
-                        model: fails only for a zero prediction
-                        spread (the absolute threshold is not applied) and for
-                        models worse than the constant prediction
-                        (``R²_oof < 0``, i.e. the residual variance exceeds
-                        the target variance).
-                    min_unique_count: absolute lower bound for nunique (circuit B).
-                    min_unique_ratio: lower bound for the share of unique predictions,
-                        in (0, 1]. Applied as ``min_unique_ratio * N`` capped by
-                        ``nunique(y)`` — the number of distinct target values on the
-                        valid rows at the rounding granularity applied to predictions
-                        (a perfect model predicting y exactly can reach
-                        at most ``nunique(y)`` distinct predictions, so the threshold
-                        must never exceed that ceiling).
-                    max_dead_feature_ratio: dead-feature share threshold (circuit C):
-                        above it — a soft signal, and combined with a circuit A failure
-                        (when ``dead_features_require_low_diversity``) — disqualification.
-                    dead_features_require_low_diversity: allow the combined
-                        disqualification "many dead features AND low diversity".
-                    zero_coef_tolerance: coefficients with ``abs(coef) <=`` this value
-                        count as zero (linear path of circuit C).
-                    max_generalization_gap: circuit D threshold (≥ 1, default 1.5).
-        generalization_gap_mode: circuit D routing of a gap violation:
-                        ``"warn"`` (default) — the violation lands
-                        in ``soft_warnings`` (``is_valid`` stays True, severity ≤ 1),
-                        including an infinite gap from division by zero (``RMSE_full
-                        ≈ 0`` / ``RMSE_oof ≈ 0``); ``"reject"`` — a reason and
-                        disqualification. Contract violations
-                        (``y_pred_full = None``) and non-computability (no finite
-                        pairs) remain reasons in both modes.
-                    check_permutation_sensitivity: enable the permutation sensitivity
-                        audit of circuit C for nonlinear models (default True — the
-                        cost-controlled permutation path runs; False — the path is
-                        skipped and only the linear ``coef_`` path of circuit C works).
-                    permutation_max_rows: row subsampling for permutations (>= 1,
-                        default 5000).
-                    permutation_max_features: cap on checked columns (>= 1,
-                        default 100).
-                    permutation_repeats: shuffle repeats per column.
-                    permutation_seed: fixed seed for permutation determinism.
-                    permutation_tolerance: relative "deadness" threshold of a feature:
-                        ``|ΔMSE| / (|mse_base| + eps) < tolerance``.
-                    check_diversity: enable circuit A.
-                    check_unique: enable circuit B.
-                    check_dead_features: enable circuit C.
-                    check_generalization_gap: enable circuit D.
-                    warn_only: mode without the right to disqualify (statistics are
-                        computed, ``is_valid`` is always True).
+        The thresholds are grouped by circuit into frozen dataclasses, each
+        validating its own fields on construction.
 
-                Raises:
-                    ValueError: for invalid thresholds or parameter combinations.
+        Args:
+            diversity: Circuit A/B thresholds (see
+                :class:`DiversityThresholds`).
+            dead_features: Circuit C thresholds (see
+                :class:`DeadFeatureThresholds`).
+            generalization_gap: Circuit D settings (see
+                :class:`GeneralizationGapSettings`).
+            permutation: The permutation-sensitivity settings of circuit C
+                (see :class:`PermutationSettings`).
+            check_diversity: Enable circuit A.
+            check_unique: Enable circuit B.
+            check_dead_features: Enable circuit C.
+            check_generalization_gap: Enable circuit D.
+            warn_only: Mode without the right to disqualify (statistics are
+                computed, ``is_valid`` is always True).
+
+        Raises:
+            ValueError: for invalid thresholds or parameter combinations.
         """
-        if not 0 < min_prediction_diversity <= 1:
-            raise ValueError("min_prediction_diversity must be in (0, 1]")
-        if min_unique_count < 1:
-            raise ValueError("min_unique_count must be >= 1")
-        if not 0 < min_unique_ratio <= 1:
-            raise ValueError("min_unique_ratio must be in (0, 1]")
-        if not 0 <= max_dead_feature_ratio <= 1:
-            raise ValueError("max_dead_feature_ratio must be in [0, 1]")
-        if max_generalization_gap < 1:
-            raise ValueError("max_generalization_gap must be >= 1")
-        if generalization_gap_mode not in ("warn", "reject"):
-            raise ValueError(
-                "generalization_gap_mode must be 'warn' or 'reject'; "
-                f"got {generalization_gap_mode!r}"
-            )
-        if zero_coef_tolerance < 0:
-            raise ValueError("zero_coef_tolerance must be >= 0")
-        if permutation_repeats < 1:
-            raise ValueError("permutation_repeats must be >= 1")
-        if permutation_max_rows < 1:
-            raise ValueError("permutation_max_rows must be >= 1")
-        if permutation_max_features < 1:
-            raise ValueError("permutation_max_features must be >= 1")
-        if permutation_tolerance < 0:
-            raise ValueError("permutation_tolerance must be >= 0")
+        if diversity is None:
+            diversity = DiversityThresholds()
+        if dead_features is None:
+            dead_features = DeadFeatureThresholds()
+        if generalization_gap is None:
+            generalization_gap = GeneralizationGapSettings()
+        if permutation is None:
+            permutation = PermutationSettings()
 
-        self.min_prediction_diversity = min_prediction_diversity
-        self.adaptive_diversity = adaptive_diversity
-        self.min_unique_count = min_unique_count
-        self.min_unique_ratio = min_unique_ratio
-        self.max_dead_feature_ratio = max_dead_feature_ratio
-        self.dead_features_require_low_diversity = dead_features_require_low_diversity
-        self.zero_coef_tolerance = zero_coef_tolerance
-        self.max_generalization_gap = max_generalization_gap
-        self.generalization_gap_mode = generalization_gap_mode
-        self.check_permutation_sensitivity = check_permutation_sensitivity
-        self.permutation_max_rows = permutation_max_rows
-        self.permutation_max_features = permutation_max_features
-        self.permutation_repeats = permutation_repeats
-        self.permutation_seed = permutation_seed
-        self.permutation_tolerance = permutation_tolerance
+        self.min_prediction_diversity = diversity.min_prediction_diversity
+        self.adaptive_diversity = diversity.adaptive_diversity
+        self.min_unique_count = diversity.min_unique_count
+        self.min_unique_ratio = diversity.min_unique_ratio
+        self.max_dead_feature_ratio = dead_features.max_dead_feature_ratio
+        self.dead_features_require_low_diversity = (
+            dead_features.dead_features_require_low_diversity
+        )
+        self.zero_coef_tolerance = dead_features.zero_coef_tolerance
+        self.max_generalization_gap = generalization_gap.max_generalization_gap
+        self.generalization_gap_mode = generalization_gap.generalization_gap_mode
+        self.check_permutation_sensitivity = permutation.check_permutation_sensitivity
+        self.permutation_max_rows = permutation.permutation_max_rows
+        self.permutation_max_features = permutation.permutation_max_features
+        self.permutation_repeats = permutation.permutation_repeats
+        self.permutation_seed = permutation.permutation_seed
+        self.permutation_tolerance = permutation.permutation_tolerance
         self.check_diversity = check_diversity
         self.check_unique = check_unique
         self.check_dead_features = check_dead_features

@@ -91,8 +91,13 @@ from .trainer_data import (
     prepare_predict_input,
 )
 from .trainer_feature_selection import _resolve_feature_selection_active
-from .trainer_quick import run_train_model
-from .trainer_scoring import StepsFactory, score_on_validation_splits
+from .trainer_quick import TrainInvocation, run_train_model
+from .trainer_scoring import (
+    RepeatSettings,
+    StepsFactory,
+    ValidationScoringSettings,
+    score_on_validation_splits,
+)
 from .trainer_state import (
     ARTIFACT_FORMAT_VERSION,
     FeatureSelectionResult,
@@ -103,6 +108,32 @@ from .trainer_state import (
 )
 
 __all__ = ["ModelTrainer", "TrainerSettings", "TrainingError", "train_model"]
+
+
+def _validation_scoring_inputs(
+    settings: TrainerSettings, feature_selection_active: bool
+) -> tuple[ValidationScoringSettings, RepeatSettings]:
+    """Build the validation-scoring settings of ``ModelTrainer.fit``.
+
+    Groups the trainer settings into the parameter objects expected by
+    ``score_on_validation_splits``.
+    """
+    return (
+        ValidationScoringSettings(
+            feature_selection_active=feature_selection_active,
+            metric=settings.metric,
+            additional_metrics=settings.additional_metrics,
+            validation_strategy=settings.validation_strategy,
+            n_folds=settings.n_folds,
+            test_size=settings.test_size,
+            random_state=settings.random_state,
+            algorithm=settings.algorithm,
+        ),
+        RepeatSettings(
+            n_repeats=settings.n_repeats,
+            split_aggregation=settings.split_aggregation,
+        ),
+    )
 
 
 class ModelTrainer(TrainerViewMixin):
@@ -628,20 +659,15 @@ class ModelTrainer(TrainerViewMixin):
             # for model comparison in HPO (validation.iter_splits), so
             # val_score/additional_scores are honest estimates rather than
             # train scores.
+            scoring, repeats = _validation_scoring_inputs(
+                settings, feature_selection_active
+            )
             self._scores = score_on_validation_splits(
                 cast(Frame, features.X),
                 data.y,
                 make_steps,
-                feature_selection_active=feature_selection_active,
-                metric=settings.metric,
-                additional_metrics=settings.additional_metrics,
-                validation_strategy=settings.validation_strategy,
-                n_folds=settings.n_folds,
-                test_size=settings.test_size,
-                random_state=settings.random_state,
-                algorithm=settings.algorithm,
-                n_repeats=settings.n_repeats,
-                split_aggregation=settings.split_aggregation,
+                settings=scoring,
+                repeats=repeats,
             )
 
             # Final training on the full data (the artifact): the
@@ -884,15 +910,17 @@ def train_model(
             or a trainer that returned no score.
     """
     return run_train_model(
-        ModelTrainer,
-        cfg_or_algo,
-        metric_or_testsize,
-        params_or_metric,
-        X,
-        y,
-        enable_logging,
-        random_state,
-        log_path,
-        feature_selection_cfg=feature_selection_cfg,
-        feature_selection_active=feature_selection_active,
+        TrainInvocation(
+            trainer_cls=ModelTrainer,
+            cfg_or_algo=cfg_or_algo,
+            metric_or_testsize=metric_or_testsize,
+            params_or_metric=params_or_metric,
+            X=X,
+            y=y,
+            enable_logging=enable_logging,
+            random_state=random_state,
+            log_path=log_path,
+            feature_selection_cfg=feature_selection_cfg,
+            feature_selection_active=feature_selection_active,
+        )
     )

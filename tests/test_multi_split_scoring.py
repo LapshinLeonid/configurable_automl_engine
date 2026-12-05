@@ -29,16 +29,22 @@ from configurable_automl_engine.trainer_params import (
     _validate_n_repeats,
     _validate_split_aggregation,
 )
-from configurable_automl_engine.trainer_scoring import score_on_validation_splits
+from configurable_automl_engine.trainer_scoring import (
+    RepeatSettings,
+    ValidationScoringSettings,
+    score_on_validation_splits,
+)
 from configurable_automl_engine.trainer_state import ValidationScores
 from configurable_automl_engine.training_engine import artifact as artifact_mod
 from configurable_automl_engine.training_engine.artifact import (
+    FittedModelSpec,
     _build_trainer,
 )
 from configurable_automl_engine.training_engine.component import train_best_model
 from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.training_engine.finalists import (
+    FinalistFitRequest,
     _fit_finalist,
     _to_candidate,
 )
@@ -67,21 +73,7 @@ def _score(
     test_size: float = 0.2,
     metric: str = "rmse",
 ) -> ValidationScores:
-    return score_on_validation_splits(
-        X,
-        y,
-        _make_steps,
-        feature_selection_active=False,
-        metric=metric,
-        additional_metrics=["mae", "r2"],
-        validation_strategy=strategy,
-        n_folds=n_folds,
-        test_size=test_size,
-        random_state=42,
-        algorithm="ridge",
-        n_repeats=n_repeats,
-        split_aggregation=split_aggregation,
-    )
+    return score_on_validation_splits(X, y, _make_steps, settings=ValidationScoringSettings(feature_selection_active=False, metric=metric, additional_metrics=["mae", "r2"], validation_strategy=strategy, n_folds=n_folds, test_size=test_size, random_state=42, algorithm="ridge"), repeats=RepeatSettings(n_repeats=n_repeats, split_aggregation=split_aggregation))
 
 
 def test_n_repeats_one_is_the_classic_single_split() -> None:
@@ -234,20 +226,7 @@ def test_real_nan_prediction_invalidates_only_its_repeat(
         return [("model", _NaNPredictor(call_counter))]
 
     with caplog.at_level(logging.WARNING):
-        scores = score_on_validation_splits(
-            X,
-            y,
-            make_steps,
-            feature_selection_active=False,
-            metric="rmse",
-            additional_metrics=[],
-            validation_strategy="k_fold",
-            n_folds=4,
-            test_size=0.2,
-            random_state=42,
-            algorithm="ridge",
-            n_repeats=2,
-        )
+        scores = score_on_validation_splits(X, y, make_steps, settings=ValidationScoringSettings(feature_selection_active=False, metric="rmse", additional_metrics=[], validation_strategy="k_fold", n_folds=4, test_size=0.2, random_state=42, algorithm="ridge"), repeats=RepeatSettings(n_repeats=2))
 
     assert "non-finite predictions" in caplog.text
     assert scores.oof_repeat_scores is not None
@@ -431,20 +410,7 @@ def test_all_repeats_failed_raise_the_primary_failure() -> None:
         raise ValueError("cannot build")
 
     with pytest.raises(TrainingError, match="Validation scoring failed for all folds"):
-        score_on_validation_splits(
-            X,
-            y,
-            broken_steps,
-            feature_selection_active=False,
-            metric="rmse",
-            additional_metrics=[],
-            validation_strategy="k_fold",
-            n_folds=3,
-            test_size=0.2,
-            random_state=42,
-            algorithm="ridge",
-            n_repeats=2,
-        )
+        score_on_validation_splits(X, y, broken_steps, settings=ValidationScoringSettings(feature_selection_active=False, metric="rmse", additional_metrics=[], validation_strategy="k_fold", n_folds=3, test_size=0.2, random_state=42, algorithm="ridge"), repeats=RepeatSettings(n_repeats=2))
 
 
 def test_repeats_may_exceed_folds() -> None:
@@ -518,23 +484,25 @@ def test_general_repeat_settings_reach_build_trainer_and_finalist() -> None:
         algorithms={"ridge": {"enable": True}},
     )
     algo_cfg = cfg.algorithms.ridge
-    built = _build_trainer("ridge", algo_cfg, {"alpha": 0.5}, cfg)
+    built = _build_trainer(FittedModelSpec("ridge", algo_cfg, {"alpha": 0.5}, cfg))
     assert built.n_repeats == 2
     assert built.split_aggregation == "mean"
 
     X, y = _frame(n_samples=20)
     finalist = _fit_finalist(
-        "ridge",
-        algo_cfg,
-        X,
-        y,
-        {"alpha": 0.5},
-        cfg,
-        "r2",
-        validation_strategy="k_fold",
-        n_folds=3,
-        test_size=0.2,
-        random_state=42,
+        FinalistFitRequest(
+            algo_name="ridge",
+            algo_cfg=algo_cfg,
+            X=X,
+            y=y,
+            best_params={"alpha": 0.5},
+            cfg=cfg,
+            metric_name_sklearn="r2",
+            validation_strategy="k_fold",
+            n_folds=3,
+            test_size=0.2,
+            random_state=42,
+        )
     )
     assert finalist.n_repeats == 2
     assert finalist.split_aggregation == "mean"

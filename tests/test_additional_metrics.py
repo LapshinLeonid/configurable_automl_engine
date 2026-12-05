@@ -26,7 +26,10 @@ from pydantic import ValidationError
 from configurable_automl_engine.trainer import ModelTrainer, TrainingError
 from configurable_automl_engine.training_engine.component import train_best_model
 from configurable_automl_engine.training_engine.state import PhaseResult
-from configurable_automl_engine.training_engine.artifact import _fit_and_save
+from configurable_automl_engine.training_engine.artifact import (
+    FittedModelSpec,
+    _fit_and_save,
+)
 from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.training_engine.config_parser import Config
 from tests.trainer_factory import make_trainer
@@ -463,7 +466,7 @@ def test_train_best_model_returns_additional_metrics(tiny_df):
     assert result["metric"] == "rmse"
     mock_save.assert_called_once()
     # Additional metrics are forwarded from the config to the final training
-    cfg_passed = mock_save.call_args.args[6]
+    cfg_passed = mock_save.call_args.args[0].cfg
     assert cfg_passed.general.additional_metrics == ["r2", "mae"]
 
 
@@ -599,15 +602,7 @@ def test_fit_and_save_forwards_additional_metrics(tmp_path, tiny_df):
         "configurable_automl_engine.training_engine.artifact.ModelTrainer",
         fake_module.ModelTrainer,
     ):
-        trainer = _fit_and_save(
-            "elasticnet",
-            algo_cfg,
-            tiny_df.drop(columns="target"),
-            tiny_df["target"],
-            {},
-            tmp_path / "m.pkl",
-            cfg,
-        )
+        trainer = _fit_and_save(FittedModelSpec(algo_name="elasticnet", algo_cfg=algo_cfg, best_params={}, cfg=cfg), tiny_df.drop(columns="target"), tiny_df["target"], tmp_path / "m.pkl")
 
     assert isinstance(trainer, FakeTrainer)
     assert trainer.settings.additional_metrics == ["r2", "mae"]
@@ -635,15 +630,7 @@ def test_fit_and_save_forwards_empty_additional_metrics(tmp_path, tiny_df):
         "configurable_automl_engine.training_engine.artifact.ModelTrainer",
         fake_module.ModelTrainer,
     ):
-        trainer = _fit_and_save(
-            "elasticnet",
-            algo_cfg,
-            tiny_df.drop(columns="target"),
-            tiny_df["target"],
-            {},
-            tmp_path / "m.pkl",
-            cfg,
-        )
+        trainer = _fit_and_save(FittedModelSpec(algo_name="elasticnet", algo_cfg=algo_cfg, best_params={}, cfg=cfg), tiny_df.drop(columns="target"), tiny_df["target"], tmp_path / "m.pkl")
 
     assert trainer.settings.additional_metrics == []
 

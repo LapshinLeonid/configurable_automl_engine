@@ -44,7 +44,11 @@ from configurable_automl_engine.training_engine.sanity_circuits import (
 )
 from configurable_automl_engine.training_engine.sanity_gate import (
     Circuit,
+    DeadFeatureThresholds,
+    DiversityThresholds,
+    GeneralizationGapSettings,
     ModelSanityGate,
+    PermutationSettings,
 )
 from configurable_automl_engine.training_engine.sanity_repeats import (
     check_diversity_repeats,
@@ -95,10 +99,7 @@ def _candidate(
 
 
 def _gate_without_other_circuits(**kwargs: Any) -> ModelSanityGate:
-    return ModelSanityGate(
-        check_dead_features=False,
-        **kwargs,
-    )
+    return ModelSanityGate(check_dead_features=False, **kwargs)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -112,12 +113,7 @@ def test_identical_repeats_keep_the_single_split_diversity_and_verdict(
 ):
     y = np.linspace(-5.0, 5.0, 200)
     honest = y.copy()
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.5,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.5), check_unique=False, check_generalization_gap=False)
 
     single = gate.check(y=y, y_pred_oof=honest)
     multi = gate.check(
@@ -136,12 +132,7 @@ def test_diversity_median_rejects_a_majority_of_degenerate_repeats():
     y = np.linspace(-5.0, 5.0, 200)
     honest = y.copy()
     constant = np.full_like(y, float(np.mean(y)))
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.15,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.15), check_unique=False, check_generalization_gap=False)
 
     single = gate.check(y=y, y_pred_oof=honest)
     diluted = gate.check(
@@ -160,12 +151,7 @@ def test_diversity_median_boundary_passes_at_any_repeat_count():
     y = np.linspace(-5.0, 5.0, 200)
     honest = y.copy()
     constant = np.full_like(y, float(np.mean(y)))
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.5,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.5), check_unique=False, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -184,12 +170,7 @@ def test_identical_repeats_keep_the_single_split_unique_ratio(repeats: int):
     # 190 distinct predictions: the single split passes the 90% bar.
     oof[-10:] = oof[0]
     valid = np.isfinite(y) & np.isfinite(oof)
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        min_unique_count=5,
-        min_unique_ratio=0.9,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(min_unique_count=5, min_unique_ratio=0.9), check_diversity=False, check_generalization_gap=False)
 
     single_ratio, single_reasons, _ = check_unique(
         y, oof, valid, min_unique_count=5, min_unique_ratio=0.9
@@ -210,12 +191,7 @@ def test_unique_median_rejects_a_majority_of_constant_repeats():
     y = np.linspace(0.0, 100.0, 200)
     honest = np.round(y, decimals=1)
     constant = np.full_like(y, float(np.mean(y)))
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        min_unique_count=5,
-        min_unique_ratio=0.9,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(min_unique_count=5, min_unique_ratio=0.9), check_diversity=False, check_generalization_gap=False)
 
     single = gate.check(y=y, y_pred_oof=honest)
     rejected = gate.check(
@@ -234,11 +210,7 @@ def test_gate_reports_the_number_of_repeat_vectors():
     y = np.linspace(-1.0, 1.0, 50)
     full = _with_rmse(y, 0.2, 1)
     repeats = [_with_rmse(y, 0.1, 2), _with_rmse(y, 0.3, 3)]
-    gate = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_dead_features=False)
 
     result = gate.check(
         y=y,
@@ -323,12 +295,7 @@ def test_mixed_repeat_decisions_are_aggregated_once_in_warn_mode():
     # Ratios 1.0 and 3.0: the median (2.0) is above the threshold even though
     # one repeat alone would have passed.
     repeats = [_with_rmse(y, 0.2, 2), _with_rmse(y, 0.6, 3)]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="warn",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="warn", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     result = gate.check(
         y=y,
@@ -350,12 +317,7 @@ def test_repeat_majority_below_threshold_keeps_the_gap_clean():
         _with_rmse(y, 0.24, 3),  # ratio 1.2
         _with_rmse(y, 0.6, 4),  # ratio 3.0
     ]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="warn",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="warn", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     result = gate.check(
         y=y,
@@ -381,12 +343,7 @@ def test_aggregated_gap_disqualifies_in_reject_mode_and_reaches_breaker():
         y_full=full,
         rmse_full=float(oof_rmse(y, full, expected=np.ones(len(y), dtype=bool))),
     )
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     result = select_robust_winner(
         {"overfit": candidate},
@@ -425,11 +382,7 @@ def test_winner_is_ranked_on_the_common_rows_of_the_oof_vectors():
         rmse_oof=0.20,
         y_oof=_with_rmse(y, 0.10, 2),
     )
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False, check_generalization_gap=False)
 
     result = select_robust_winner(
         {"better_aggregate": better_aggregate, "better_split": better_split},
@@ -485,11 +438,7 @@ def test_to_candidate_forwards_repeat_vectors_and_scores():
 
 
 def test_serialized_audit_states_the_number_of_repeats():
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False, check_generalization_gap=False)
     y = np.linspace(-1.0, 1.0, 20)
     oof = _with_rmse(y, 0.2, 1)
     audit = gate.check(
@@ -506,10 +455,7 @@ def test_multi_split_gate_is_deterministic():
     y = np.linspace(-1.0, 1.0, 60)
     full = _with_rmse(y, 0.2, 1)
     repeats = [_with_rmse(y, 0.1, 2), _with_rmse(y, 0.3, 3)]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False)
 
     first = gate.check(
         y=y,
@@ -529,11 +475,7 @@ def test_multi_split_gate_is_deterministic():
 
 def test_audit_equality_treats_distinct_nan_metrics_as_equal():
     y = np.linspace(-1.0, 1.0, 40)
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=_with_rmse(y, 0.2, 1))
     same_metrics = replace(
         result,
@@ -594,12 +536,7 @@ def test_to_candidate_filters_repeats_invalidated_by_scoring():
         pd.DataFrame({"x": y}),
         pd.Series(y),
     )
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
     result = gate.check(
         y=y,
         y_pred_oof=candidate.y_pred_oof,
@@ -643,12 +580,7 @@ def test_circuit_d_finite_median_ignores_an_infinite_repeat_in_reject_mode():
         _with_rmse(y, 0.2, 2),  # ratio 1.0
         _with_rmse(y, 0.3, 3),  # ratio 1.5 (median, equality passes)
     ]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     result = gate.check(
         y=y,
@@ -671,12 +603,7 @@ def test_circuit_d_infinite_median_rejects_in_reject_mode():
         y.copy(),
         _with_rmse(y, 0.2, 2),
     ]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     result = gate.check(
         y=y,
@@ -695,12 +622,7 @@ def test_circuit_d_reject_repeats_keeps_reason_circuits_aligned():
     y = np.linspace(-1.0, 1.0, 100)
     full = _with_rmse(y, 0.2, 1)
     repeats = [_with_rmse(y, 0.4, 2), _with_rmse(y, 0.6, 3)]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = _gate_without_other_circuits(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_diversity=False, check_unique=False)
 
     # Median gap violation: the aggregated warning is routed to reasons.
     median_rejected = gate.check(
@@ -737,11 +659,7 @@ def test_circuit_d_reject_repeats_keeps_reason_circuits_aligned():
 def test_adaptive_diversity_uses_median_r2(sign: float, expected_valid: bool):
     y = np.linspace(-1.0, 1.0, 100)
     repeats = [sign * y + _with_rmse(np.zeros_like(y), 0.05, i) for i in range(3)]
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -758,11 +676,7 @@ def test_adaptive_diversity_median_can_mix_positive_and_negative_repeats():
     y = np.linspace(-1.0, 1.0, 100)
     positive = y + _with_rmse(np.zeros_like(y), 0.05, 1)
     negative = -y + _with_rmse(np.zeros_like(y), 0.05, 2)
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -776,11 +690,7 @@ def test_adaptive_diversity_median_can_mix_positive_and_negative_repeats():
 def test_diversity_constant_target_is_a_soft_warning_in_repeat_path():
     y = np.zeros(50)
     repeats = [np.ones(50), np.arange(50, dtype=float)]
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -796,11 +706,7 @@ def test_diversity_constant_target_is_a_soft_warning_in_repeat_path():
 def test_diversity_without_finite_pairs_in_any_repeat_is_a_reason():
     y = np.linspace(-1.0, 1.0, 50)
     repeats = [np.full_like(y, np.nan), np.full_like(y, np.nan)]
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -815,11 +721,7 @@ def test_diversity_without_finite_pairs_in_any_repeat_is_a_reason():
 def test_unique_without_finite_pairs_in_any_repeat_is_a_reason():
     y = np.linspace(-1.0, 1.0, 50)
     repeats = [np.full_like(y, np.nan), np.full_like(y, np.nan)]
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=True,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=True, check_generalization_gap=False)
 
     result = gate.check(
         y=y,
@@ -974,11 +876,7 @@ def test_all_invalid_repeats_are_rejected_not_audited_fall_back():
         pd.DataFrame({"x": y}),
         pd.Series(y),
     )
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False, check_generalization_gap=False)
 
     result = select_robust_winner(
         {"invalid": invalid_candidate, "good": good_candidate},
@@ -1012,11 +910,7 @@ def test_successful_audit_reports_the_trainer_repeat_count():
             _with_rmse(y, 0.4, 3),
         ],
     )
-    gate = _gate_without_other_circuits(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(check_diversity=False, check_unique=False, check_generalization_gap=False)
 
     result = select_robust_winner(
         {"mixed": candidate},
@@ -1082,15 +976,7 @@ def test_gate_uses_the_only_valid_repeat_instead_of_invalid_representative():
     invalid = np.full_like(y, float(np.mean(y)))
     invalid[::2] = np.nan
     full = _with_rmse(y, 0.2, 2)
-    gate = ModelSanityGate(
-        check_dead_features=False,
-        adaptive_diversity=False,
-        min_prediction_diversity=0.5,
-        min_unique_count=5,
-        min_unique_ratio=0.9,
-        generalization_gap_mode="reject",
-        max_generalization_gap=1.5,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.5, min_unique_count=5, min_unique_ratio=0.9), generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject", max_generalization_gap=1.5), check_dead_features=False)
 
     result = gate.check(
         y=y,
@@ -1149,12 +1035,7 @@ def test_no_valid_oof_candidate_sorts_after_circuit_failure_in_fallback():
         n_repeats=2,
     )
     candidates = {"bad": bad, "weak": weak}
-    gate = _gate_without_other_circuits(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.5,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = _gate_without_other_circuits(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.5), check_unique=False, check_generalization_gap=False)
 
     result = select_robust_winner(
         candidates,
@@ -1173,14 +1054,7 @@ def test_mixed_no_pairs_and_constant_target_returns_soft_warning():
     y = np.full(100, 5.0)
     constant = np.full(100, 5.0)
     no_pairs = np.full(100, np.nan)
-    gate = ModelSanityGate(
-        check_diversity=True,
-        adaptive_diversity=False,
-        min_prediction_diversity=0.5,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.5), check_diversity=True, check_unique=False, check_dead_features=False, check_generalization_gap=False)
 
     single = gate.check(y=y, y_pred_oof=constant)
     mixed = gate.check(

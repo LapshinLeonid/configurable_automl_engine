@@ -1118,6 +1118,26 @@ algorithms:
       n_estimators: [50, 300]
 ```
 
+### Low-level `ModelSanityGate` constructor
+
+`from configurable_automl_engine.training_engine.sanity_gate import ModelSanityGate`
+
+The engine builds the gate from the `general.sanity_gate` config block; the
+class is also usable directly. Its thresholds are grouped by circuit into four
+frozen dataclasses, each validating its own fields on construction:
+
+| Argument | Type | Default | Holds |
+|----------|------|---------|-------|
+| `diversity` | `DiversityThresholds` | `DiversityThresholds()` | `min_prediction_diversity`, `adaptive_diversity`, `min_unique_count`, `min_unique_ratio` (checks A/B). |
+| `dead_features` | `DeadFeatureThresholds` | `DeadFeatureThresholds()` | `max_dead_feature_ratio`, `dead_features_require_low_diversity`, `zero_coef_tolerance` (check C). |
+| `generalization_gap` | `GeneralizationGapSettings` | `GeneralizationGapSettings()` | `max_generalization_gap`, `generalization_gap_mode` (check D). |
+| `permutation` | `PermutationSettings` | `PermutationSettings()` | `check_permutation_sensitivity`, `permutation_max_rows`, `permutation_max_features`, `permutation_repeats`, `permutation_seed`, `permutation_tolerance` (check C shuffle path). |
+
+The circuit enable flags (`check_diversity`, `check_unique`,
+`check_dead_features`, `check_generalization_gap`) and `warn_only` stay flat
+keyword arguments. An invalid threshold raises `ValueError` from the dataclass
+that owns it.
+
 ### Sanity Gate report
 
 Every select step with `strategy: "sanity_gate"` adds a section to
@@ -2106,19 +2126,21 @@ Passing `"auto"` directly to `ModelTrainer` / `tuner.optimize` is rejected with 
 
 ---
 
-## `run_parallel(func, args_seq, ...)`
+## `run_parallel(task, ...)`
 
-`from configurable_automl_engine.training_engine.thread_pool import run_parallel`
+`from configurable_automl_engine.training_engine.thread_pool import ParallelTask, run_parallel`
 
 Executes a function in parallel across multiple workers (threads or processes) with shared memory and disk persistence support.
+
+The callable and its argument sequences are grouped into a `ParallelTask`
+(`run_parallel(task, ...)`); the remaining arguments are the scheduling and
+transport options.
 
 **Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `func` | `Callable` | — | Function to execute. In `"processes"` mode it must be picklable by reference (a module-level function). |
-| `args_seq` | `Iterable[Sequence]` or `None` | `None` | Sequence of argument tuples. `None` means **one call without arguments**; an empty sequence (`[]`) means **zero tasks**: `func` is never called and the result is `[]`. |
-| `kwargs_seq` | `Iterable[Mapping]` or `None` | `None` | Sequence of keyword argument dicts (same length as `args_seq`). |
+| `task` | `ParallelTask` | — | The callable and its argument sequences to run (see below). |
 | `max_workers` | `int` or `None` | `None` | Max worker count (defaults to CPU count). |
 | `mode` | `str` | `"threads"` | `"threads"` or `"processes"`. Any other value raises `ValueError`. |
 | `timeout` | `float` or `None` | `None` | Global timeout in seconds for the whole batch. Used only in `"processes"` mode (hard: the workers are terminated). A task still running when it expires is `timed_out`, a task that has not started yet is `cancelled`. `None` — no limit. In `"threads"` mode it is ignored with a warning — a running Python function cannot be interrupted, so a soft timeout did not save time and only discarded ready results. |
@@ -2127,6 +2149,14 @@ Executes a function in parallel across multiple workers (threads or processes) w
 | `disk_args_indices` | `list[int]` or `None` | `None` | Indices of DataFrame args to persist to disk. |
 | `shutdown_grace_period` | `float` | `5.0` | When workers are terminated (a timeout, a crash, an error, an interrupt), the seconds between SIGTERM and SIGKILL (`"processes"` mode only). |
 | `mp_context` | `str`, `multiprocessing` context or `None` | `None` | The start method of the worker processes: `"forkserver"`, `"spawn"`, `"fork"` or a context object. `None` uses the engine default: **`"forkserver"` where the platform has it (Linux, macOS), otherwise `"spawn"` (Windows)** — the same on every supported Python version. Reason: `fork` copies a multi-threaded parent (pandas, BLAS, the executor's own threads) and can deadlock the child; Python 3.12+ warns about it and Python 3.14 made `forkserver` the POSIX default. Pinning the method keeps 3.11–3.14 consistent. Cost: the workers do not inherit the parent's memory, so patches made in the parent process do not reach them, and the function's module must be importable by name. To keep the worker start fast, the fork server preloads numpy/pandas and the function's module once per process. The queue deadline of a task (see `task_timeout`) also covers the worker start-up. |
+
+`ParallelTask` is a frozen dataclass:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `func` | `Callable` | — | Function to execute. In `"processes"` mode it must be picklable by reference (a module-level function). |
+| `args_seq` | `Iterable[Sequence]` or `None` | `None` | Sequence of argument tuples. `None` means **one call without arguments**; an empty sequence (`[]`) means **zero tasks**: `func` is never called and the result is `[]`. |
+| `kwargs_seq` | `Iterable[Mapping]` or `None` | `None` | Sequence of keyword argument dicts (same length as `args_seq`). |
 
 **Returns:** `list[Any]` — results in the same order as inputs. A task that failed, timed out, crashed its worker or was cancelled returns `None`.
 
@@ -2140,7 +2170,7 @@ Executes a function in parallel across multiple workers (threads or processes) w
 
 **Cleanup.** The shared-memory segments, the disk-cache temp files and the start-signal segments created by the run are removed on every exit path: success, timeout, crash, exception and `KeyboardInterrupt` (which is re-raised).
 
-**Outcomes.** The engine itself calls the internal `run_parallel_outcomes(...)` (same arguments), which returns a `TaskOutcome` per task: `status` (`ok` / `failed` / `timed_out` / `crashed` / `cancelled`), `value`, `error` (exception type and message), `attempts` and `duration`. An algorithm whose HPO worker did not return is listed in `disqualified_algorithms` with the reason, e.g. `"timed out after 600 s"`, `"worker process crashed (exit code -9)"` or `"failed: ValueError: ..."`.
+**Outcomes.** The engine itself calls the internal `run_parallel_outcomes(...)` (same task and scheduling options), which returns a `TaskOutcome` per task: `status` (`ok` / `failed` / `timed_out` / `crashed` / `cancelled`), `value`, `error` (exception type and message), `attempts` and `duration`. An algorithm whose HPO worker did not return is listed in `disqualified_algorithms` with the reason, e.g. `"timed out after 600 s"`, `"worker process crashed (exit code -9)"` or `"failed: ValueError: ..."`.
 
 ---
 

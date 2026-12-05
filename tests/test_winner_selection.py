@@ -54,7 +54,13 @@ from configurable_automl_engine.training_engine.state import (
     PhaseResult,
 )
 from configurable_automl_engine.common.metrics import oof_rmse
-from configurable_automl_engine.training_engine.sanity_gate import ModelSanityGate
+from configurable_automl_engine.training_engine.sanity_gate import (
+    DeadFeatureThresholds,
+    DiversityThresholds,
+    GeneralizationGapSettings,
+    ModelSanityGate,
+    PermutationSettings,
+)
 from configurable_automl_engine.tuner import (
     HPO_WORST_SCORE,
     WORST_SCORE_THRESHOLD,
@@ -374,7 +380,7 @@ def test_boundary_active_reports_disqualifications_without_changing_pool():
     """
     X, y = _golden_dataset(n=30, seed=7)
     cands = _golden_candidates(X, y)
-    gate = ModelSanityGate(generalization_gap_mode="reject")
+    gate = ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject"))
     X_df, y_s = pd.DataFrame(X), pd.Series(y)
 
     off = select_robust_winner(cands, X_df, y_s, gate, mode="off")
@@ -472,7 +478,7 @@ The degenerate (a) 'shelf' ElasticNet, (b) SVR-sigmoid on the tanh
         cands,
         pd.DataFrame(X),
         pd.Series(y),
-        ModelSanityGate(generalization_gap_mode="reject"),
+        ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject")),
         mode="active",
     )
     assert res.winner_algo == "honest_gbr"

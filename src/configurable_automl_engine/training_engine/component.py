@@ -50,7 +50,7 @@ from configurable_automl_engine.training_engine.config_parser import (
     HPOPhaseCfg,
 )
 
-from .artifact import persist_artifact
+from .artifact import ArtifactLocation, persist_artifact
 from .data_prep import load_config, prepare_dataset
 from .ensemble_step import build_ensemble_from_context
 from .finalists import is_valid_winner_score
@@ -78,7 +78,7 @@ from .state import (
     _HpoPhaseSpec,
     _HPOWorkerResult,
 )
-from .thread_pool import TaskOutcome, run_parallel_outcomes
+from .thread_pool import ParallelTask, TaskOutcome, run_parallel_outcomes
 
 __all__ = ["execute_phases", "train_best_model"]
 
@@ -497,8 +497,10 @@ def _run_phase_workers(
     # Execution (parallel or sequential)
     if cfg.general.parallel_strategy == "algorithms" and len(current_candidates) > 1:
         outcomes = run_parallel_outcomes(
-            _hpo_phase_worker,
-            args_seq=[(n, a, spec, X) for n, a in current_candidates.items()],
+            ParallelTask(
+                _hpo_phase_worker,
+                args_seq=[(n, a, spec, X) for n, a in current_candidates.items()],
+            ),
             max_workers=cfg.general.max_workers,
             mode=cfg.general.parallel_mode,
             # X is transferred through shared memory (or the disk cache)
@@ -823,12 +825,14 @@ def _run_after_phases(
             f"refusing to report it."
         )
     result = persist_artifact(
-        cfg=cfg,
-        prepared=prepared,
-        winner_algo=winner_algo,
-        final_score=final_score,
-        final_params=final_params,
-        model_path_override=model_path_override,
+        ArtifactLocation(
+            cfg=cfg,
+            prepared=prepared,
+            winner_algo=winner_algo,
+            final_score=final_score,
+            final_params=final_params,
+            model_path_override=model_path_override,
+        ),
         disqualified_algorithms=ctx.disqualified_algorithms,
         pre_trained_trainer=ctx.pre_trained_trainer,
         sanity_gate_sections=ctx.sanity_gate_sections or None,

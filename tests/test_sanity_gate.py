@@ -48,7 +48,11 @@ from sklearn.tree import DecisionTreeRegressor
 
 from configurable_automl_engine.training_engine.sanity_gate import (
     Circuit,
+    DeadFeatureThresholds,
+    DiversityThresholds,
+    GeneralizationGapSettings,
     ModelSanityGate,
+    PermutationSettings,
     SanityCheckResult,
 )
 
@@ -164,9 +168,7 @@ def test_reason_circuits_must_align_with_reasons():
 def test_diversity_honest_model_passes_circuit_a():
     X, y = _dataset()
     oof, full, model = _honest_oof_full(lambda: SVR(kernel="rbf", C=10.0), X, y)
-    gate = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model)
     assert result.is_valid
     assert result.diversity_ratio > 0.15
@@ -175,9 +177,7 @@ def test_diversity_honest_model_passes_circuit_a():
 
 def test_diversity_constant_predictions_fail():
     y = np.arange(100, dtype=float)
-    gate = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.full(100, y.mean()))
     assert not result.is_valid
     assert any("Circuit A" in r for r in result.reasons)
@@ -190,24 +190,12 @@ def test_diversity_boundary_equality_passes():
     # compares against the constant model instead).
     y = np.arange(200, dtype=float)
     c = np.sqrt(0.15)
-    gate = ModelSanityGate(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.15,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.15), check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=c * y)
     assert result.is_valid
     assert result.diversity_ratio == pytest.approx(0.15, abs=1e-9)
 
-    below = ModelSanityGate(
-        adaptive_diversity=False,
-        min_prediction_diversity=0.15,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    below = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False, min_prediction_diversity=0.15), check_unique=False, check_dead_features=False, check_generalization_gap=False)
     res_below = below.check(y=y, y_pred_oof=np.sqrt(0.149) * y)
     assert not res_below.is_valid
     assert any("Circuit A" in r for r in res_below.reasons)
@@ -215,9 +203,7 @@ def test_diversity_boundary_equality_passes():
 
 def test_diversity_constant_target_skips_with_warning():
     y = np.full(50, 5.0)
-    gate = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.full(50, 5.0))
     assert result.is_valid  # Circuit A skipped; Circuit B is evaluated
     assert any("target variance is zero" in w for w in result.soft_warnings)
@@ -226,12 +212,7 @@ def test_diversity_constant_target_skips_with_warning():
     assert np.isnan(result.diversity_ratio)
     # The adaptive mode degrades identically on a constant target: the
     # R²_oof baseline is undefined (NaN) and the circuit still skips.
-    adaptive = ModelSanityGate(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    adaptive = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_dead_features=False, check_generalization_gap=False)
     adaptive_result = adaptive.check(y=y, y_pred_oof=np.full(50, 5.0))
     assert adaptive_result.is_valid
     assert np.isnan(adaptive_result.diversity_ratio)
@@ -240,12 +221,7 @@ def test_diversity_constant_target_skips_with_warning():
 
 def test_diversity_adaptive_mode_relative_to_constant_model():
     y = np.arange(100, dtype=float)
-    gate = ModelSanityGate(
-        adaptive_diversity=True,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=True), check_unique=False, check_dead_features=False, check_generalization_gap=False)
     # Any positive spread is better than a constant model.
     result = gate.check(y=y, y_pred_oof=0.01 * y)
     assert result.is_valid
@@ -276,19 +252,12 @@ def test_diversity_adaptive_mode_is_default():
     noise_std = np.sqrt(np.var(signal) * (1.0 / 0.1 - 1.0))
     y = signal + rng.randn(n) * noise_std
     pred = 0.316227766 * signal  # perfect signal recovery → R² ≈ 0.1
-    result = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    ).check(y=y, y_pred_oof=pred)
+    result = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=pred)
     assert result.is_valid
     assert result.reasons == []
     assert result.diversity_ratio < 0.15  # below the legacy fixed threshold
     # The same input under the legacy fixed threshold fails.
-    legacy = ModelSanityGate(
-        adaptive_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    ).check(y=y, y_pred_oof=pred)
+    legacy = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False), check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=pred)
     assert not legacy.is_valid
     assert any("Circuit A" in r for r in legacy.reasons)
 
@@ -305,20 +274,13 @@ def test_diversity_adaptive_negative_r2_oof_rejected():
     n = 300
     y = rng.randn(n)
     pred = -0.5 * y + rng.randn(n) * 0.05  # anti-correlated: R²_oof < 0
-    gate = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=pred)
     assert not result.is_valid
     assert any("R²_oof" in r and "worse than the constant" in r for r in result.reasons)
     assert result.diversity_ratio > 0.0  # the ratio alone would not fail
     # The legacy fixed threshold does not see the negative R² (0.25 > 0.15).
-    legacy = ModelSanityGate(
-        adaptive_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    ).check(y=y, y_pred_oof=pred)
+    legacy = ModelSanityGate(diversity=DiversityThresholds(adaptive_diversity=False), check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=pred)
     assert legacy.is_valid
 
 
@@ -333,9 +295,7 @@ def test_diversity_adaptive_weak_positive_r2_passes():
     sigmoid = SVR(kernel="sigmoid", gamma=0.001, coef0=0.0).fit(X, y)
     pred = sigmoid.predict(X)
     assert pred.std() < 0.1 * y.std()  # the plateau precondition
-    result = ModelSanityGate(
-        check_unique=False, check_dead_features=False, check_generalization_gap=False
-    ).check(y=y, y_pred_oof=pred)
+    result = ModelSanityGate(check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=pred)
     assert result.is_valid
     assert result.reasons == []
     # The legacy fixed threshold would have disqualified it (diversity ≈ 0.08).
@@ -363,9 +323,7 @@ def test_diversity_adaptive_deep_tree_negative_oof_r2_rejected():
         oof[te] = tree.predict(X[te])
     tree = DecisionTreeRegressor(max_depth=20, random_state=0).fit(X, y)
     assert 1.0 - np.var(y - oof) / np.var(y) < 0.0  # precondition: R²_oof < 0
-    result = ModelSanityGate(
-        check_dead_features=False, check_generalization_gap=False
-    ).check(y=y, y_pred_oof=oof, y_pred_full=tree.predict(X), X=X, model=tree)
+    result = ModelSanityGate(check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=oof, y_pred_full=tree.predict(X), X=X, model=tree)
     assert not result.is_valid
     assert any("R²_oof" in r and "worse than the constant" in r for r in result.reasons)
 
@@ -377,9 +335,7 @@ def test_diversity_adaptive_deep_tree_negative_oof_r2_rejected():
 
 def test_unique_honest_predictions_pass():
     y = np.arange(100, dtype=float)
-    gate = ModelSanityGate(
-        check_diversity=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.linspace(0, 100, 100))
     assert result.is_valid
     assert result.unique_ratio == pytest.approx(1.0)
@@ -388,9 +344,7 @@ def test_unique_honest_predictions_pass():
 
 def test_unique_constant_predictions_fail():
     y = np.arange(100, dtype=float)
-    gate = ModelSanityGate(
-        check_diversity=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.full(100, 42.0))
     assert not result.is_valid
     assert any("Circuit B" in r for r in result.reasons)
@@ -400,21 +354,11 @@ def test_unique_constant_predictions_fail():
 def test_unique_boundary_equal_to_min_unique_count_passes():
     y = np.arange(100, dtype=float)
     pred = np.tile(np.arange(5, dtype=float), 20)  # exactly 5 unique values
-    gate = ModelSanityGate(
-        min_unique_count=5,
-        check_diversity=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(min_unique_count=5), check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=pred)
     assert result.is_valid
 
-    gate_strict = ModelSanityGate(
-        min_unique_count=6,
-        check_diversity=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate_strict = ModelSanityGate(diversity=DiversityThresholds(min_unique_count=6), check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     res_strict = gate_strict.check(y=y, y_pred_oof=pred)
     assert not res_strict.is_valid
 
@@ -424,9 +368,7 @@ def test_unique_ratio_rounding_scaled_by_target_std():
     # indistinguishable after rounding (granularity = 10) → failure.
     y_big = np.arange(100, dtype=float) * 100.0  # std ≈ 2887 → decimals ≤ 0
     pred_big = 50000.0 + np.linspace(0.0, 0.099, 100)  # step 0.001
-    gate = ModelSanityGate(
-        check_diversity=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     res_big = gate.check(y=y_big, y_pred_oof=pred_big)
     assert not res_big.is_valid
     assert any("Circuit B" in r for r in res_big.reasons)
@@ -444,9 +386,7 @@ def test_unique_min_unique_ratio_lower_bound_applies():
     # N=1000: required = max(5, 0.05*1000) = 50 → 20 unique values — failure.
     y = np.arange(1000, dtype=float)
     pred = np.tile(np.arange(20, dtype=float), 50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=pred)
     assert not result.is_valid
     assert "min_unique_ratio" in result.reasons[0]
@@ -466,12 +406,7 @@ def test_unique_threshold_capped_by_nunique_y():
     assert len(y) == 18
     assert len(np.unique(y)) == 13
 
-    gate = ModelSanityGate(
-        min_unique_ratio=0.9,
-        check_diversity=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(min_unique_ratio=0.9), check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     # A perfect model (predictions == y) must pass despite the 0.9 ratio.
     result = gate.check(y=y, y_pred_oof=y)
     assert result.is_valid
@@ -498,12 +433,7 @@ def test_unique_threshold_capped_by_rounded_nunique_y():
     not.
     """
     y = np.array([0.0, 0.001, 1_000_000.0, 1_000_000.001] * 5, dtype=float)
-    gate = ModelSanityGate(
-        min_unique_ratio=1.0,
-        check_diversity=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(min_unique_ratio=1.0), check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     # Perfect model: rounded nunique == rounded nunique(y) == the cap (2).
     result = gate.check(y=y, y_pred_oof=y)
     assert result.is_valid
@@ -523,12 +453,7 @@ def test_unique_min_unique_count_also_capped_by_nunique_y():
     by nunique(y) as well (not only the ratio term).
     """
     y = np.tile(np.arange(4, dtype=float), 10)  # nunique(y) = 4
-    gate = ModelSanityGate(
-        min_unique_count=10,
-        check_diversity=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(diversity=DiversityThresholds(min_unique_count=10), check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     # Perfect model: 4 distinct predictions == the cap → passes.
     result = gate.check(y=y, y_pred_oof=y)
     assert result.is_valid
@@ -592,11 +517,7 @@ def test_dead_features_combo_disabled_when_require_low_diversity_false():
     n = 100
     y = rng.randn(n)
     model = _CoefModel(np.zeros(10))
-    gate = ModelSanityGate(
-        dead_features_require_low_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(dead_features=DeadFeatureThresholds(dead_features_require_low_diversity=False), check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y,
         y_pred_oof=np.full(n, y.mean()),
@@ -618,11 +539,7 @@ def test_dead_features_combo_inactive_reported_when_check_diversity_off():
     n = 100
     y = rng.randn(n)
     model = _CoefModel(np.zeros(10))
-    gate = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y,
         y_pred_oof=np.full(n, y.mean()),
@@ -637,12 +554,7 @@ def test_dead_features_combo_inactive_reported_when_check_diversity_off():
 def test_dead_features_zero_ratio_boundary_equality_no_warning():
     model = _CoefModel([1.0, 0.0, 0.0, 0.0])  # exactly 0.75 zeros
     y = np.arange(40, dtype=float)
-    gate = ModelSanityGate(
-        max_dead_feature_ratio=0.75,
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(dead_features=DeadFeatureThresholds(max_dead_feature_ratio=0.75), check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.arange(40, dtype=float), model=model)
     assert result.is_valid
     assert result.soft_warnings == []  # equality with the threshold is not an excess
@@ -705,9 +617,7 @@ def test_dead_features_nonlinear_permutation_positive_rf():
         X,
         y,
     )
-    result = ModelSanityGate(
-        check_diversity=False, check_generalization_gap=False
-    ).check(y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model)
+    result = ModelSanityGate(check_diversity=False, check_generalization_gap=False).check(y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model)
     assert result.is_valid
     assert result.dead_features_count == 0
     assert result.soft_warnings == []
@@ -754,10 +664,7 @@ def test_dead_features_permutation_disabled_when_sensitivity_off():
     model = _FirstColumnModel()
     # With sensitivity disabled, the permutation audit is not performed:
     # no 'dead' features are counted and there are no soft warnings.
-    gate = ModelSanityGate(
-        check_permutation_sensitivity=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(permutation=PermutationSettings(check_permutation_sensitivity=False), check_generalization_gap=False)
     result = gate.check(
         y=y, y_pred_oof=model.predict(X), y_pred_full=model.predict(X), X=X, model=model
     )
@@ -784,13 +691,7 @@ def test_dead_features_permutation_disabled_keeps_linear_path():
     y = X[:, 0] + rng.randn(n) * 0.01
     lasso = Lasso(alpha=1e3).fit(X, y)
     assert np.mean(np.abs(lasso.coef_) <= 1e-12) > 0.8  # many zeros
-    gate = ModelSanityGate(
-        check_permutation_sensitivity=False,
-        max_dead_feature_ratio=0.4,
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(dead_features=DeadFeatureThresholds(max_dead_feature_ratio=0.4), permutation=PermutationSettings(check_permutation_sensitivity=False), check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y,
         y_pred_oof=lasso.predict(X),
@@ -809,15 +710,7 @@ def test_dead_features_permutation_cost_controls_rows_and_features():
     X = rng.randn(n, p)
     y = 2.0 * X[:, 0] + rng.randn(n)
     rf = RandomForestRegressor(max_depth=3, n_estimators=30, random_state=0).fit(X, y)
-    gate = ModelSanityGate(
-        permutation_max_rows=40,
-        permutation_max_features=5,
-        permutation_repeats=2,
-        permutation_seed=1,
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(permutation=PermutationSettings(permutation_max_rows=40, permutation_max_features=5, permutation_repeats=2, permutation_seed=1), check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y, y_pred_oof=rf.predict(X), y_pred_full=rf.predict(X), X=X, model=rf
     )
@@ -831,15 +724,7 @@ def test_dead_features_permutation_deterministic_with_seed():
     X = rng.randn(n, p)
     y = 2.0 * X[:, 0] + rng.randn(n)
     rf = RandomForestRegressor(max_depth=3, n_estimators=30, random_state=0).fit(X, y)
-    gate = ModelSanityGate(
-        permutation_max_rows=60,
-        permutation_max_features=8,
-        permutation_repeats=3,
-        permutation_seed=123,
-        check_diversity=False,
-        check_unique=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(permutation=PermutationSettings(permutation_max_rows=60, permutation_max_features=8, permutation_repeats=3, permutation_seed=123), check_diversity=False, check_unique=False, check_generalization_gap=False)
     r1 = gate.check(
         y=y, y_pred_oof=rf.predict(X), y_pred_full=rf.predict(X), X=X, model=rf
     )
@@ -860,9 +745,7 @@ def test_dead_features_permutation_works_with_dataframe_x():
     X = pd.DataFrame(rng.randn(n, p), columns=[f"f{i}" for i in range(p)])
     y = X["f0"] * 2.0 + rng.randn(n)
     rf = RandomForestRegressor(max_depth=4, n_estimators=40, random_state=0).fit(X, y)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y, y_pred_oof=rf.predict(X), y_pred_full=rf.predict(X), X=X, model=rf
     )
@@ -880,9 +763,7 @@ def test_dead_features_permutation_works_with_sparse_x():
     X = sparse.csr_matrix(rng.randn(n, p))
     y = np.asarray(X[:, 0].toarray()).ravel() * 2.0 + rng.randn(n)
     rf = RandomForestRegressor(max_depth=4, n_estimators=40, random_state=0).fit(X, y)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(
         y=y, y_pred_oof=rf.predict(X), y_pred_full=rf.predict(X), X=X, model=rf
     )
@@ -894,9 +775,7 @@ def test_dead_features_exception_in_predict_becomes_reason():
     rng = np.random.RandomState(0)
     X = rng.randn(60, 4)
     y = rng.randn(60)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_BrokenPredictModel(), X=X)
     assert not result.is_valid
     assert any("prediction failed" in r for r in result.reasons)
@@ -906,9 +785,7 @@ def test_dead_features_nonlinear_without_x_is_reason():
     rng = np.random.RandomState(0)
     y = rng.randn(60)
     rf = RandomForestRegressor(max_depth=3, random_state=0)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=rf, X=None)
     assert not result.is_valid
     assert any("X is not provided" in r for r in result.reasons)
@@ -916,9 +793,7 @@ def test_dead_features_nonlinear_without_x_is_reason():
 
 def test_dead_features_model_not_provided_is_reason():
     y = np.arange(50, dtype=float)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y)
     assert not result.is_valid
     assert any("model is not provided" in r for r in result.reasons)
@@ -957,22 +832,13 @@ def _gap_only_gate(max_gap: float, mode: str = "reject") -> ModelSanityGate:
     # The default mode here is "reject": the existing circuit D tests fix the
     # STRICT behavior of the old default (parity). The new warn-mode tests
     # pass mode="warn" explicitly.
-    return ModelSanityGate(
-        max_generalization_gap=max_gap,
-        generalization_gap_mode=mode,
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=True,
-    )
+    return ModelSanityGate(generalization_gap=GeneralizationGapSettings(max_generalization_gap=max_gap, generalization_gap_mode=mode), check_diversity=False, check_unique=False, check_dead_features=False, check_generalization_gap=True)
 
 
 def test_gap_honest_model_passes():
     X, y = _dataset(n=500)
     oof, full, model = _honest_oof_full(lambda: SVR(kernel="rbf", C=3.0), X, y)
-    result = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_dead_features=False
-    ).check(y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model)
+    result = ModelSanityGate(check_diversity=False, check_unique=False, check_dead_features=False).check(y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model)
     assert result.is_valid
     assert 1.0 <= result.generalization_gap <= 1.5
 
@@ -1236,9 +1102,9 @@ def test_gap_inf_boundary_rmse_full_zero_soft_warning_in_warn_mode():
 def test_gap_invalid_mode_raises_value_error():
     """An unknown generalization_gap_mode value is rejected."""
     with pytest.raises(ValueError, match="generalization_gap_mode"):
-        ModelSanityGate(generalization_gap_mode="invalid")  # type: ignore[arg-type]
+        ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="invalid"))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="generalization_gap_mode"):
-        ModelSanityGate(generalization_gap_mode="")  # type: ignore[arg-type]
+        ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode=""))  # type: ignore[arg-type]
 
 
 def test_gap_reject_mode_parity_with_legacy_default():
@@ -1532,12 +1398,7 @@ def test_warn_only_returns_counts_without_disqualification():
 
 
 def test_all_circuits_disabled_always_valid():
-    gate = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=np.arange(50, dtype=float), y_pred_oof=np.full(50, 1.0))
     assert result.is_valid
     assert result.reasons == []
@@ -1580,12 +1441,7 @@ def test_nan_in_y_is_masked():
     rng = np.random.RandomState(0)
     y = rng.randn(60)
     y[::10] = np.nan
-    gate = ModelSanityGate(
-        check_diversity=True,
-        check_unique=True,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(check_diversity=True, check_unique=True, check_dead_features=False, check_generalization_gap=False)
     # Zero variance in predictions (masked rows do not affect the constant
     # baseline) → Circuit A fails; computed over finite pairs, without raising.
     result = gate.check(y=y, y_pred_oof=np.full(60, 0.0))
@@ -1602,68 +1458,48 @@ def test_nan_in_y_is_masked():
 
 def test_severity_mapping():
     y = np.arange(100, dtype=float)
-    one_reason = ModelSanityGate(
-        check_diversity=True,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    ).check(y=y, y_pred_oof=np.full(100, y.mean()))
+    one_reason = ModelSanityGate(check_diversity=True, check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=np.full(100, y.mean()))
     assert one_reason.severity == 2
 
-    two_reasons = ModelSanityGate(
-        check_diversity=True,
-        check_unique=True,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    ).check(y=y, y_pred_oof=np.full(100, y.mean()))
+    two_reasons = ModelSanityGate(check_diversity=True, check_unique=True, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=np.full(100, y.mean()))
     assert two_reasons.severity == 3
 
-    three_reasons = ModelSanityGate(
-        check_diversity=True,
-        check_unique=True,
-        check_dead_features=True,
-        check_generalization_gap=False,
-    ).check(
+    three_reasons = ModelSanityGate(check_diversity=True, check_unique=True, check_dead_features=True, check_generalization_gap=False).check(
         y=y,
         y_pred_oof=np.full(100, y.mean()),
         model=_CoefModel(np.zeros(4)),
     )
     assert three_reasons.severity == 4
 
-    clean = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    ).check(y=y, y_pred_oof=np.arange(100, dtype=float))
+    clean = ModelSanityGate(check_diversity=False, check_unique=False, check_dead_features=False, check_generalization_gap=False).check(y=y, y_pred_oof=np.arange(100, dtype=float))
     assert clean.severity == 0
 
 
 def test_constructor_validation():
     with pytest.raises(ValueError):
-        ModelSanityGate(min_prediction_diversity=-0.1)
+        ModelSanityGate(diversity=DiversityThresholds(min_prediction_diversity=-0.1))
     with pytest.raises(ValueError):
-        ModelSanityGate(min_prediction_diversity=0)
+        ModelSanityGate(diversity=DiversityThresholds(min_prediction_diversity=0))
     with pytest.raises(ValueError):
-        ModelSanityGate(min_prediction_diversity=1.5)
+        ModelSanityGate(diversity=DiversityThresholds(min_prediction_diversity=1.5))
     with pytest.raises(ValueError):
-        ModelSanityGate(min_unique_count=0)
+        ModelSanityGate(diversity=DiversityThresholds(min_unique_count=0))
     with pytest.raises(ValueError):
-        ModelSanityGate(min_unique_ratio=0)
+        ModelSanityGate(diversity=DiversityThresholds(min_unique_ratio=0))
     with pytest.raises(ValueError):
-        ModelSanityGate(min_unique_ratio=1.5)
+        ModelSanityGate(diversity=DiversityThresholds(min_unique_ratio=1.5))
     with pytest.raises(ValueError):
-        ModelSanityGate(max_dead_feature_ratio=-0.1)
+        ModelSanityGate(dead_features=DeadFeatureThresholds(max_dead_feature_ratio=-0.1))
     with pytest.raises(ValueError):
-        ModelSanityGate(max_generalization_gap=0.5)
+        ModelSanityGate(generalization_gap=GeneralizationGapSettings(max_generalization_gap=0.5))
     with pytest.raises(ValueError):
-        ModelSanityGate(permutation_repeats=0)
+        ModelSanityGate(permutation=PermutationSettings(permutation_repeats=0))
     with pytest.raises(ValueError):
-        ModelSanityGate(permutation_max_rows=0)
+        ModelSanityGate(permutation=PermutationSettings(permutation_max_rows=0))
     with pytest.raises(ValueError):
-        ModelSanityGate(permutation_max_features=-1)
+        ModelSanityGate(permutation=PermutationSettings(permutation_max_features=-1))
     with pytest.raises(ValueError):
-        ModelSanityGate(permutation_tolerance=-1e-6)
+        ModelSanityGate(permutation=PermutationSettings(permutation_tolerance=-1e-6))
 
 
 def test_input_contract_validation():
@@ -1698,12 +1534,7 @@ def test_module_is_standalone_clean_import():
 
 
 def test_input_2d_column_vector_is_accepted():
-    gate = ModelSanityGate(
-        check_diversity=False,
-        check_unique=False,
-        check_dead_features=False,
-        check_generalization_gap=False,
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_dead_features=False, check_generalization_gap=False)
     y = np.arange(10).reshape(-1, 1)
     result = gate.check(y=y, y_pred_oof=np.arange(10).reshape(-1, 1))
     assert result.is_valid
@@ -1731,9 +1562,7 @@ def test_unique_constant_target_uses_fallback_precision():
     # guarantees that a model predicting y exactly is never
     # disqualified by circuit B.
     y = np.full(60, 7.0)
-    gate = ModelSanityGate(
-        check_diversity=False, check_dead_features=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_dead_features=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=np.full(60, 7.0))
     assert result.is_valid
     assert result.reasons == []
@@ -1750,9 +1579,7 @@ def test_unique_constant_target_uses_fallback_precision():
 
 def test_dead_features_empty_coef_is_reason():
     y = np.arange(40, dtype=float)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_CoefModel(np.array([])))
     assert not result.is_valid
     assert any("empty coef_" in r for r in result.reasons)
@@ -1762,9 +1589,7 @@ def test_dead_features_1d_x_is_reason():
     rng = np.random.RandomState(0)
     y = rng.randn(50)
     rf = RandomForestRegressor(max_depth=3, random_state=0)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=rf, X=rng.randn(50))
     assert not result.is_valid
     assert any("2-D matrix" in r for r in result.reasons)
@@ -1778,9 +1603,7 @@ def test_dead_features_nan_predictions_on_subsample_is_reason():
     rng = np.random.RandomState(0)
     X = rng.randn(50, 4)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_NanPredictModel(), X=X)
     assert not result.is_valid
     assert any("no finite" in r for r in result.reasons)
@@ -1800,9 +1623,7 @@ def test_dead_features_predict_fails_only_on_permuted_x():
     rng = np.random.RandomState(0)
     X = rng.randn(50, 4)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_FailsAfterFirstCall(), X=X)
     assert not result.is_valid
     assert any("prediction failed on permuted X" in r for r in result.reasons)
@@ -1816,9 +1637,7 @@ def test_dead_features_predict_wrong_output_length_is_reason():
     rng = np.random.RandomState(0)
     X = rng.randn(50, 4)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_WrongLengthModel(), X=X)
     assert not result.is_valid
     assert any("values for" in r and "Circuit C" in r for r in result.reasons)
@@ -1840,9 +1659,7 @@ def test_dead_features_permuted_column_nan_pairs_are_skipped():
     rng = np.random.RandomState(0)
     X = rng.randn(50, 4)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_NanOnPermutedX(), X=X)
     # All columns are skipped (no valid pairs) — no failure, dead_count=0.
     assert result.is_valid
@@ -1863,9 +1680,7 @@ def test_dead_features_row_subsampling_failure_is_reason():
     rng = np.random.RandomState(0)
     y = rng.randn(50)
     rf = RandomForestRegressor(max_depth=3, random_state=0)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=rf, X=_UnsliceableX())
     assert not result.is_valid
     assert any("row subsampling" in r and "Circuit C" in r for r in result.reasons)
@@ -1888,9 +1703,7 @@ def test_dead_features_unexpected_permutation_error_is_reason():
 
     rng = np.random.RandomState(0)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_DummyModel(), X=_ListReturningX())
     # A failure inside the permutation path becomes a reason, not a crash.
     assert not result.is_valid
@@ -1922,9 +1735,7 @@ def test_dead_features_column_permutation_failure_is_reason():
 
     rng = np.random.RandomState(0)
     y = rng.randn(50)
-    gate = ModelSanityGate(
-        check_diversity=False, check_unique=False, check_generalization_gap=False
-    )
+    gate = ModelSanityGate(check_diversity=False, check_unique=False, check_generalization_gap=False)
     result = gate.check(y=y, y_pred_oof=y, model=_DummyModel(), X=_BrokenSparseLike())
     assert not result.is_valid
     assert any("column permutation failed" in r for r in result.reasons)
@@ -1985,7 +1796,7 @@ def test_gap_y_pred_full_length_mismatch_rejected():
 
 def test_constructor_zero_coef_tolerance_validation():
     with pytest.raises(ValueError):
-        ModelSanityGate(zero_coef_tolerance=-1e-6)
+        ModelSanityGate(dead_features=DeadFeatureThresholds(zero_coef_tolerance=-1e-6))
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -2225,7 +2036,7 @@ def test_golden_small_n_degenerate_models_fail(
     """
     X, y = _small_dataset(n=25, seed=7)
     oof, full, model = _honest_oof_full(factory, X, y, folds=5)
-    result = ModelSanityGate(generalization_gap_mode="reject").check(
+    result = ModelSanityGate(generalization_gap=GeneralizationGapSettings(generalization_gap_mode="reject")).check(
         y=y, y_pred_oof=oof, y_pred_full=full, X=X, model=model
     )
     assert not result.is_valid

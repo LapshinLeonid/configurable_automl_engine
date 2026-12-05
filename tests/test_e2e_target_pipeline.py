@@ -326,7 +326,7 @@ def test_e2e_target_dag_infinite_gap_candidate_survives_to_refine(tmp_path: Path
     prepared = prepare_dataset(cfg, df, "target")
 
     def _fit_finalist(*a: Any, **kw: Any) -> _FakeTrainer:
-        if a[0] == "ridge":
+        if a[0].algo_name == "ridge":
             return _FakeTrainer(prepared.y.to_numpy(), 0.5, 0.25)  # gap = 2.0
         return _FakeTrainer(prepared.y.to_numpy(), 0.2, 0.0)  # gap = ∞, better RMSE_oof
 

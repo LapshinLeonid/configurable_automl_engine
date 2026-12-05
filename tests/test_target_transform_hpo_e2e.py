@@ -580,7 +580,10 @@ def test_e2e_target_transform_processes(tmp_path: Path) -> None:
 def test_e2e_hpo_and_final_model_consistent(tmp_path: Path) -> None:
     """HPO trials and the final trainer share the same target_transform."""
     from configurable_automl_engine.hpo.runner import run_optimization
-    from configurable_automl_engine.training_engine.artifact import _build_trainer
+    from configurable_automl_engine.training_engine.artifact import (
+        FittedModelSpec,
+        _build_trainer,
+    )
     from configurable_automl_engine.training_engine.config_parser import AlgoCfg
 
     df = _e2e_df()
@@ -597,14 +600,7 @@ def test_e2e_hpo_and_final_model_consistent(tmp_path: Path) -> None:
     cfg = Config.model_validate(_e2e_config(str(tmp_path / "model.pkl")))
     prepared_y = y.reset_index(drop=True)
     algo_cfg = AlgoCfg()
-    trainer = _build_trainer(
-        "ridge",
-        algo_cfg,
-        {"alpha": 1.0},
-        cfg,
-        random_state=42,
-        target_transform=cfg.general.target_transform,
-    )
+    trainer = _build_trainer(FittedModelSpec("ridge", algo_cfg, {"alpha": 1.0}, cfg, random_state=42, target_transform=cfg.general.target_transform))
     assert isinstance(trainer.settings.target_transform, TargetTransform)
     assert trainer.settings.target_transform is TargetTransform.log1p
 

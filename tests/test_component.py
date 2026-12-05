@@ -45,7 +45,10 @@ from configurable_automl_engine.training_engine.component import (
 from configurable_automl_engine.training_engine.data_prep import prepare_dataset
 from configurable_automl_engine.training_engine.state import PhaseResult
 from configurable_automl_engine.training_engine.state import _HPOWorkerResult
-from configurable_automl_engine.training_engine.artifact import _fit_and_save
+from configurable_automl_engine.training_engine.artifact import (
+    FittedModelSpec,
+    _fit_and_save,
+)
 from configurable_automl_engine.training_engine.hpo_phases import _run_hpo
 from configurable_automl_engine.training_engine.state import _HpoPhaseSpec
 from tests.hpo_spec_factory import make_phase_spec
@@ -798,7 +801,10 @@ def test_build_hpo_request_forwards_previous_trials():
 
 def test_build_trainer_forwards_oversampling_noise(base_config_dict):
     """_build_trainer passes the config noise settings to ModelTrainer."""
-    from configurable_automl_engine.training_engine.artifact import _build_trainer
+    from configurable_automl_engine.training_engine.artifact import (
+        FittedModelSpec,
+        _build_trainer,
+    )
 
     base_config_dict["oversampling"] = {
         "data_oversampling": True,
@@ -808,7 +814,7 @@ def test_build_trainer_forwards_oversampling_noise(base_config_dict):
     }
     cfg = Config.model_validate(base_config_dict)
     algo_cfg = hpo_phases_mod._algorithms_as_dict(cfg.algorithms)["random_forest"]
-    built = _build_trainer("random_forest", algo_cfg, {}, cfg)
+    built = _build_trainer(FittedModelSpec("random_forest", algo_cfg, {}, cfg))
 
     assert isinstance(built, ModelTrainer)
     assert built.settings.oversampling.add_noise is True
@@ -1337,15 +1343,7 @@ def test_fit_and_save_rejects_none_params(tmp_path, mock_algo_cfg, base_config_d
     """
     cfg = Config.model_validate(base_config_dict)
     with pytest.raises(ValueError, match="produced no hyperparameters"):
-        _fit_and_save(
-            "random_forest",
-            mock_algo_cfg,
-            pd.DataFrame({"a": [1]}),
-            pd.Series([1]),
-            None,
-            tmp_path / "model.pkl",
-            cfg,
-        )
+        _fit_and_save(FittedModelSpec(algo_name="random_forest", algo_cfg=mock_algo_cfg, best_params=None, cfg=cfg), pd.DataFrame({"a": [1]}), pd.Series([1]), tmp_path / "model.pkl")
 
 
 # The module path where _run_hpo and _fit_and_save actually live
@@ -2608,15 +2606,7 @@ def test_fit_and_save_passes_fs_active_and_cfg_to_trainer():
     }
 
     with patch(f"{_ARTIFACT}.ModelTrainer", mock_trainer_cls):
-        _fit_and_save(
-            algo_name="random_forest",
-            algo_cfg=algo_cfg,
-            X=pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}),
-            y=pd.Series([1, 2, 3]),
-            best_params=best_params,
-            model_path=Path("mod.pkl"),
-            cfg=cfg,
-        )
+        _fit_and_save(FittedModelSpec(algo_name="random_forest", algo_cfg=algo_cfg, best_params=best_params, cfg=cfg), pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}), pd.Series([1, 2, 3]), Path("mod.pkl"))
 
     call_settings = mock_trainer_cls.call_args.args[0]
     assert call_settings.feature_selection_active is True
@@ -2671,15 +2661,7 @@ def test_fit_and_save_fs_active_none_when_key_absent():
     )
 
     with patch(f"{_ARTIFACT}.ModelTrainer", mock_trainer_cls):
-        _fit_and_save(
-            algo_name="random_forest",
-            algo_cfg=algo_cfg,
-            X=pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}),
-            y=pd.Series([1, 2, 3]),
-            best_params={"n_estimators": 50},
-            model_path=Path("mod.pkl"),
-            cfg=cfg,
-        )
+        _fit_and_save(FittedModelSpec(algo_name="random_forest", algo_cfg=algo_cfg, best_params={"n_estimators": 50}, cfg=cfg), pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}), pd.Series([1, 2, 3]), Path("mod.pkl"))
 
     call_settings = mock_trainer_cls.call_args.args[0]
     assert call_settings.feature_selection_active is None
@@ -2709,15 +2691,7 @@ def test_fit_and_save_fs_active_false_when_winner_rejected_selection():
     }
 
     with patch(f"{_ARTIFACT}.ModelTrainer", mock_trainer_cls):
-        _fit_and_save(
-            algo_name="random_forest",
-            algo_cfg=algo_cfg,
-            X=pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}),
-            y=pd.Series([1, 2, 3]),
-            best_params=best_params,
-            model_path=Path("mod.pkl"),
-            cfg=cfg,
-        )
+        _fit_and_save(FittedModelSpec(algo_name="random_forest", algo_cfg=algo_cfg, best_params=best_params, cfg=cfg), pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}), pd.Series([1, 2, 3]), Path("mod.pkl"))
 
     call_settings = mock_trainer_cls.call_args.args[0]
     assert call_settings.feature_selection_active is False
@@ -3124,7 +3098,7 @@ def _run_acceptance(
 
     def _recorded_fit(*args: Any, **kwargs: Any) -> Any:
         trainer = real_fit(*args, **kwargs)
-        oof_scores[str(args[0])] = float(trainer.oof_score_)
+        oof_scores[str(args[0].algo_name)] = float(trainer.oof_score_)
         return trainer
 
     with patch.object(finalists_mod, "_fit_finalist", side_effect=_recorded_fit):

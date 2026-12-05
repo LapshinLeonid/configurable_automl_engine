@@ -15,8 +15,7 @@ the orchestrator) are thin wrappers over small parts:
 
 Usage example:
     results = run_parallel(
-        func=my_heavy_function,
-        args_seq=[(df1,), (df2,)],
+        ParallelTask(my_heavy_function, args_seq=[(df1,), (df2,)]),
         mode="processes",
         shared_args_indices=[0]
     )
@@ -30,9 +29,10 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
+from dataclasses import dataclass
 from functools import partial
 from multiprocessing.context import BaseContext
-from typing import ParamSpec, Protocol, cast
+from typing import Generic, ParamSpec, Protocol, cast
 
 from .parallel_deadlines import POLL_INTERVAL
 from .parallel_executor import (
@@ -53,6 +53,27 @@ from .parallel_worker import _TaskFunc
 _P = ParamSpec("_P")
 
 
+@dataclass(frozen=True, slots=True)
+class ParallelTask(Generic[_P]):
+    """The callable and its argument sequences to run in parallel.
+
+    Groups the task definition (``func`` plus the per-task argument
+    sequences) so that ``run_parallel``/``run_parallel_outcomes`` keep only
+    the scheduling and transport options as separate arguments.
+
+    Attributes:
+        func: The function to run (picklable in processes mode).
+        args_seq: Sequence of argument tuples; ``None`` — one call without
+            arguments, an explicitly empty sequence — no calls.
+        kwargs_seq: Sequence of keyword-argument dicts, aligned with
+            ``args_seq``; ``None`` — empty keyword arguments for every call.
+    """
+
+    func: Callable[_P, object]
+    args_seq: Iterable[Sequence[object]] | None = None
+    kwargs_seq: Iterable[Mapping[str, object]] | None = None
+
+
 class _DynamicCallable(Protocol):
     """A callable invoked with a runtime-built argument list."""
 
@@ -66,6 +87,7 @@ __all__ = [
     "MAX_CRASH_ATTEMPTS",
     "POLL_INTERVAL",
     "DiskPersistenceManager",
+    "ParallelTask",
     "TaskOutcome",
     "run_parallel",
     "run_parallel_outcomes",
@@ -249,9 +271,8 @@ def _run_processes(
 
 
 def run_parallel_outcomes(
-    func: Callable[_P, object],
-    args_seq: Iterable[Sequence[object]] | None = None,
-    kwargs_seq: Iterable[Mapping[str, object]] | None = None,
+    task: ParallelTask[_P],
+    *,
     max_workers: int | None = None,
     mode: str = "threads",
     timeout: float | None = None,
@@ -261,10 +282,14 @@ def run_parallel_outcomes(
     task_timeout: float | None = None,
     mp_context: str | BaseContext | None = None,
 ) -> list[TaskOutcome]:
-    """Run ``func`` over the tasks and return one ``TaskOutcome`` per task.
+    """Run ``task.func`` over the tasks and return one ``TaskOutcome`` per task.
 
-    The internal entry point behind :func:`run_parallel` (same arguments);
-    the orchestrator uses it to report why a task has no value.
+    The internal entry point behind :func:`run_parallel` (same scheduling
+    options); the orchestrator uses it to report why a task has no value.
+
+    Args:
+        task: The callable and its argument sequences to run (see
+            :class:`ParallelTask`).
 
     Returns:
         list[TaskOutcome]: The outcomes in the input order.
@@ -275,6 +300,9 @@ def run_parallel_outcomes(
         KeyboardInterrupt: Re-raised after the workers and the shared
             resources are cleaned up.
     """
+    func = task.func
+    args_seq = task.args_seq
+    kwargs_seq = task.kwargs_seq
     if mode not in _MODES:
         raise ValueError(f"mode must be 'threads' or 'processes', got {mode!r}")
     args_list, kwargs_list = _normalize_tasks(args_seq, kwargs_seq)
@@ -301,9 +329,8 @@ def run_parallel_outcomes(
 
 
 def run_parallel(
-    func: Callable[_P, object],
-    args_seq: Iterable[Sequence[object]] | None = None,
-    kwargs_seq: Iterable[Mapping[str, object]] | None = None,
+    task: ParallelTask[_P],
+    *,
     max_workers: int | None = None,
     mode: str = "threads",
     timeout: float | None = None,
@@ -344,9 +371,8 @@ def run_parallel(
        keeps the finished results; nothing is rerun.
 
     Args:
-        func: The function to run (picklable in processes mode).
-        args_seq: Sequence of argument tuples.
-        kwargs_seq: Sequence of keyword-argument dicts.
+        task: The callable and its argument sequences to run (see
+            :class:`ParallelTask`).
         max_workers: Maximum number of workers.
         mode: Parallelism mode ("threads" or "processes").
         timeout: Global time limit in seconds for the whole
@@ -378,9 +404,7 @@ def run_parallel(
         KeyboardInterrupt: Re-raised to the caller after cleanup.
     """
     outcomes = run_parallel_outcomes(
-        func,
-        args_seq,
-        kwargs_seq,
+        task,
         max_workers=max_workers,
         mode=mode,
         timeout=timeout,

@@ -425,10 +425,10 @@ def test_auto_resolved_once_and_forwarded_to_final_fit(tmp_path):
         result = train_best_model(config=cfg, df=df, target="target")
 
     assert result["score"] == 0.9
-    call_kwargs = mock_save.call_args.kwargs
+    spec = mock_save.call_args.args[0]
     # The final fit receives the resolved values, not 'auto'
-    assert call_kwargs["validation_strategy"].value == "k_fold"
-    assert call_kwargs["n_folds"] == 3
+    assert spec.validation_strategy.value == "k_fold"
+    assert spec.n_folds == 3
     # _run_hpo receives the same resolved method
     assert mock_save.call_count == 1
 
@@ -499,9 +499,9 @@ def test_auto_split_test_size_forwarded_to_hpo_and_fit(tmp_path):
 
     assert captured_hpo["request"].validation_strategy.value == "train_test_split"
     assert captured_hpo["request"].train_test_split_test_size == 15
-    save_kwargs = mock_save.call_args.kwargs
-    assert save_kwargs["validation_strategy"].value == "train_test_split"
-    assert save_kwargs["test_size"] == 15
+    spec = mock_save.call_args.args[0]
+    assert spec.validation_strategy.value == "train_test_split"
+    assert spec.test_size == 15
 
 
 # ──────────────────────────────────────────────────────────────────────────────

@@ -501,7 +501,13 @@ def test_finalists_are_compared_on_common_rows():
     from configurable_automl_engine.training_engine.robust_winner import (
         select_robust_winner,
     )
-    from configurable_automl_engine.training_engine.sanity_gate import ModelSanityGate
+    from configurable_automl_engine.training_engine.sanity_gate import (
+        DeadFeatureThresholds,
+        DiversityThresholds,
+        GeneralizationGapSettings,
+        ModelSanityGate,
+        PermutationSettings,
+    )
     from configurable_automl_engine.training_engine.state import FinalistCandidate
 
     rng = np.random.default_rng(0)

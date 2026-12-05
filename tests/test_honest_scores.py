@@ -493,7 +493,10 @@ def test_holdout_artifact_refit_on_all_data(tmp_path):
 
 def test_persist_artifact_adds_oof_and_trials_keys():
     """persist_artifact adds oof_score and n_trials_evaluated from the input."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=19)
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
@@ -510,16 +513,7 @@ def test_persist_artifact_adds_oof_and_trials_keys():
         "configurable_automl_engine.training_engine.artifact._fit_and_save",
         return_value=trainer,
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            n_trials_evaluated=12,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, n_trials_evaluated=12)
 
     assert result["oof_score"] == pytest.approx(expected_oof_r2, rel=1e-9)
     assert result["n_trials_evaluated"] == 12
@@ -527,7 +521,10 @@ def test_persist_artifact_adds_oof_and_trials_keys():
 
 def test_persist_artifact_omits_trials_key_when_zero():
     """n_trials_evaluated=0 (unknown, legacy tuners) omits the key."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=53)
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
@@ -537,16 +534,7 @@ def test_persist_artifact_omits_trials_key_when_zero():
         "configurable_automl_engine.training_engine.artifact._fit_and_save",
         return_value=_zero_trainer(prepared),
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            n_trials_evaluated=0,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, n_trials_evaluated=0)
 
     assert "n_trials_evaluated" not in result
 
@@ -554,7 +542,10 @@ def test_persist_artifact_omits_trials_key_when_zero():
 def test_persist_artifact_omits_keys_when_unavailable():
     """Without OOF predictions and with an unknown trial count the keys are
     omitted (backward compatibility)."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=23)
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
@@ -569,16 +560,7 @@ def test_persist_artifact_omits_keys_when_unavailable():
         "configurable_automl_engine.training_engine.artifact._fit_and_save",
         return_value=fake_trainer,
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-            n_trials_evaluated=None,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={}, n_trials_evaluated=None)
 
     assert "oof_score" not in result
     assert "n_trials_evaluated" not in result
@@ -587,7 +569,10 @@ def test_persist_artifact_omits_keys_when_unavailable():
 
 def test_persist_artifact_oof_shape_mismatch_omits_key():
     """An OOF vector whose length does not match the target → no oof_score."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=29)
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
@@ -602,15 +587,7 @@ def test_persist_artifact_oof_shape_mismatch_omits_key():
         "configurable_automl_engine.training_engine.artifact._fit_and_save",
         return_value=fake_trainer,
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
     assert "oof_score" not in result
 
@@ -618,7 +595,10 @@ def test_persist_artifact_oof_shape_mismatch_omits_key():
 def test_persist_artifact_oof_fallback_to_rmse_oof():
     """When the pooled value is impossible, oof_score falls back to the
     trainer's RMSE_oof in the comparison metric semantics."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=31)
     cfg = Config.model_validate(_cfg(metric="rmse", model_path="model.pkl"))
@@ -645,15 +625,7 @@ def test_persist_artifact_oof_fallback_to_rmse_oof():
             return_value=_NoRawScorer(),
         ),
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
     # rmse (error metric): the fallback value equals the natural RMSE_oof.
     assert result["oof_score"] == pytest.approx(1.234, rel=1e-9)
@@ -662,7 +634,10 @@ def test_persist_artifact_oof_fallback_to_rmse_oof():
 def test_persist_artifact_oof_score_metric_fallback_omitted():
     """For score metrics the RMSE_oof fallback is not an estimate of the
     comparison metric — the key is omitted."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=43)
     cfg = Config.model_validate(_cfg(metric="r2", model_path="model.pkl"))
@@ -687,15 +662,7 @@ def test_persist_artifact_oof_score_metric_fallback_omitted():
             return_value=_NoRawScorer(),
         ),
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
     assert "oof_score" not in result
 
@@ -703,7 +670,10 @@ def test_persist_artifact_oof_score_metric_fallback_omitted():
 def test_persist_artifact_oof_non_rmse_error_fallback_omitted():
     """For a non-RMSE error metric (MAE/MSE) the RMSE_oof fallback would
     silently substitute a DIFFERENT metric — the key is omitted instead."""
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=59)
     cfg = Config.model_validate(_cfg(metric="mae", model_path="model.pkl"))
@@ -728,15 +698,7 @@ def test_persist_artifact_oof_non_rmse_error_fallback_omitted():
             return_value=_NoRawScorer(),
         ),
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
     assert "oof_score" not in result
 
@@ -745,7 +707,10 @@ def test_persist_artifact_oof_unknown_metric_warns(caplog):
     """An unresolvable comparison metric → a warning and no oof_score."""
     import logging
 
-    from configurable_automl_engine.training_engine.artifact import persist_artifact
+    from configurable_automl_engine.training_engine.artifact import (
+        ArtifactLocation,
+        persist_artifact,
+    )
 
     df = _noisy_regression(n=60, p=4, seed=37)
     cfg = Config.model_validate(_cfg(model_path="model.pkl"))
@@ -767,15 +732,7 @@ def test_persist_artifact_oof_unknown_metric_warns(caplog):
         ),
         caplog.at_level(logging.WARNING, logger="training_engine"),
     ):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=0.9,
-            final_params={},
-            model_path_override=None,
-            disqualified_algorithms={},
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=0.9, final_params={}, model_path_override=None), disqualified_algorithms={})
 
     assert "oof_score" not in result
     assert "OOF score could not be computed" in caplog.text

@@ -37,7 +37,14 @@ from .robust_winner import (
     common_row_rmse,
     select_robust_winner,
 )
-from .sanity_gate import ModelSanityGate, SanityCheckResult
+from .sanity_gate import (
+    DeadFeatureThresholds,
+    DiversityThresholds,
+    GeneralizationGapSettings,
+    ModelSanityGate,
+    PermutationSettings,
+    SanityCheckResult,
+)
 from .state import (
     FinalistCandidate,
     PhaseContext,
@@ -144,21 +151,31 @@ def _build_sanity_gate(sg_cfg: SanityGateCfg) -> ModelSanityGate:
     ``warn_only`` mode is not used: the ``sanity_gate`` select step applies
     disqualifications."""
     return ModelSanityGate(
-        min_prediction_diversity=sg_cfg.min_prediction_diversity,
-        adaptive_diversity=sg_cfg.adaptive_diversity,
-        min_unique_count=sg_cfg.min_unique_count,
-        min_unique_ratio=sg_cfg.min_unique_ratio,
-        max_dead_feature_ratio=sg_cfg.max_dead_feature_ratio,
-        dead_features_require_low_diversity=sg_cfg.dead_features_require_low_diversity,
-        zero_coef_tolerance=sg_cfg.zero_coef_tolerance,
-        max_generalization_gap=sg_cfg.max_generalization_gap,
-        generalization_gap_mode=sg_cfg.generalization_gap_mode,
-        check_permutation_sensitivity=sg_cfg.check_permutation_sensitivity,
-        permutation_max_rows=sg_cfg.permutation_max_rows,
-        permutation_max_features=sg_cfg.permutation_max_features,
-        permutation_repeats=sg_cfg.permutation_repeats,
-        permutation_seed=sg_cfg.permutation_seed,
-        permutation_tolerance=sg_cfg.permutation_tolerance,
+        diversity=DiversityThresholds(
+            min_prediction_diversity=sg_cfg.min_prediction_diversity,
+            adaptive_diversity=sg_cfg.adaptive_diversity,
+            min_unique_count=sg_cfg.min_unique_count,
+            min_unique_ratio=sg_cfg.min_unique_ratio,
+        ),
+        dead_features=DeadFeatureThresholds(
+            max_dead_feature_ratio=sg_cfg.max_dead_feature_ratio,
+            dead_features_require_low_diversity=(
+                sg_cfg.dead_features_require_low_diversity
+            ),
+            zero_coef_tolerance=sg_cfg.zero_coef_tolerance,
+        ),
+        generalization_gap=GeneralizationGapSettings(
+            max_generalization_gap=sg_cfg.max_generalization_gap,
+            generalization_gap_mode=sg_cfg.generalization_gap_mode,
+        ),
+        permutation=PermutationSettings(
+            check_permutation_sensitivity=sg_cfg.check_permutation_sensitivity,
+            permutation_max_rows=sg_cfg.permutation_max_rows,
+            permutation_max_features=sg_cfg.permutation_max_features,
+            permutation_repeats=sg_cfg.permutation_repeats,
+            permutation_seed=sg_cfg.permutation_seed,
+            permutation_tolerance=sg_cfg.permutation_tolerance,
+        ),
         check_diversity=sg_cfg.check_diversity,
         check_unique=sg_cfg.check_unique,
         check_dead_features=sg_cfg.check_dead_features,

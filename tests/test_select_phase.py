@@ -36,7 +36,10 @@ import configurable_automl_engine.training_engine.finalists as finalists_mod
 import configurable_automl_engine.training_engine.robust_winner as robust_winner_mod
 import configurable_automl_engine.training_engine.hpo_phases as hpo_phases_mod
 import configurable_automl_engine.training_engine.select_steps as select_steps_mod
-from configurable_automl_engine.training_engine.artifact import persist_artifact
+from configurable_automl_engine.training_engine.artifact import (
+    ArtifactLocation,
+    persist_artifact,
+)
 from configurable_automl_engine.training_engine.component import (
     execute_phases,
     train_best_model,
@@ -382,7 +385,9 @@ def test_select_sanity_gate_top_k_ranks_by_rmse_oof():
             finalists_mod,
             "_fit_finalist",
             side_effect=lambda *a, **kw: _FakeTrainer(
-                _prepared().y.to_numpy(), {"ridge": 0.5, "extra_trees": 0.2}[a[0]], 0.25
+                _prepared().y.to_numpy(),
+                {"ridge": 0.5, "extra_trees": 0.2}[a[0].algo_name],
+                0.25,
             ),
         ),
         patch.object(
@@ -1055,7 +1060,7 @@ def test_select_sanity_gate_warn_mode_keeps_gap_winner(tmp_path):
     def _overfit_finalist(*a: Any, **kw: Any) -> _FakeTrainer:
         # gap = 2.0 > 1.5 for both (a soft warning), but extra_trees has a better
         # RMSE_oof — it must win by RMSE_oof, not Ridge.
-        if a[0] == "ridge":
+        if a[0].algo_name == "ridge":
             return _FakeTrainer(df["target"].to_numpy(), 0.5, 0.25)  # gap = 2.0
         return _FakeTrainer(df["target"].to_numpy(), 0.2, 0.1)  # gap = 2.0, better RMSE_oof
 
@@ -1106,7 +1111,7 @@ def test_select_sanity_gate_warn_mode_infinite_gap_winner(tmp_path):
 
     def _overfit_finalist(*a: Any, **kw: Any) -> _FakeTrainer:
         # extra_trees: RMSE_full = 0 (gap = ∞), RMSE_oof better than ridge.
-        if a[0] == "ridge":
+        if a[0].algo_name == "ridge":
             return _FakeTrainer(df["target"].to_numpy(), 0.5, 0.25)  # gap = 2.0
         return _FakeTrainer(df["target"].to_numpy(), 0.2, 0.0)  # gap = ∞
 
@@ -1237,16 +1242,7 @@ def test_report_warn_only_keys_removed():
         }
     }
     with patch.object(artifact_mod, "_fit_and_save", return_value=MagicMock()):
-        result = persist_artifact(
-            cfg=cfg,
-            prepared=prepared,
-            winner_algo="ridge",
-            final_score=-0.10,
-            final_params={"p": 1},
-            model_path_override=None,
-            disqualified_algorithms=ctx.disqualified_algorithms,
-            sanity_gate_sections=ctx.sanity_gate_sections,
-        )
+        result = persist_artifact(ArtifactLocation(cfg=cfg, prepared=prepared, winner_algo="ridge", final_score=-0.10, final_params={"p": 1}, model_path_override=None), disqualified_algorithms=ctx.disqualified_algorithms, sanity_gate_sections=ctx.sanity_gate_sections)
     for key in (
         "disqualified_by_sanity_gate",
         "sanity_gate_warn_only",
