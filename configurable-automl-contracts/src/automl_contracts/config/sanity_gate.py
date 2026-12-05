@@ -16,9 +16,6 @@ from pydantic import (
     Field,
     model_validator,
 )
-from pydantic_core import PydanticCustomError
-
-ERR_REMOVED_SANITY_GATE_MODE = "removed_sanity_gate_mode"
 
 #: Shape of the finalist-pool corridor: multiplicative / additive / auto
 #: (chosen based on the metric type). Defined here so that ``SanityGateCfg``
@@ -118,10 +115,7 @@ class SanityGateCfg(BaseModel):
         key has no effect, so a config with ``sanity_gate.mode`` is rejected
         with a migration hint."""
         if isinstance(data, dict) and "mode" in data:
-            # The stable error code (ERR_REMOVED_SANITY_GATE_MODE) lets tests rely
-            # on error['type'] instead of the hint text.
-            raise PydanticCustomError(
-                ERR_REMOVED_SANITY_GATE_MODE,
+            raise ValueError(
                 "general.sanity_gate.mode has been removed. "
                 "Migration: remove sanity_gate.mode and add an explicit "
                 "select phase, e.g. {action: 'select', strategy: "

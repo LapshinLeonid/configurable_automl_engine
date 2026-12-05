@@ -222,7 +222,7 @@ algorithms:
     )
     with pytest.raises(ValidationError) as exc_info:
         read_config(invalid)
-    assert exc_info.value.errors()[0]["type"] == contracts.ERR_REMOVED_REFINE_WINNER
+    assert exc_info.value.errors()[0]["type"] == "value_error"
 
 
 def test_reference_config_round_trips_through_yaml(tmp_path: Path) -> None:

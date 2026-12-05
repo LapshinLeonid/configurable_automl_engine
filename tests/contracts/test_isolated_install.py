@@ -177,13 +177,13 @@ assert error_code(
         },
         "algorithms": {"ridge": {}},
     }
-) == contracts.ERR_REMOVED_REFINE_WINNER
+) == "value_error"
 assert error_code(
     {
         "general": {"sanity_gate": {"mode": "active"}},
         "algorithms": {"ridge": {}},
     }
-) == contracts.ERR_REMOVED_SANITY_GATE_MODE
+) == "value_error"
 assert error_code(
     {
         "general": {

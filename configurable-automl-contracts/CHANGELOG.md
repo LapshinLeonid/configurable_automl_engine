@@ -5,6 +5,23 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The contract is versioned independently of `configurable-automl-engine`.
 
+## [0.3.0] - 2026-12-05
+
+Compatibility: MINOR (0.x MINOR). The change is breaking for consumers that
+match on the removed stable error codes. The engine adopts the change and
+therefore raises its minimum contract version to `0.3.0`.
+
+### Removed
+
+- **BREAKING (0.x MINOR):** the stable error codes `ERR_REMOVED_PLUGIN_KEY`,
+  `ERR_REMOVED_REFINE_WINNER` and `ERR_REMOVED_SANITY_GATE_MODE` are removed
+  from the public API. Removed configuration values
+  (`sanity_gate.mode`, the `refine_winner` phase action and the `tuner` /
+  `trainer_module` algorithm keys) now raise a regular Pydantic model
+  validation error (`error['type'] == "value_error"`) instead. The migration
+  hints in the message text are unchanged; match on the message or on the
+  generic `value_error` type instead of the removed codes.
+
 ## [0.2.0] - 2026-11-24
 
 Compatibility: MINOR (0.x MINOR). The two new `general` fields are optional

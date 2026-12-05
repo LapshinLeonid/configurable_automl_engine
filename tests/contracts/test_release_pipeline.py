@@ -108,7 +108,7 @@ def test_release_tag_is_parsed(release: ModuleType, tag: str, version: str) -> N
         "contracts-v0.1.0+local",
         "release-v0.1.0",
         "contracts-vabc",
-        "contracts-v0.2.0-rc1",
+        "contracts-v0.3.0-rc1",
         " contracts-v0.1.0",
     ],
 )
@@ -133,7 +133,7 @@ def test_tag_and_distribution_version_mismatch_is_rejected(
     with pytest.raises(
         release.ReleaseError, match=r"does not match|publication is not allowed"
     ):
-        release.verify_release_tag("contracts-v0.2.0", pyproject)
+        release.verify_release_tag("contracts-v0.3.0", pyproject)
 
 
 def test_foreign_distribution_is_rejected(release: ModuleType, tmp_path: Path) -> None:
@@ -241,7 +241,7 @@ def test_artifacts_must_match_the_release_version(
     artifacts = make_artifacts(tmp_path, "0.1.0")
     assert release.validate_artifacts(artifacts, "0.1.0") == tuple(artifacts)
     with pytest.raises(release.ReleaseError, match="carries version"):
-        release.validate_artifacts(artifacts, "0.2.0")
+        release.validate_artifacts(artifacts, "0.3.0")
 
 
 def test_artifact_names_use_the_new_distribution(
@@ -305,7 +305,7 @@ def test_registry_has_version_reads_the_simple_index(
         lambda settings_arg, url, *, timeout, auth_origin=None: Response(),
     )
     assert release.registry_has_version(settings, "0.1.0") is True
-    assert release.registry_has_version(settings, "0.2.0") is False
+    assert release.registry_has_version(settings, "0.3.0") is False
 
 
 def test_registry_has_version_ignores_the_old_distribution(
@@ -1332,7 +1332,7 @@ def test_full_tag_ref_is_parsed(release: ModuleType, ref: str, tag: str) -> None
         "refs/heads/contracts-v0.1.0",
         "refs/tags/v0.1.0",
         "refs/tags/contracts-v0.1",
-        "refs/tags/contracts-v0.2.0-rc1",
+        "refs/tags/contracts-v0.3.0-rc1",
         "refs/tags/contracts-v0.1.0+local",
         " refs/tags/contracts-v0.1.0",
     ],
@@ -1390,7 +1390,7 @@ def test_tag_that_does_not_point_at_head_is_rejected(
             "refs/tags/contracts-v0.1.0",
             "contracts-v0.1.0",
             pyproject,
-            head_tags=["contracts-v0.2.0"],
+            head_tags=["contracts-v0.3.0"],
         )
 
 
@@ -1399,7 +1399,7 @@ def test_ref_and_short_tag_must_agree(release: ModuleType, tmp_path: Path) -> No
     with pytest.raises(release.ReleaseError, match="does not match the tag ref"):
         release.verify_release_ref(
             "refs/tags/contracts-v0.1.0",
-            "contracts-v0.2.0",
+            "contracts-v0.3.0",
             pyproject,
             head_tags=["contracts-v0.1.0"],
         )
@@ -1415,11 +1415,11 @@ def test_tags_pointing_at_head_reads_git(
     ) -> subprocess.CompletedProcess[str]:
         captured["command"] = command
         return subprocess.CompletedProcess(
-            command, 0, "contracts-v0.1.0\ncontracts-v0.2.0\n", ""
+            command, 0, "contracts-v0.1.0\ncontracts-v0.3.0\n", ""
         )
 
     monkeypatch.setattr(release, "_run", fake_run)
-    assert release.tags_pointing_at_head() == ["contracts-v0.1.0", "contracts-v0.2.0"]
+    assert release.tags_pointing_at_head() == ["contracts-v0.1.0", "contracts-v0.3.0"]
     assert captured["command"][:3] == ["git", "tag", "--points-at"]
 
 
@@ -1455,7 +1455,7 @@ def test_tags_pointing_at_head_reports_a_git_failure(
         (
             "refs/tags/contracts-v0.1.0",
             "contracts-v0.1.0",
-            ["contracts-v0.2.0"],
+            ["contracts-v0.3.0"],
             1,
         ),
     ],

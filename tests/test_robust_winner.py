@@ -54,7 +54,6 @@ from configurable_automl_engine.training_engine.robust_winner import (
     _severity_signature,
 )
 from configurable_automl_engine.training_engine.config_parser import (
-    ERR_REMOVED_SANITY_GATE_MODE,
     Config,
     GeneralCfg,
     SanityGateCfg,
@@ -1084,10 +1083,9 @@ def test_sanity_gate_config_parses_mode_and_thresholds():
 def test_sanity_gate_config_mode_removed_with_migration_hint(legacy_mode):
     """The sanity_gate.mode field was removed: an error with a migration hint.
 
-    The error is identified by a stable code
-    (``ERR_REMOVED_SANITY_GATE_MODE`` in error['type']); the meaningful
-    parts of the hint (mentioning the field and the select phase) are
-    checked separately.
+    The error is a generic model-validation error
+    (``value_error`` in error['type']); the meaningful parts of the hint
+    (mentioning the field and the select phase) are checked separately.
     """
     from pydantic import ValidationError
 
@@ -1105,7 +1103,7 @@ def test_sanity_gate_config_mode_removed_with_migration_hint(legacy_mode):
     with pytest.raises(ValidationError) as exc_info:
         Config.model_validate(data)
     error_types = {e["type"] for e in exc_info.value.errors()}
-    assert ERR_REMOVED_SANITY_GATE_MODE in error_types
+    assert "value_error" in error_types
     msg = str(exc_info.value)
     assert "sanity_gate.mode" in msg
     assert "select" in msg

@@ -14,9 +14,6 @@ from configurable_automl_engine.training_engine.config_parser import (
     FeatureSelectionMode,
     FeatureSelectionMethod,
     SanityGateCfg,
-    ERR_REMOVED_REFINE_WINNER,
-    ERR_REMOVED_SANITY_GATE_MODE,
-    ERR_REMOVED_PLUGIN_KEY,
 )
 from configurable_automl_engine.hpo.default_spaces import (
     NumericSpace,
@@ -529,7 +526,7 @@ def test_config_with_removed_plugin_key_fails_with_targeted_message(key):
         Config.model_validate(data)
 
     errors = exc_info.value.errors()
-    assert errors[0]["type"] == ERR_REMOVED_PLUGIN_KEY
+    assert errors[0]["type"] == "value_error"
     message = str(exc_info.value)
     assert f"`algorithms.ridge.{key}` was removed in 0.5.0" in message
     assert "custom tuner/trainer modules are no longer supported" in message
@@ -543,7 +540,7 @@ def test_algo_cfg_with_removed_plugin_key_fails_with_targeted_message(key):
     with pytest.raises(ValidationError) as exc_info:
         AlgoCfg(**{key: None})
 
-    assert exc_info.value.errors()[0]["type"] == ERR_REMOVED_PLUGIN_KEY
+    assert exc_info.value.errors()[0]["type"] == "value_error"
     assert f"`{key}` was removed in 0.5.0" in str(exc_info.value)
 
 
@@ -1775,15 +1772,14 @@ def test_sanity_gate_v2_mode_removed_with_migration_hint(legacy_mode):
     """The sanity_gate.mode field was removed: a config using it is rejected
     with a clear error and a migration hint to an explicit select phase.
 
-    The error is identified by a stable code
-    (``ERR_REMOVED_SANITY_GATE_MODE`` in error['type']); the meaningful
-    parts of the hint (mentioning the field and the select phase) are
-    checked separately.
+    The error is a generic model-validation error
+    (``value_error`` in error['type']); the meaningful parts of the hint
+    (mentioning the field and the select phase) are checked separately.
     """
     with pytest.raises(ValidationError) as exc_info:
         Config.model_validate(_sg_cfg({"mode": legacy_mode}))
     error_types = {e["type"] for e in exc_info.value.errors()}
-    assert ERR_REMOVED_SANITY_GATE_MODE in error_types
+    assert "value_error" in error_types
     msg = str(exc_info.value)
     assert "sanity_gate.mode" in msg
     assert "select" in msg
@@ -2086,17 +2082,17 @@ def test_refine_winner_rejected_with_migration_hint():
     """The 'refine_winner' action was removed: the config is rejected with
     a migration hint (not silently ignored).
 
-    The test depends on the stable error code
-    (``ERR_REMOVED_REFINE_WINNER`` in error['type']) and separately on the
-    meaningful parts of the hint text; the exact wording of the hint may
-    change without breaking the test.
+    The test depends on the generic model-validation error
+    (``value_error`` in error['type']) and separately on the meaningful
+    parts of the hint text; the exact wording of the hint may change
+    without breaking the test.
     """
     with pytest.raises(ValidationError) as exc_info:
         Config.model_validate(
             _cfg_with_phases(_phase(action="refine_winner"), TERMINAL_SELECT)
         )
     error_types = {e["type"] for e in exc_info.value.errors()}
-    assert ERR_REMOVED_REFINE_WINNER in error_types
+    assert "value_error" in error_types
     msg = str(exc_info.value)
     assert "refine_winner" in msg
     assert "has been removed" in msg

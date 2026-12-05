@@ -16,14 +16,12 @@
       "PruningCfg",
       "PruningStrategy",
       "HPOPhaseCfg",
-      "DEFAULT_PHASE_N_TRIALS",
-      "ERR_REMOVED_REFINE_WINNER"
+      "DEFAULT_PHASE_N_TRIALS"
     ],
     "configurable_automl_engine.training_engine.config.sanity_gate": [
       "SanityGateCfg",
       "CorridorMode",
-      "GeneralizationGapMode",
-      "ERR_REMOVED_SANITY_GATE_MODE"
+      "GeneralizationGapMode"
     ],
     "configurable_automl_engine.training_engine.config.complexity_guard": [
       "ComplexityGuardCfg",
@@ -39,8 +37,7 @@
       "AlgoCfg",
       "OversamplingCfg",
       "OversamplingAlgorithm",
-      "AlgorithmsConfig",
-      "ERR_REMOVED_PLUGIN_KEY"
+      "AlgorithmsConfig"
     ],
     "configurable_automl_engine": [
       "AlgorithmRun",
@@ -101,9 +98,6 @@
       "InfPolicy",
       "DatetimePolicy",
       "DEFAULT_PHASE_N_TRIALS",
-      "ERR_REMOVED_PLUGIN_KEY",
-      "ERR_REMOVED_REFINE_WINNER",
-      "ERR_REMOVED_SANITY_GATE_MODE",
       "SanityGateMode"
     ],
     "configurable_automl_engine.feature_selection": [

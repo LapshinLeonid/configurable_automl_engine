@@ -2503,7 +2503,7 @@ def test_valid_contract_wheel_passes(tmp_path: Path) -> None:
 def test_contract_wheel_version_mismatch_is_rejected(tmp_path: Path) -> None:
     wheel = tmp_path / "configurable_automl_contracts-0.1.0-py3-none-any.whl"
     _wheel(wheel, _contract_wheel_members())
-    violations = inspect_contract_wheel(wheel, "0.2.0")
+    violations = inspect_contract_wheel(wheel, "0.3.0")
     assert any(violation.rule == "artifact-metadata" for violation in violations)
 
 

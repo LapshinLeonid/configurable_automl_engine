@@ -69,11 +69,11 @@ import the engine.
 | `automl_contracts.result` | `AlgorithmRun`, `ExperimentResult` |
 | `automl_contracts.config` | `Config`, `GeneralCfg`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, `AlgoCfg`, `OversamplingCfg`, `AlgorithmsConfig` |
 | `automl_contracts.config.general` | `GeneralCfg`, `ComparisonMetric`, `InfPolicy`, `DatetimePolicy`, `SplitAggregation`, `AUTO_HOLDOUT_FRACTION`, `AUTO_HOLDOUT_MIN_ROWS` |
-| `automl_contracts.config.phases` | `HPOPhaseAction`, `SelectStrategy`, `SelectOutput`, `PruningCfg`, `PruningStrategy`, `HPOPhaseCfg`, `DEFAULT_PHASE_N_TRIALS`, `ERR_REMOVED_REFINE_WINNER` |
-| `automl_contracts.config.sanity_gate` | `SanityGateCfg`, `CorridorMode`, `GeneralizationGapMode`, `ERR_REMOVED_SANITY_GATE_MODE` |
+| `automl_contracts.config.phases` | `HPOPhaseAction`, `SelectStrategy`, `SelectOutput`, `PruningCfg`, `PruningStrategy`, `HPOPhaseCfg`, `DEFAULT_PHASE_N_TRIALS` |
+| `automl_contracts.config.sanity_gate` | `SanityGateCfg`, `CorridorMode`, `GeneralizationGapMode` |
 | `automl_contracts.config.complexity_guard` | `ComplexityGuardCfg`, `ComplexityGuardMode`, `ComplexityGuardUserRangePolicy`, `ComplexityGuardSizeBasis` |
 | `automl_contracts.config.ensemble` | `EnsembleCfg`, `EnsembleWeightMethod` |
-| `automl_contracts.config.algorithms` | `AlgoCfg`, `OversamplingCfg`, `OversamplingAlgorithm`, `AlgorithmsConfig`, `AlgorithmsConfigType`, `ERR_REMOVED_PLUGIN_KEY` |
+| `automl_contracts.config.algorithms` | `AlgoCfg`, `OversamplingCfg`, `OversamplingAlgorithm`, `AlgorithmsConfig`, `AlgorithmsConfigType` |
 
 `ALIAS_TO_SKLEARN` and `BUILTIN_METRIC_DIRECTIONS` are public module data used
 to interpret metric names and result payloads. `to_sklearn_name` is exported
@@ -99,7 +99,7 @@ dependencies install in one step:
 python -m pip install configurable-automl-contracts
 ```
 
-The engine declares `configurable-automl-contracts>=0.2.0,<0.3.0`, so
+The engine declares `configurable-automl-contracts>=0.3.0,<0.4.0`, so
 `pip install configurable-automl-engine` installs a compatible contract
 automatically. The contract release is published before the engine release that
 depends on it. A clean environment needs no credentials, private index or
@@ -114,7 +114,7 @@ reinstall the contract:
 
 ```bash
 python -m pip uninstall -y automl-contracts
-python -m pip install "configurable-automl-contracts>=0.2.0,<0.3.0"
+python -m pip install "configurable-automl-contracts>=0.3.0,<0.4.0"
 ```
 
 The import package is unchanged: code continues to import `automl_contracts`.
@@ -333,15 +333,15 @@ The engine declares the contract range in its own `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "configurable-automl-contracts>=0.2.0,<0.3.0",
+    "configurable-automl-contracts>=0.3.0,<0.4.0",
 ]
 ```
 
 | `configurable-automl-contracts` | `configurable-automl-engine` | Status |
 |---|---|---|
-| `0.2.x` | Releases that declare `>=0.2.0,<0.3.0` | Supported; compatibility is part of the release gate |
-| `<0.2.0` | Any | Not supported |
-| `>=0.3.0,<1.0.0` | The current engine line | Requires a new engine release with an updated range |
+| `0.3.x` | Releases that declare `>=0.3.0,<0.4.0` | Supported; compatibility is part of the release gate |
+| `<0.3.0` | Any | Not supported |
+| `>=0.4.0,<1.0.0` | The current engine line | Requires a new engine release with an updated range |
 | `>=1.0.0,<2.0.0` | A future engine that declares `>=1.0.0,<2.0.0` | Supported after the policy and range update |
 
 The engine's range is deliberately narrow during `0.x`: a MINOR contract

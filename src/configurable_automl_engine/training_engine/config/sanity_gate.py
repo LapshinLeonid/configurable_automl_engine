@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Literal
 
 from automl_contracts.config.sanity_gate import (
-    ERR_REMOVED_SANITY_GATE_MODE,
     CorridorMode,
     GeneralizationGapMode,
     SanityGateCfg,
@@ -15,7 +14,6 @@ from automl_contracts.config.sanity_gate import (
 SanityGateMode = Literal["off", "active"]
 
 __all__ = [
-    "ERR_REMOVED_SANITY_GATE_MODE",
     "CorridorMode",
     "GeneralizationGapMode",
     "SanityGateCfg",

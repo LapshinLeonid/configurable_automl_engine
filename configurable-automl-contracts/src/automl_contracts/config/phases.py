@@ -18,11 +18,6 @@ from pydantic import (
     Field,
     model_validator,
 )
-from pydantic_core import PydanticCustomError
-
-# Stable migration error codes: tests may rely on ``error['type']`` from
-# ValidationError instead of the hint text, which is subject to change.
-ERR_REMOVED_REFINE_WINNER = "removed_refine_winner_action"
 
 #: Pipeline phase actions: search across all algorithms, fine-tuning of the
 #: whole input set (warm-start), and an explicit selection step. Configs
@@ -219,10 +214,7 @@ class HPOPhaseCfg(BaseModel):
         whereas the select + refine pair does not). The error ships with a
         migration hint."""
         if isinstance(data, dict) and data.get("action") == "refine_winner":
-            # The stable error code (ERR_REMOVED_REFINE_WINNER) lets tests rely
-            # on error['type'] instead of the hint text.
-            raise PydanticCustomError(
-                ERR_REMOVED_REFINE_WINNER,
+            raise ValueError(
                 "action 'refine_winner' has been removed. "
                 "Migration: replace the 'refine_winner' phase with explicit "
                 "'select' and 'refine' phases, e.g. "

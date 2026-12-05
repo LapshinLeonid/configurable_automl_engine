@@ -42,10 +42,6 @@ from configurable_automl_engine.training_engine.component import (
 )
 from configurable_automl_engine.training_engine.data_prep import prepare_dataset
 from configurable_automl_engine.training_engine.state import PhaseResult
-from configurable_automl_engine.training_engine.config_parser import (
-    ERR_REMOVED_REFINE_WINNER,
-    ERR_REMOVED_SANITY_GATE_MODE,
-)
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Common helpers
@@ -386,7 +382,7 @@ def test_train_best_model_rejects_legacy_refine_winner_action():
 
     errors = excinfo.value.errors()
     assert any(
-        error["type"] == ERR_REMOVED_REFINE_WINNER for error in errors
+        error["type"] == "value_error" for error in errors
     ), errors
     assert any("refine_winner" in error.get("msg", "") for error in errors)
 
@@ -394,8 +390,8 @@ def test_train_best_model_rejects_legacy_refine_winner_action():
 def test_train_best_model_rejects_legacy_sanity_gate_mode():
     """A config with ``sanity_gate.mode`` fails at the ``train_best_model`` entry point.
 
-    The error is a friendly validation with the stable code
-    ``removed_sanity_gate_mode`` and a migration hint.
+    The error is a friendly validation with a generic ``value_error`` code
+    and a migration hint.
     """
     cfg_dict = {
         "general": {
@@ -419,7 +415,7 @@ def test_train_best_model_rejects_legacy_sanity_gate_mode():
 
     errors = excinfo.value.errors()
     assert any(
-        error["type"] == ERR_REMOVED_SANITY_GATE_MODE for error in errors
+        error["type"] == "value_error" for error in errors
     ), errors
     assert any("sanity_gate.mode" in error.get("msg", "") for error in errors)
 

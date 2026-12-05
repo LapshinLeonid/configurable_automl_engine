@@ -19,22 +19,18 @@ from pydantic import (
     create_model,
     model_validator,
 )
-from pydantic_core import PydanticCustomError
 
 from ..definitions import AVAILABLE_ALGORITHMS
 from ..preprocessing import PreprocessingOverride
 from ..search_space import SearchSpaceEntry
 
-ERR_REMOVED_PLUGIN_KEY = "removed_plugin_module_key"
-
 #: The per-algorithm keys of the custom tuner/trainer plug-in, removed in 0.5.0.
 REMOVED_ALGORITHM_KEYS = ("tuner", "trainer_module")
 
 
-def _removed_plugin_key_error(path: str) -> PydanticCustomError:
+def _removed_plugin_key_error(path: str) -> ValueError:
     """The targeted error for an unsupported custom tuner/trainer key."""
-    return PydanticCustomError(
-        ERR_REMOVED_PLUGIN_KEY,
+    return ValueError(
         f"`{path}` was removed in 0.5.0: custom tuner/trainer modules are no "
         "longer supported; delete the key. See 'Migrating older configs' in "
         "API_REFERENCE.md.",
@@ -247,7 +243,6 @@ else:
 
 
 __all__ = [
-    "ERR_REMOVED_PLUGIN_KEY",
     "AlgoCfg",
     "AlgorithmsConfig",
     "AlgorithmsConfigType",

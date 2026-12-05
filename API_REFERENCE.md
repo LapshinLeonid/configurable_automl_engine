@@ -1525,11 +1525,11 @@ The stable public submodules are:
 | `automl_contracts.result` | `AlgorithmRun`, `ExperimentResult`, `MetricDirection`, `RunPhaseAction`, `RunStatus`, `RunStepStatus` |
 | `automl_contracts.config` | `Config`, `GeneralCfg`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, `AlgoCfg`, `OversamplingCfg`, `AlgorithmsConfig` |
 | `automl_contracts.config.general` | `GeneralCfg`, `ComparisonMetric`, `InfPolicy`, `DatetimePolicy`, `SplitAggregation`, `AUTO_HOLDOUT_FRACTION`, `AUTO_HOLDOUT_MIN_ROWS` |
-| `automl_contracts.config.phases` | `HPOPhaseAction`, `SelectStrategy`, `SelectOutput`, `PruningCfg`, `PruningStrategy`, `HPOPhaseCfg`, `DEFAULT_PHASE_N_TRIALS`, `ERR_REMOVED_REFINE_WINNER` |
-| `automl_contracts.config.sanity_gate` | `SanityGateCfg`, `CorridorMode`, `GeneralizationGapMode`, `ERR_REMOVED_SANITY_GATE_MODE` |
+| `automl_contracts.config.phases` | `HPOPhaseAction`, `SelectStrategy`, `SelectOutput`, `PruningCfg`, `PruningStrategy`, `HPOPhaseCfg`, `DEFAULT_PHASE_N_TRIALS` |
+| `automl_contracts.config.sanity_gate` | `SanityGateCfg`, `CorridorMode`, `GeneralizationGapMode` |
 | `automl_contracts.config.complexity_guard` | `ComplexityGuardCfg`, `ComplexityGuardMode`, `ComplexityGuardUserRangePolicy`, `ComplexityGuardSizeBasis` |
 | `automl_contracts.config.ensemble` | `EnsembleCfg`, `EnsembleWeightMethod` |
-| `automl_contracts.config.algorithms` | `AlgoCfg`, `OversamplingCfg`, `OversamplingAlgorithm`, `AlgorithmsConfig`, `AlgorithmsConfigType`, `ERR_REMOVED_PLUGIN_KEY` |
+| `automl_contracts.config.algorithms` | `AlgoCfg`, `OversamplingCfg`, `OversamplingAlgorithm`, `AlgorithmsConfig`, `AlgorithmsConfigType` |
 
 `automl_contracts.config.root` and `automl_contracts.config.general_rules`
 are internal modules. `ScalingType` is a deprecated alias in
@@ -1544,7 +1544,7 @@ dependencies install in one step:
 python -m pip install configurable-automl-contracts
 ```
 
-The engine declares `configurable-automl-contracts>=0.2.0,<0.3.0`, so
+The engine declares `configurable-automl-contracts>=0.3.0,<0.4.0`, so
 `pip install configurable-automl-engine` installs a compatible contract
 automatically. A clean environment needs no credentials, private index or
 `--no-deps` workaround. Run `python -m pip check` after installation to confirm
@@ -1678,9 +1678,9 @@ contract replacement.
 | `configurable_automl_engine` | `automl_contracts` (root) | `AutoMLExperiment`, `ModelTrainer`, `TrainResult`, `train_best_model`, `__version__` |
 | `configurable_automl_engine.common.definitions` | `automl_contracts.definitions` or the root | `ALGO_PACKAGE_MAPPING` |
 | `configurable_automl_engine.common.errors` | `automl_contracts.errors` or the root | — |
-| `configurable_automl_engine.training_engine.config_parser` | `automl_contracts`, `automl_contracts.config.*`, `automl_contracts.search_space`, `automl_contracts.feature_selection`; it re-exports `Config`, `GeneralCfg`, `AlgoCfg`, `AlgorithmsConfig`, `OversamplingCfg`, `OversamplingAlgorithm`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, the phase and enum literals, `AUTO_HOLDOUT_*`, `DEFAULT_PHASE_N_TRIALS`, `ERR_*` and `SearchSpaceEntry` | `read_config`, `SanityGateMode` |
+| `configurable_automl_engine.training_engine.config_parser` | `automl_contracts`, `automl_contracts.config.*`, `automl_contracts.search_space`, `automl_contracts.feature_selection`; it re-exports `Config`, `GeneralCfg`, `AlgoCfg`, `AlgorithmsConfig`, `OversamplingCfg`, `OversamplingAlgorithm`, `HPOPhaseCfg`, `SanityGateCfg`, `ComplexityGuardCfg`, `EnsembleCfg`, the phase and enum literals, `AUTO_HOLDOUT_*`, `DEFAULT_PHASE_N_TRIALS` and `SearchSpaceEntry` | `read_config`, `SanityGateMode` |
 | `configurable_automl_engine.training_engine.config.general` | `automl_contracts.config.general`; the direct `config.*` module is an internal/deprecated shim | — |
-| `configurable_automl_engine.training_engine.config.algorithms` | `automl_contracts.config.algorithms` for `AlgoCfg`, `AlgorithmsConfig`, `AlgorithmsConfigType`, `OversamplingCfg`, `OversamplingAlgorithm` and `ERR_REMOVED_PLUGIN_KEY`; the direct `config.*` module is an internal/deprecated shim | `ALGO_PACKAGE_MAPPING`; `REMOVED_ALGORITHM_KEYS` is an internal contract symbol |
+| `configurable_automl_engine.training_engine.config.algorithms` | `automl_contracts.config.algorithms` for `AlgoCfg`, `AlgorithmsConfig`, `AlgorithmsConfigType`, `OversamplingCfg`, `OversamplingAlgorithm`; the direct `config.*` module is an internal/deprecated shim | `ALGO_PACKAGE_MAPPING`; `REMOVED_ALGORITHM_KEYS` is an internal contract symbol |
 | `configurable_automl_engine.training_engine.config.phases` | `automl_contracts.config.phases`; the direct `config.*` module is an internal/deprecated shim | — |
 | `configurable_automl_engine.training_engine.config.sanity_gate` | `automl_contracts.config.sanity_gate`; the direct `config.*` module is an internal/deprecated shim | `SanityGateMode` |
 | `configurable_automl_engine.training_engine.config.complexity_guard` | `automl_contracts.config.complexity_guard`; the direct `config.*` module is an internal/deprecated shim | — |
@@ -1744,13 +1744,13 @@ with a safe default is MINOR; a new required field, a removed value or a
 changed type/semantics is MAJOR. Description-only or field-order-only schema
 changes are PATCH; schema changes that break producers or consumers are MAJOR.
 
-The engine declares `configurable-automl-contracts>=0.2.0,<0.3.0`:
+The engine declares `configurable-automl-contracts>=0.3.0,<0.4.0`:
 
 | `configurable-automl-contracts` | `configurable-automl-engine` | Status |
 |---|---|---|
-| `0.2.x` | Releases declaring `>=0.2.0,<0.3.0` | Supported; compatibility is part of the release gate |
-| `<0.2.0` | Any | Not supported |
-| `>=0.3.0,<1.0.0` | The current engine line | Requires a new engine release with an updated range |
+| `0.3.x` | Releases declaring `>=0.3.0,<0.4.0` | Supported; compatibility is part of the release gate |
+| `<0.3.0` | Any | Not supported |
+| `>=0.4.0,<1.0.0` | The current engine line | Requires a new engine release with an updated range |
 | `>=1.0.0,<2.0.0` | A future engine declaring `>=1.0.0,<2.0.0` | Supported after the policy and range update |
 
 A combination outside the declared range is unsupported even if an import

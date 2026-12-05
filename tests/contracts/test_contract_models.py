@@ -209,7 +209,7 @@ def test_config_requires_at_least_one_enabled_algorithm() -> None:
                     ]
                 }
             },
-            contracts.ERR_REMOVED_REFINE_WINNER,
+            "value_error",
         ),
         (
             {
@@ -254,11 +254,11 @@ def test_config_requires_at_least_one_enabled_algorithm() -> None:
         ),
         (
             {"general": {"sanity_gate": {"mode": "active"}}},
-            contracts.ERR_REMOVED_SANITY_GATE_MODE,
+            "value_error",
         ),
         (
             {"algorithms": {"ridge": {"enable": True, "tuner": "custom"}}},
-            contracts.ERR_REMOVED_PLUGIN_KEY,
+            "value_error",
         ),
         ({"general": {"comparison_metric": "no_such_metric"}}, "value_error"),
         (
@@ -315,7 +315,7 @@ def test_removed_sanity_gate_mode_has_migration_hint() -> None:
     with pytest.raises(ValidationError) as exc_info:
         contracts.Config.model_validate(data)
     error = exc_info.value.errors()[0]
-    assert error["type"] == contracts.ERR_REMOVED_SANITY_GATE_MODE
+    assert error["type"] == "value_error"
     assert "select" in str(error["msg"])
 
 
@@ -331,7 +331,7 @@ def test_removed_refine_winner_has_migration_hint() -> None:
     with pytest.raises(ValidationError) as exc_info:
         contracts.Config.model_validate(data)
     error = exc_info.value.errors()[0]
-    assert error["type"] == contracts.ERR_REMOVED_REFINE_WINNER
+    assert error["type"] == "value_error"
     assert "select" in str(error["msg"]) and "refine" in str(error["msg"])
 
 

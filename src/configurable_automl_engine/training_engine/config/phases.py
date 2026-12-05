@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from automl_contracts.config.phases import (
     DEFAULT_PHASE_N_TRIALS,
-    ERR_REMOVED_REFINE_WINNER,
     HPOPhaseAction,
     HPOPhaseCfg,
     PruningCfg,
@@ -15,7 +14,6 @@ from automl_contracts.config.phases import (
 
 __all__ = [
     "DEFAULT_PHASE_N_TRIALS",
-    "ERR_REMOVED_REFINE_WINNER",
     "HPOPhaseAction",
     "HPOPhaseCfg",
     "PruningCfg",
