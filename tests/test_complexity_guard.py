@@ -1360,3 +1360,180 @@ def test_guard_step_alignment_does_not_mutate_input():
     apply_complexity_guard(space, "random_forest", n=15, p=5, config=_default_cfg())
     assert (original.config.low, original.config.high) == (50, 800)
     assert original.config.step == 100
+
+
+# ─────────────────────── characterizing (refactor safety net) ──────────────── #
+
+
+def _bounds(entry: SearchSpaceEntry) -> tuple[str, float, float]:
+    config = entry.config
+    assert isinstance(config, (IntSpace, FloatSpace))
+    return config.type, float(config.low), float(config.high)
+
+
+def test_characterizing_apply_engine_wins_two_pass():
+    """Fixed input pins the exact result and log records of a full guard run.
+
+    The scenario exercises the two-pass scheme end to end: the leaf-size
+    parameter is resolved first (a user range [1, 1] conflicts with the
+    level B target and ``engine_wins`` overrides it), and the resolved
+    ``leaf_min`` then feeds the ``max_depth`` level A and level B rules.
+    """
+    space = {
+        "min_samples_leaf": _entry(1, 1, "int"),
+        "max_depth": _entry(2, 32, "int"),
+    }
+    adjusted, logs = apply_complexity_guard(
+        space,
+        "decision_tree",
+        n=40,
+        p=5,
+        config=_default_cfg(user_range_policy="engine_wins"),
+        user_space_keys={"min_samples_leaf", "max_depth"},
+    )
+    assert _bounds(adjusted["min_samples_leaf"]) == ("int", 2.0, 10.0)
+    assert _bounds(adjusted["max_depth"]) == ("int", 2.0, 5.0)
+    assert logs == [
+        {
+            "before": [1.0, 1.0],
+            "after": [2.0, 10.0],
+            "conflict": True,
+            "applied": True,
+            "fixed": False,
+            "algo": "decision_tree",
+            "param": "min_samples_leaf",
+            "level": "B",
+            "size_mode": "small",
+            "n": 40,
+            "p": 5,
+            "p_size": 5,
+            "leaf_min": 2.0,
+            "reason": (
+                "min_samples_leaf >= 2: on n < 8 the range "
+                "[2, floor(n / 4)] is empty, so the lower bound is capped by "
+                "the physical limit floor(n / 2) instead of collapsing the "
+                "leaf regularization"
+            ),
+            "user_range_policy": "engine_wins",
+        },
+        {
+            "before": [2.0, 32.0],
+            "after": [2.0, 19.0],
+            "conflict": False,
+            "applied": True,
+            "fixed": False,
+            "algo": "decision_tree",
+            "param": "max_depth",
+            "level": "A",
+            "size_mode": "small",
+            "n": 40,
+            "p": 5,
+            "p_size": 5,
+            "leaf_min": 2.0,
+            "reason": (
+                "max_depth <= floor(n / leaf_min) - 1: the maximum "
+                "reachable depth even for an unbalanced tree"
+            ),
+            "user_range_policy": "engine_wins",
+        },
+        {
+            "before": [2.0, 19.0],
+            "after": [2.0, 5.0],
+            "conflict": False,
+            "applied": True,
+            "fixed": False,
+            "algo": "decision_tree",
+            "param": "max_depth",
+            "level": "B",
+            "size_mode": "small",
+            "n": 40,
+            "p": 5,
+            "p_size": 5,
+            "leaf_min": 2.0,
+            "reason": (
+                "max_depth <= ceil(log2(n / leaf_min)): regularization on "
+                "small data"
+            ),
+            "user_range_policy": "engine_wins",
+        },
+    ]
+
+
+def test_characterizing_warn_mode_keeps_space_and_computes_records():
+    """In ``warn`` mode the space stays as-is while the records are computed.
+
+    The pinned log also shows the pass isolation: the level B ``max_depth``
+    record reads the original entry (``before`` [2, 32]) because a warn run
+    does not apply the level A result to the space.
+    """
+    space = {
+        "min_samples_leaf": _entry(1, 1, "int"),
+        "max_depth": _entry(2, 32, "int"),
+    }
+    adjusted, logs = apply_complexity_guard(
+        space,
+        "decision_tree",
+        n=40,
+        p=5,
+        config=_default_cfg(user_range_policy="engine_wins", mode="warn"),
+        user_space_keys={"min_samples_leaf", "max_depth"},
+    )
+    assert _bounds(adjusted["min_samples_leaf"]) == ("int", 1.0, 1.0)
+    assert _bounds(adjusted["max_depth"]) == ("int", 2.0, 32.0)
+    assert [(log["param"], log["level"], log["applied"]) for log in logs] == [
+        ("min_samples_leaf", "B", False),
+        ("max_depth", "A", False),
+        ("max_depth", "B", False),
+    ]
+    assert logs[1]["before"] == [2.0, 32.0]
+    assert logs[1]["after"] == [2.0, 19.0]
+    assert logs[2]["before"] == [2.0, 32.0]
+    assert logs[2]["after"] == [2.0, 5.0]
+
+
+def test_run_guard_rules_is_pure():
+    """A guard pass returns its outcome and leaves the space untouched."""
+    from configurable_automl_engine.hpo.complexity_guard import (
+        GuardPassContext,
+        _run_guard_rules,
+    )
+    from configurable_automl_engine.hpo.complexity_rules import _RULE_TABLE
+    from tests.purity import assert_pure
+
+    space = {
+        "min_samples_leaf": _entry(1, 1, "int"),
+        "max_depth": _entry(2, 32, "int"),
+    }
+    rules = tuple(_RULE_TABLE[("small", False)])
+    context = GuardPassContext(
+        rules=rules,
+        params=frozenset(param for param, _ in rules),
+        leaf_min=2.0,
+        n=40,
+        p=5,
+        p_size=None,
+        user_keys=frozenset({"min_samples_leaf", "max_depth"}),
+        cfg=_default_cfg(user_range_policy="engine_wins"),
+        algo="decision_tree",
+        size_mode="small",
+    )
+    outcome = assert_pure(_run_guard_rules, space, context)
+    # The source space is unchanged...
+    assert _bounds(space["min_samples_leaf"]) == ("int", 1.0, 1.0)
+    assert _bounds(space["max_depth"]) == ("int", 2.0, 32.0)
+    # ...and the outcome carries the would-be entries and records.
+    assert _bounds(outcome.applied_entries["min_samples_leaf"]) == ("int", 2.0, 10.0)
+    assert _bounds(outcome.applied_entries["max_depth"]) == ("int", 2.0, 5.0)
+    assert outcome.records
+
+
+def test_invalid_resolved_leaf_min_raises(monkeypatch):
+    """A resolved leaf size below 1 is rejected before the second pass."""
+    from configurable_automl_engine.hpo import complexity_guard
+
+    monkeypatch.setattr(
+        complexity_guard, "_effective_leaf_min", lambda *args, **kwargs: 0.5
+    )
+    space = {"min_samples_leaf": _entry(1, 10, "int")}
+    with pytest.raises(ValueError, match="must be at least 1"):
+        apply_complexity_guard(space, "decision_tree", n=40, p=5, config=_default_cfg())

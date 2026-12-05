@@ -300,6 +300,220 @@ def _domain_for_param(
     return 0.0, 1e6
 
 
+# ─────────────────────────── guard pass objects ────────────────────────────── #
+
+
+@dataclass(frozen=True)
+class GuardPassContext:
+    """Immutable inputs of a single guard pass.
+
+    One pass applies a subset of the rule table (``params``) with a single
+    resolved ``leaf_min``. Grouping the inputs keeps :func:`_run_guard_rules`
+    free of a long parameter list and makes a pass reproducible from one
+    value.
+
+    Attributes:
+        rules: The rule table of the run (parameter name -> rule).
+        params: The parameter names this pass is responsible for.
+        leaf_min: Effective minimum leaf size in rows (at least 1).
+        n: Number of rows in the training fold.
+        p: Number of features after preprocessing.
+        p_size: Number of ORIGINAL columns for the size-mode ratio, or the
+            post-preprocessing count when not provided.
+        user_keys: Names of parameters set explicitly by the user.
+        cfg: The guard configuration.
+        algo: The resolved algorithm name.
+        size_mode: The resolved size mode (``"small"``/``"medium"``).
+    """
+
+    rules: tuple[tuple[str, Rule], ...]
+    params: frozenset[str]
+    leaf_min: float
+    n: int
+    p: int
+    p_size: int | None
+    user_keys: frozenset[str]
+    cfg: ComplexityGuardConfig
+    algo: str
+    size_mode: str
+
+
+@dataclass(frozen=True)
+class GuardPassOutcome:
+    """Result of a single guard pass, returned instead of mutating arguments.
+
+    Attributes:
+        applied_entries: Entries to write into the space (``apply`` mode only;
+            empty in ``warn``/``off`` mode).
+        computed_entries: The would-be entries of every applied rule,
+            populated in ``warn`` mode too so that the resolved leaf range is
+            readable after the rules.
+        records: The log records of the pass, one per applied rule. Stored as
+            a tuple so that the frozen dataclass is immutable by value, not
+            only by reference.
+    """
+
+    applied_entries: dict[str, SearchSpaceEntry]
+    computed_entries: dict[str, SearchSpaceEntry]
+    records: tuple[dict[str, object], ...]
+
+
+@dataclass(frozen=True)
+class _RuleTarget:
+    """Numeric context of applying one rule to one entry.
+
+    ``before`` is the entry's current bounds and ``target`` the range the rule
+    wants. ``is_fraction`` records whether a fraction range was converted to
+    rows before the rule applied.
+    """
+
+    param: str
+    n: int
+    before: tuple[float, float]
+    target: tuple[float, float]
+    is_float: bool
+    is_fraction: bool
+
+
+def _rule_target(
+    entry: SearchSpaceEntry,
+    rule: Rule,
+    *,
+    param: str,
+    n: int,
+    p: int,
+    leaf_min: float,
+) -> _RuleTarget | None:
+    """Normalize an entry's range and compute the rule's target range.
+
+    Returns ``None`` for a non-numeric entry. A fraction range (e.g. a float
+    ``min_samples_leaf`` in (0, 1]) is converted to rows before the rule
+    applies; the ``is_fraction`` flag lets the caller convert back.
+    """
+    config = entry.config
+    if not isinstance(config, (IntSpace, FloatSpace)):
+        return None
+    is_float = isinstance(config, FloatSpace)
+    low, high = float(config.low), float(config.high)
+    is_fraction = _is_fraction_param(param, is_float=is_float, low=low, high=high)
+    low_c, high_c = _apply_rule(rule, low, high, n, p, leaf_min, param, is_fraction)
+    return _RuleTarget(param, n, (low, high), (low_c, high_c), is_float, is_fraction)
+
+
+def _final_bounds(
+    entry: SearchSpaceEntry, fallback: tuple[float, float]
+) -> tuple[float, float]:
+    """Bounds of a built entry; the step grid may re-align the upper bound."""
+    config = entry.config
+    if isinstance(config, (IntSpace, FloatSpace)):
+        return float(config.low), float(config.high)
+    return fallback
+
+
+def _change_record(
+    new_entry: SearchSpaceEntry,
+    before: tuple[float, float],
+    after: tuple[float, float],
+    *,
+    conflict: bool,
+) -> dict[str, object]:
+    """Build a log record for a rule that changed the range.
+
+    The record documents the FINAL bounds: for a stepped range the upper
+    bound may be re-aligned to the step grid inside ``_build_entry``
+    (``after`` would otherwise claim a range Optuna silently narrows).
+    """
+    final_after = _final_bounds(new_entry, after)
+    return {
+        "before": list(before),
+        "after": list(final_after),
+        "conflict": conflict,
+        "applied": True,
+        "fixed": final_after[0] == final_after[1],
+    }
+
+
+def _engine_wins_range(
+    rule: Rule,
+    target: _RuleTarget,
+    *,
+    p: int,
+    leaf_min: float,
+) -> tuple[float, float]:
+    """Recompute the rule range from the full domain for ``engine_wins``.
+
+    The guard restriction is computed from the parameter's full domain, not
+    from the (narrow) user range, so that e.g. ``min_samples_leaf`` level B
+    yields ``[2, n/4]`` regardless of the user's ``[1, 1]``.
+    """
+    dom_low, dom_high = _domain_for_param(target.param, target.n, p, target.is_float)
+    dom_fraction = _is_fraction_param(
+        target.param, is_float=target.is_float, low=dom_low, high=dom_high
+    )
+    low_c, high_c = _apply_rule(
+        rule, dom_low, dom_high, target.n, p, leaf_min, target.param, dom_fraction
+    )
+    return _clamp_for_param(
+        target.param, low_c, high_c, target.n, is_float=target.is_float
+    )
+
+
+def _apply_user_range_rule(
+    entry: SearchSpaceEntry,
+    rule: Rule,
+    target: _RuleTarget,
+    *,
+    p: int,
+    leaf_min: float,
+    cfg: ComplexityGuardConfig,
+) -> tuple[SearchSpaceEntry, dict[str, object] | None]:
+    """Apply a rule to a user-set parameter: narrow or resolve the conflict."""
+    low, high = target.before
+    low_c, high_c = target.target
+    # The target range is intersected BEFORE clamping so that a genuinely
+    # empty intersection is detected.
+    new_low, new_high = max(low, low_c), min(high, high_c)
+    conflict = new_low > new_high
+    if conflict and cfg.user_range_policy == "user_wins":
+        # The user range stays; the record carries the guard's target range
+        # in ``rule_range`` so that the logger can report the conflict
+        # without special-casing missing keys.
+        return entry, {
+            "conflict": True,
+            "applied": False,
+            "before": list(target.before),
+            "after": list(target.before),
+            "rule_range": [low_c, high_c],
+        }
+    if conflict:
+        # engine_wins: the guard restriction is applied, recomputed from the
+        # full domain so that it does not depend on the narrow user range.
+        new_low, new_high = _engine_wins_range(rule, target, p=p, leaf_min=leaf_min)
+    else:
+        new_low, new_high = _clamp_for_param(
+            target.param, new_low, new_high, target.n, is_float=target.is_float
+        )
+    after = (new_low, new_high)
+    if not conflict and target.before == after:
+        return entry, None
+    new_entry = _build_entry(entry, *after)
+    return new_entry, _change_record(new_entry, target.before, after, conflict=conflict)
+
+
+def _apply_default_rule(
+    entry: SearchSpaceEntry, target: _RuleTarget
+) -> tuple[SearchSpaceEntry, dict[str, object] | None]:
+    """Apply a rule to a default parameter: the target replaces the default."""
+    low_c, high_c = _clamp_for_param(
+        target.param, *target.target, target.n, is_float=target.is_float
+    )
+    after = (low_c, high_c)
+    if target.before == after:
+        return entry, None
+    new_entry = _build_entry(entry, *after)
+    return new_entry, _change_record(new_entry, target.before, after, conflict=False)
+
+
 def _apply_rule_to_entry(
     entry: SearchSpaceEntry,
     rule: Rule,
@@ -334,104 +548,18 @@ def _apply_rule_to_entry(
         user_key: Whether the parameter was set explicitly by the user.
         cfg: The guard configuration.
     """
-    config = entry.config
-    if not isinstance(config, (IntSpace, FloatSpace)):
-        return entry, None
     if rule.level == "A" and not cfg.lossless:
         return entry, None
     if rule.level == "B" and not cfg.regularize:
         return entry, None
-
-    is_float = isinstance(config, FloatSpace)
-    low, high = float(config.low), float(config.high)
-    before = (low, high)
-    is_fraction = _is_fraction_param(param, is_float=is_float, low=low, high=high)
-
-    # The rule's tightened target range for this parameter. A fraction range
-    # (e.g. float min_samples_leaf in (0, 1]) is converted to rows before
-    # the rule applies and back afterwards.
-    low_c, high_c = _apply_rule(rule, low, high, n, p, leaf_min, param, is_fraction)
-
-    if user_key:
-        # User range: the guard only narrows; the target range is intersected
-        # BEFORE clamping so that a genuinely empty intersection is detected.
-        new_low, new_high = max(low, low_c), min(high, high_c)
-        conflict = new_low > new_high
-        if conflict and cfg.user_range_policy == "user_wins":
-            # The user range stays; the record carries ``before``/``after``
-            # (both equal the user range) and the guard's target range in
-            # ``rule_range`` so that the logger can report the conflict
-            # without special-casing missing keys.
-            return entry, {
-                "conflict": True,
-                "applied": False,
-                "before": list(before),
-                "after": list(before),
-                "rule_range": [low_c, high_c],
-            }
-        if conflict:
-            # engine_wins: the guard restriction is applied. The target is
-            # recomputed from the full domain of the parameter so that the
-            # restriction does not depend on the (narrow) user range.
-            dom_low, dom_high = _domain_for_param(param, n, p, is_float)
-            dom_fraction = _is_fraction_param(
-                param, is_float=is_float, low=dom_low, high=dom_high
-            )
-            low_c, high_c = _apply_rule(
-                rule, dom_low, dom_high, n, p, leaf_min, param, dom_fraction
-            )
-            low_c, high_c = _clamp_for_param(param, low_c, high_c, n, is_float=is_float)
-            new_low, new_high = low_c, high_c
-        else:
-            low_c, high_c = _clamp_for_param(
-                param, new_low, new_high, n, is_float=is_float
-            )
-            new_low, new_high = low_c, high_c
-        after = (new_low, new_high)
-        changed = before != after
-        if not changed and not conflict:
-            return entry, None
-        new_entry = _build_entry(entry, *after)
-        # The record documents the FINAL bounds of the parameter: for a
-        # stepped range the upper bound may be re-aligned to the step grid
-        # inside ``_build_entry`` (``after`` would otherwise claim a range
-        # Optuna silently narrows).
-        final_config = new_entry.config
-        if isinstance(final_config, (IntSpace, FloatSpace)):
-            final_after = (float(final_config.low), float(final_config.high))
-        else:
-            # Unreachable: ``_build_entry`` is only called on numeric ranges.
-            final_after = after
-        return new_entry, {
-            "before": list(before),
-            "after": list(final_after),
-            "conflict": conflict,
-            "applied": True,
-            "fixed": final_after[0] == final_after[1],
-        }
-
-    # Default parameter: the target range replaces the default one. If the
-    # target is a no-op (identical to the original), nothing changed.
-    low_c, high_c = _clamp_for_param(param, low_c, high_c, n, is_float=is_float)
-    after = (low_c, high_c)
-    if before == after:
+    target = _rule_target(entry, rule, param=param, n=n, p=p, leaf_min=leaf_min)
+    if target is None:
         return entry, None
-    new_entry = _build_entry(entry, *after)
-    # The record documents the FINAL bounds (the upper bound may be
-    # re-aligned to the step grid inside ``_build_entry``).
-    final_config = new_entry.config
-    if isinstance(final_config, (IntSpace, FloatSpace)):
-        final_after = (float(final_config.low), float(final_config.high))
-    else:
-        # Unreachable: ``_build_entry`` is only called on numeric ranges.
-        final_after = after
-    return new_entry, {
-        "before": list(before),
-        "after": list(final_after),
-        "conflict": False,
-        "applied": True,
-        "fixed": final_after[0] == final_after[1],
-    }
+    if user_key:
+        return _apply_user_range_rule(
+            entry, rule, target, p=p, leaf_min=leaf_min, cfg=cfg
+        )
+    return _apply_default_rule(entry, target)
 
 
 def apply_complexity_guard(
@@ -496,7 +624,8 @@ def apply_complexity_guard(
         # learning_rate upper bound — rebuild the small boosting table with
         # the actual lr range of this run.
         rules = _small_boosting_rules(_learning_rate_high(space))
-    user_keys = set(user_space_keys or ())
+    rule_items = tuple(rules)
+    user_keys = frozenset(user_space_keys or ())
     result = dict(space)
     logs: list[dict[str, object]] = []
     # Would-be computed entries (even of an unapplied warn run) so that the
@@ -512,21 +641,25 @@ def apply_complexity_guard(
     # must use the resolved leaf_min=2, not the user's 1).
     leaf_param = _leaf_size_param(result, is_boosting)
     if leaf_param:
-        _run_guard_rules(
+        first = _run_guard_rules(
             result,
-            rules,
-            {leaf_param},
-            leaf_min=1.0,
-            n=n,
-            p=p,
-            p_size=p_size,
-            user_keys=user_keys,
-            cfg=cfg,
-            algo=algo,
-            size_mode=size_mode,
-            logs=logs,
-            computed_entries=computed_entries,
+            GuardPassContext(
+                rules=rule_items,
+                params=frozenset({leaf_param}),
+                leaf_min=1.0,
+                n=n,
+                p=p,
+                p_size=p_size,
+                user_keys=user_keys,
+                cfg=cfg,
+                algo=algo,
+                size_mode=size_mode,
+            ),
         )
+        result.update(first.applied_entries)
+        computed_entries.update(first.computed_entries)
+        logs.extend(first.records)
+
     raw_leaf_entry = computed_entries.get(leaf_param, result.get(leaf_param))
     leaf_entry = (
         raw_leaf_entry if isinstance(raw_leaf_entry, SearchSpaceEntry) else None
@@ -544,76 +677,81 @@ def apply_complexity_guard(
     for record in logs:
         if record["param"] == leaf_param:
             record["leaf_min"] = leaf_min
-    _run_guard_rules(
+
+    second = _run_guard_rules(
         result,
-        rules,
-        {param for param, _ in rules} - {leaf_param},
-        leaf_min=leaf_min,
-        n=n,
-        p=p,
-        p_size=p_size,
-        user_keys=user_keys,
-        cfg=cfg,
-        algo=algo,
-        size_mode=size_mode,
-        logs=logs,
-        computed_entries=computed_entries,
+        GuardPassContext(
+            rules=rule_items,
+            params=frozenset(param for param, _ in rule_items) - {leaf_param},
+            leaf_min=leaf_min,
+            n=n,
+            p=p,
+            p_size=p_size,
+            user_keys=user_keys,
+            cfg=cfg,
+            algo=algo,
+            size_mode=size_mode,
+        ),
     )
+    result.update(second.applied_entries)
+    computed_entries.update(second.computed_entries)
+    logs.extend(second.records)
 
     return result, logs
 
 
 def _run_guard_rules(
-    result: dict[str, object],
-    rules: Iterable[tuple[str, Rule]],
-    params: Iterable[str],
-    *,
-    leaf_min: float,
-    n: int,
-    p: int,
-    p_size: int | None,
-    user_keys: set[str],
-    cfg: ComplexityGuardConfig,
-    algo: str,
-    size_mode: str,
-    logs: list[dict[str, object]],
-    computed_entries: dict[str, SearchSpaceEntry],
-) -> None:
-    """Apply the guard rules of one pass, recording the would-be changes."""
-    for param, rule in rules:
-        if param not in params:
+    space: Mapping[str, object],
+    context: GuardPassContext,
+) -> GuardPassOutcome:
+    """Apply the guard rules of one pass, returning the would-be changes.
+
+    ``space`` is read-only. The entries produced by earlier rules of the same
+    pass are tracked locally so that the level A and level B rules of one
+    parameter still chain, without mutating the caller's space.
+    """
+    applied_entries: dict[str, SearchSpaceEntry] = {}
+    computed_entries: dict[str, SearchSpaceEntry] = {}
+    records: list[dict[str, object]] = []
+    for param, rule in context.rules:
+        if param not in context.params:
             continue
-        entry = result.get(param)
+        entry = applied_entries.get(param, space.get(param))
         if not isinstance(entry, SearchSpaceEntry):
             continue
         applied, record = _apply_rule_to_entry(
             entry,
             rule,
             param=param,
-            n=n,
-            p=p,
-            leaf_min=leaf_min,
-            user_key=param in user_keys,
-            cfg=cfg,
+            n=context.n,
+            p=context.p,
+            leaf_min=context.leaf_min,
+            user_key=param in context.user_keys,
+            cfg=context.cfg,
         )
         if record is None:
             continue
         computed_entries[param] = applied
         record.update(
             {
-                "algo": algo,
+                "algo": context.algo,
                 "param": param,
                 "level": rule.level,
-                "size_mode": size_mode,
-                "n": n,
-                "p": p,
-                "p_size": p_size if p_size is not None else p,
-                "leaf_min": leaf_min,
+                "size_mode": context.size_mode,
+                "n": context.n,
+                "p": context.p,
+                "p_size": context.p_size if context.p_size is not None else context.p,
+                "leaf_min": context.leaf_min,
                 "reason": rule.reason,
-                "user_range_policy": cfg.user_range_policy,
-                "applied": record["applied"] and cfg.mode == "apply",
+                "user_range_policy": context.cfg.user_range_policy,
+                "applied": record["applied"] and context.cfg.mode == "apply",
             }
         )
-        logs.append(record)
-        if cfg.mode == "apply" and record.get("applied"):
-            result[param] = applied
+        records.append(record)
+        if context.cfg.mode == "apply" and record.get("applied"):
+            applied_entries[param] = applied
+    return GuardPassOutcome(
+        applied_entries=applied_entries,
+        computed_entries=computed_entries,
+        records=tuple(records),
+    )
