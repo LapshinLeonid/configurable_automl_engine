@@ -239,6 +239,33 @@ the existing suites (`tests/test_non_finite_predictions.py`,
    (`tests/test_oversampling_fold_safety.py`). Observe row identity through
    the same public seams (`build_preprocessor`, the `DataOversampler` step,
    `iter_splits`) and the public fitted attributes, not private structures.
+
+   The `auto`-mode coverage of the *choice* decisions is split across two
+   suites:
+   - `tests/test_target_transform_auto.py` pins the `auto` **target
+     transform** method choice (`test_auto_decision_ignores_holdout_target_values`,
+     `test_auto_without_holdout_is_fold_local`).
+   - `tests/test_auto_mode_holdout_isolation.py` pins the remaining `auto`
+     modes: the class-based scaling/outlier preset choice
+     (`resolve_preprocessing_preset`, `test_scaling_and_outlier_preset_choice_ignores_holdout`),
+     `general.validation_strategy="auto"` resolved from the TRAIN-part row
+     count (`test_validation_strategy_auto_ignores_holdout`),
+     `general.sanity_gate.corridor_mode="auto"` resolved by the metric type
+     (`test_corridor_mode_auto_ignores_holdout`), and a regression link to the
+     target-transform choice (`test_auto_target_transform_choice_ignores_holdout`).
+     It reuses `resolve_holdout_indices` from `tests/honesty_spies.py` for the
+     independent hold-out labels. Every mode has a matching
+     `*_negative_control` test that monkeypatches the public decision seam to
+     read the hold-out and asserts that the very same invariant assertion then
+     fails — the preset and corridor choices are class-/metric-based by
+     construction, so the negative control is what proves the positive
+     assertion is not tautological.
+
+   Edge cases covered by the isolation suites: no hold-out
+   (`holdout_fraction: null`), a degenerate/uniform hold-out, and a hold-out
+   poisoned with NaN/±inf (features for the preset/corridor/transform modes;
+   the target is validated upstream, so a non-finite hold-out *target* is a
+   different failure mode).
 4. **Common-row comparison.** Give one configuration non-finite predictions
    on rows other configurations predict finitely; assert the comparison
    penalizes it (shrinking common row set, error below the others) and does
@@ -257,6 +284,16 @@ the existing suites (`tests/test_non_finite_predictions.py`,
    behavior instead of weakening its acceptance criteria, and state which
    monitor covers which invariant class — do not assign all of them to the
    benchmark.
+
+   Per-suite mapping of the pytest monitors (invariants 1–3):
+   - `tests/test_non_finite_predictions.py`, `tests/test_val_score_semantics.py`,
+     `tests/test_honest_scores.py` — invariant 1/2 (row masking, no
+     substitution);
+   - `tests/test_bbc_cv.py` — invariant 2/4 (common-row comparison,
+     adaptivity compensation);
+   - `tests/test_target_transform_auto.py`,
+     `tests/test_auto_mode_holdout_isolation.py` — invariant 3 (no hold-out
+     information in the pre-verification `auto` choices).
 
 ## Self-check before committing
 
