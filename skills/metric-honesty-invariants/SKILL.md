@@ -210,6 +210,22 @@ the existing suites (`tests/test_non_finite_predictions.py`,
    domain-safety guard `_fallback_transform_for_full_y` is exempt: it reads
    the full target by design and may legitimately change on poisoned holdout
    values (see the carve-out in invariant 3).
+
+   The end-to-end form of this pattern is `tests/test_holdout_isolation.py`:
+   spies on the public seams (`build_preprocessor` / `create_model` /
+   `DataOversampler`, see `tests/honesty_spies.py`) record the **row indices**
+   every `fit`/`transform`/`predict` call sees, and the hold-out labels are
+   recomputed independently with the same seed (`resolve_holdout_indices`),
+   never read off `PreparedData`. Scope the assertion to the `engine` stage
+   (HPO / select / Sanity Gate) and name the carve-outs explicitly with the
+   single `artifact` stage marker instead of weakening it: the `artifact`
+   stage is the whole `persist_artifact` step, where the final refit trains on
+   ALL rows by design (`training_engine/artifact.py`) and
+   `_compute_holdout_score` fits on the train part and only *predicts* the
+   reserved rows. The `_fallback_transform_for_full_y` guard reads the full `y`
+   without any `fit`/`predict`. Each such test carries a negative control that
+   leaks the full matrix through a public seam and asserts the very same
+   assertion fails on the hold-out invariant.
 4. **Common-row comparison.** Give one configuration non-finite predictions
    on rows other configurations predict finitely; assert the comparison
    penalizes it (shrinking common row set, error below the others) and does
