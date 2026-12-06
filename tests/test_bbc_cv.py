@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -1258,3 +1259,39 @@ def test_bbc_mean_oob_large_budget_runs_every_resample(
         value = _bbc_mean_oob(get_scorer_object("mae"), y, preds, 2, 0, 10.0)
     assert value == pytest.approx(-1.0)
     assert not any("time budget" in record.message for record in caplog.records)
+
+
+@pytest.mark.mutation
+@pytest.mark.parametrize("metric", ["mae", "mse", "rmse", "nrmse", "r2"])
+def test_columnwise_all_invalid_column_is_nan_without_warning(metric: str) -> None:
+    """A column without a valid pair is NaN and stays quiet about the 0/0.
+
+    The expected degeneracy (``n_valid == 0``) must not leak a divide/invalid
+    ``RuntimeWarning``: the vectorized path suppresses it on purpose.
+    """
+    preds = np.column_stack([np.full(Y.shape[0], np.nan), Y + 1.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        values = _columnwise_raw_values(get_scorer_object(metric), Y, preds)
+    assert np.isnan(values[0])
+    assert np.isfinite(values[1])
+    assert [w for w in caught if issubclass(w.category, RuntimeWarning)] == []
+
+
+@pytest.mark.mutation
+def test_columnwise_nrmse_constant_target_is_quiet() -> None:
+    """A constant-target NRMSE must stay quiet about the 0-span division.
+
+    ``np.where`` evaluates both branches, so ``finite / 0.0`` is still
+    computed for the non-perfect column (the exact column computes ``0/0``)
+    even though the fallback branch is selected. The ``divide``/``invalid``
+    suppression must keep this expected degeneracy warning-free.
+    """
+    y = np.full(5, 2.0)
+    preds = np.column_stack([y, y + 1.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        values = _columnwise_raw_values(get_scorer_object("nrmse"), y, preds)
+    assert values[0] == 0.0
+    assert np.isneginf(values[1])
+    assert [w for w in caught if issubclass(w.category, RuntimeWarning)] == []

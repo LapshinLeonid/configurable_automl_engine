@@ -628,3 +628,18 @@ def test_get_feature_names_out_rejects_wrong_length_and_names() -> None:
 def test_get_feature_names_out_requires_fit() -> None:
     with pytest.raises(NotFittedError):
         Winsorizer().get_feature_names_out()
+
+
+def test_transform_after_failed_fit_is_not_fitted() -> None:
+    """A ``fit`` that raises must leave the transformer unfitted.
+
+    ``fit`` records ``n_features_in_`` before it can reject an invalid
+    ``exclude`` entry, so a partially initialised estimator must still be
+    reported as unfitted (``NotFittedError``) rather than failing later with
+    an ``AttributeError`` from a missing bound.
+    """
+    wins = Winsorizer(exclude=[5])
+    with pytest.raises(ValueError, match="out of range"):
+        wins.fit(np.zeros((3, 2)))
+    with pytest.raises(NotFittedError):
+        wins.transform(np.zeros((3, 2)))

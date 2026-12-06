@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "ratchet_pp": 2.0,
+  "recorded_at": "2026-12-06T12:43:22Z",
+  "commit": "6d501e0a6ca93ec851b0c1bacf658b3a2a639894",
+  "modules": {
+    "src/configurable_automl_engine/common/bbc_cv.py": {
+      "killed": 415,
+      "total": 422,
+      "rate": 0.9834,
+      "tier": "fast"
+    },
+    "src/configurable_automl_engine/preprocessing/outliers.py": {
+      "killed": 446,
+      "total": 467,
+      "rate": 0.955,
+      "tier": "fast"
+    },
+    "src/configurable_automl_engine/hpo/target_domain.py": {
+      "killed": 144,
+      "total": 146,
+      "rate": 0.9863,
+      "tier": "fast"
+    }
+  },
+  "equivalent_mutants": [
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_columnwise_raw_values",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:121",
+      "mutator": "mutmut_152: out = np.full(preds.shape[1], None, dtype=float)",
+      "reason": "np.full with a None/NaN fill value under the default float64 dtype produces the same all-NaN array; None and an omitted dtype both resolve to float64."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_columnwise_raw_values",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:121",
+      "mutator": "mutmut_153: out = np.full(preds.shape[1], np.nan, dtype=None)",
+      "reason": "np.full with a None/NaN fill value under the default float64 dtype produces the same all-NaN array; None and an omitted dtype both resolve to float64."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_columnwise_raw_values",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:121",
+      "mutator": "mutmut_156: out = np.full(preds.shape[1], np.nan, )",
+      "reason": "np.full with a None/NaN fill value under the default float64 dtype produces the same all-NaN array; None and an omitted dtype both resolve to float64."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_columnwise_raw_values",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:126",
+      "mutator": "mutmut_160: expected = np.ones(y_true.shape[0], dtype=None)",
+      "reason": "The float array of ones is consumed through np.asarray(expected, dtype=bool), so it is identical to the boolean array."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_columnwise_raw_values",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:126",
+      "mutator": "mutmut_162: expected = np.ones(y_true.shape[0], )",
+      "reason": "The float array of ones is consumed through np.asarray(expected, dtype=bool), so it is identical to the boolean array."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "bbc_cv_score",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:198",
+      "mutator": "mutmut_8: y = np.asarray(y_true, dtype=float).reshape(-2)",
+      "reason": "NumPy treats a single negative dimension as 'infer', so reshape(-2) flattens exactly like reshape(-1)."
+    },
+    {
+      "module": "configurable_automl_engine.common.bbc_cv",
+      "function": "_bbc_mean_oob",
+      "location": "src/configurable_automl_engine/common/bbc_cv.py:327",
+      "mutator": "mutmut_48: oob_mask[in_bag] = None",
+      "reason": "Assigning None into a boolean array stores False, the same as assigning False."
+    },
+    {
+      "module": "configurable_automl_engine.hpo.target_domain",
+      "function": "check_target_domain",
+      "location": "src/configurable_automl_engine/hpo/target_domain.py:223",
+      "mutator": "mutmut_21: power = search_space.get(\"power\", None)",
+      "reason": "Without a 'power' entry as_float(None) raises TypeError, which the existing except (TypeError, ValueError) maps to the same 'pass' result as the default power 0.0 (power <= 0 accepts any target)."
+    },
+    {
+      "module": "configurable_automl_engine.hpo.target_domain",
+      "function": "check_target_domain",
+      "location": "src/configurable_automl_engine/hpo/target_domain.py:223",
+      "mutator": "mutmut_23: power = search_space.get(\"power\", )",
+      "reason": "Without a 'power' entry as_float(None) raises TypeError, which the existing except (TypeError, ValueError) maps to the same 'pass' result as the default power 0.0 (power <= 0 accepts any target)."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_to_2d_float",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:237",
+      "mutator": "mutmut_17: arr = arr.astype(None)",
+      "reason": "ndarray.astype defaults to dtype=float, so astype(None) is identical to astype(float) (including the string-conversion failure path)."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_input_names",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:298",
+      "mutator": "mutmut_1: return cast(None, getattr(self, \"feature_names_in_\", None))",
+      "reason": "typing.cast is a runtime no-op; the wrapped value is returned unchanged."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:346",
+      "mutator": "mutmut_3: lower = np.empty(self.n_features_in_, dtype=None)",
+      "reason": "np.empty defaults to float64 and every entry is assigned before it is read, so the declared dtype is irrelevant."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:346",
+      "mutator": "mutmut_5: lower = np.empty(self.n_features_in_, )",
+      "reason": "np.empty defaults to float64 and every entry is assigned before it is read, so the declared dtype is irrelevant."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:347",
+      "mutator": "mutmut_8: upper = np.empty(self.n_features_in_, dtype=None)",
+      "reason": "np.empty defaults to float64 and every entry is assigned before it is read, so the declared dtype is irrelevant."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:347",
+      "mutator": "mutmut_10: upper = np.empty(self.n_features_in_, )",
+      "reason": "np.empty defaults to float64 and every entry is assigned before it is read, so the declared dtype is irrelevant."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:348",
+      "mutator": "mutmut_13: degenerate = np.zeros(self.n_features_in_, dtype=None)",
+      "reason": "The array holds 0/1 flags consumed only via truthiness and np.flatnonzero, so float64 zeros behave exactly like bool zeros."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_compute_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:348",
+      "mutator": "mutmut_15: degenerate = np.zeros(self.n_features_in_, )",
+      "reason": "The array holds 0/1 flags consumed only via truthiness and np.flatnonzero, so float64 zeros behave exactly like bool zeros."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_column_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:388",
+      "mutator": "mutmut_5: category=RuntimeWarning,",
+      "reason": "warnings.filterwarnings compiles the message with re.IGNORECASE (so the case variants still match), and the block only ever raises the All-NaN RuntimeWarning, so dropping the message filter suppresses the same warning."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_column_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:388",
+      "mutator": "mutmut_10: message=\"all-nan slice encountered\",",
+      "reason": "warnings.filterwarnings compiles the message with re.IGNORECASE (so the case variants still match), and the block only ever raises the All-NaN RuntimeWarning, so dropping the message filter suppresses the same warning."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_column_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:388",
+      "mutator": "mutmut_11: message=\"ALL-NAN SLICE ENCOUNTERED\",",
+      "reason": "warnings.filterwarnings compiles the message with re.IGNORECASE (so the case variants still match), and the block only ever raises the All-NaN RuntimeWarning, so dropping the message filter suppresses the same warning."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_column_bounds",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:389",
+      "mutator": "mutmut_6: )",
+      "reason": "The All-NaN slice message is only ever a RuntimeWarning, so dropping the category suppresses the same warning."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_exclude_mask",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:491",
+      "mutator": "mutmut_3: mask = np.zeros(self.n_features_in_, dtype=None)",
+      "reason": "The mask holds 0/1 flags consumed via truthiness and np.flatnonzero, so float64 zeros behave exactly like bool zeros."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_exclude_mask",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:491",
+      "mutator": "mutmut_5: mask = np.zeros(self.n_features_in_, )",
+      "reason": "The mask holds 0/1 flags consumed via truthiness and np.flatnonzero, so float64 zeros behave exactly like bool zeros."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "transform",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:565",
+      "mutator": "mutmut_10: clipped[np.isnan(arr)] = None",
+      "reason": "Assigning None into a float array stores NaN."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_clip_counts",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:588",
+      "mutator": "mutmut_1: return cast(None, np.sum((clipped != X) & ~np.isnan(X), axis=0).astype(int))",
+      "reason": "typing.cast is a runtime no-op and astype(None) defaults to float64, which get_last_clip_counts converts back with int()."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "_clip_counts",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:588",
+      "mutator": "mutmut_5: return cast(IntArray, np.sum((clipped != X) & ~np.isnan(X), axis=0).astype(None))",
+      "reason": "typing.cast is a runtime no-op and astype(None) defaults to float64, which get_last_clip_counts converts back with int()."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "get_feature_names_out",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:636",
+      "mutator": "mutmut_2: check_is_fitted(self, None)",
+      "reason": "check_is_fitted(self, None) accepts any attribute ending in '_'; n_features_in_ is always set before get_feature_names_out is reached, and a fresh estimator has no such attribute, so the fitted-state outcome is identical."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "get_feature_names_out",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:636",
+      "mutator": "mutmut_4: check_is_fitted(self, )",
+      "reason": "check_is_fitted(self, None) accepts any attribute ending in '_'; n_features_in_ is always set before get_feature_names_out is reached, and a fresh estimator has no such attribute, so the fitted-state outcome is identical."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "get_feature_names_out",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:640",
+      "mutator": "mutmut_11: return np.asarray(names, dtype=None)",
+      "reason": "names is the object-dtype feature_names_in_ array, so np.asarray with an omitted/inferred dtype preserves object."
+    },
+    {
+      "module": "configurable_automl_engine.preprocessing.outliers",
+      "function": "get_feature_names_out",
+      "location": "src/configurable_automl_engine/preprocessing/outliers.py:640",
+      "mutator": "mutmut_13: return np.asarray(names, )",
+      "reason": "names is the object-dtype feature_names_in_ array, so np.asarray with an omitted/inferred dtype preserves object."
+    }
+  ]
+}
