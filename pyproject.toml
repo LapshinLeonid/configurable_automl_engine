@@ -114,7 +114,20 @@ only_mutate = [
     "src/configurable_automl_engine/hpo/target_domain.py",
     "src/configurable_automl_engine/preprocessing/outliers.py",
 ]
-pytest_add_cli_args_test_selection = ["tests/mutation"]
+# Behaviour-oriented tests that drive the mutation suite carry the ``mutation``
+# marker. The tests now live next to the regular module tests
+# (``tests/test_bbc_cv.py``, ``tests/test_target_domain.py``) and in
+# ``tests/mutation/test_outliers_mutation.py``; the explicit paths keep the
+# collection inside these files (mutmut's ``mutants/`` copy does not carry the
+# top-level ``tools/`` package that some unrelated tests import), while the
+# marker drops the non-mutation tests they contain.
+pytest_add_cli_args_test_selection = [
+    "tests/mutation",
+    "tests/test_bbc_cv.py",
+    "tests/test_target_domain.py",
+    "-m",
+    "mutation",
+]
 pytest_add_cli_args = [
     "-q",
     "-x",
@@ -267,6 +280,9 @@ ancestors = ["configurable_automl_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "mutation: behaviour-oriented tests that also drive the mutation suite (mutmut).",
+]
 filterwarnings = [
     # Model fields accessed via __fields__ / model_fields on an instance are deprecated:
     # __fields__ — PydanticDeprecatedSince20, instance-model_fields —

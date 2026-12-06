@@ -3,9 +3,9 @@
 
 The scope and the pytest selection live in ``[tool.mutmut]`` of
 ``pyproject.toml``: only ``common/bbc_cv.py``, ``hpo/target_domain.py`` and
-``preprocessing/outliers.py`` are mutated, and only ``tests/mutation`` is run
-for every mutant. The default threshold is the 70% killed-mutant target of
-the numerical core.
+``preprocessing/outliers.py`` are mutated, and only the behaviour-oriented
+tests marked ``mutation`` are run for every mutant. The default threshold is
+the 70% killed-mutant target of the numerical core.
 
 Usage:
     python scripts/run_mutation_tests.py

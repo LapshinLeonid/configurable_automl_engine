@@ -124,10 +124,10 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  # Mutation testing of the small pure numerical modules. The dedicated
-  # tests under tests/mutation are deliberately behaviour-oriented: a high
-  # survivor rate would mean the tests repeat the implementation instead of
-  # checking it. The 70% killed-mutant threshold is enforced by the script.
+  # Mutation testing of the small pure numerical modules. The tests marked
+  # ``mutation`` are deliberately behaviour-oriented: a high survivor rate
+  # would mean the tests repeat the implementation instead of checking it.
+  # The 70% killed-mutant threshold is enforced by the script.
   mutation:
     name: Mutation tests (numerical core)
     runs-on: ubuntu-latest

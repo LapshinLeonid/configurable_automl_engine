@@ -305,8 +305,9 @@ pytest --cov=src
 
 Mutation testing is scoped to the small pure numerical modules
 (`common/bbc_cv.py`, `hpo/target_domain.py`, `preprocessing/outliers.py`).
-The dedicated, behaviour-oriented tests live in `tests/mutation`; the runner
-fails when fewer than 70% of the generated mutants are killed:
+The dedicated, behaviour-oriented tests carry the `mutation` pytest marker and
+live next to the module tests; the runner fails when fewer than 70% of the
+generated mutants are killed:
 
 ```bash
 python scripts/run_mutation_tests.py --max-children 8

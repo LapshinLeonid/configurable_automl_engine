@@ -16,6 +16,11 @@ from configurable_automl_engine.preprocessing.outliers import (
     reset_small_sample_warnings,
 )
 
+# The mutation selection follows the ``mutation`` marker (see ``[tool.mutmut]``
+# in ``pyproject.toml``), so every behaviour-oriented test that drives the
+# mutation suite carries it.
+pytestmark = pytest.mark.mutation
+
 
 @pytest.fixture(autouse=True)
 def _reset_warnings() -> None:
