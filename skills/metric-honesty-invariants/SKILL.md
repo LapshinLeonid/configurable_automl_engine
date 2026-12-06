@@ -191,7 +191,9 @@ docstring alone.
 New behavior in this area is verified with tests of these shapes, following
 the existing suites (`tests/test_non_finite_predictions.py`,
 `tests/test_bbc_cv.py`, `tests/test_target_transform_auto.py`,
-`tests/test_val_score_semantics.py`, `tests/test_honest_scores.py`):
+`tests/test_val_score_semantics.py`, `tests/test_honest_scores.py`,
+`tests/test_oversampling_fold_safety.py`,
+`tests/test_fold_preprocessing_isolation.py`):
 
 1. **Partial coverage cannot score well.** A model that predicts a valid
    value for only a small subset of the required rows must fail
@@ -226,6 +228,17 @@ the existing suites (`tests/test_non_finite_predictions.py`,
    without any `fit`/`predict`. Each such test carries a negative control that
    leaks the full matrix through a public seam and asserts the very same
    assertion fails on the hold-out invariant.
+
+   For **fold-local preprocessing and oversampling** apply the same pattern
+   at the fold boundary: poison the validation part of a fixed split and
+   assert the fitted statistics are unchanged — imputer `statistics_`,
+   scaler `mean_`/`scale_`/`center_`/`quantiles_`, winsorizer
+   `lower_bounds_`/`upper_bounds_`, the selector `support_`/`get_support()`
+   (`tests/test_fold_preprocessing_isolation.py`) — and assert the sampler's
+   `fit_resample` input is exactly the fold's train rows
+   (`tests/test_oversampling_fold_safety.py`). Observe row identity through
+   the same public seams (`build_preprocessor`, the `DataOversampler` step,
+   `iter_splits`) and the public fitted attributes, not private structures.
 4. **Common-row comparison.** Give one configuration non-finite predictions
    on rows other configurations predict finitely; assert the comparison
    penalizes it (shrinking common row set, error below the others) and does
