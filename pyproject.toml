@@ -125,7 +125,7 @@ pytest_add_cli_args = [
 ]
 
 [tool.ruff.lint]
-extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "SIM", "UP"]
+extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "SIM", "UP", "PLR0912", "PLR0915", "PLR0913"]
 # Typographic characters (multiplication signs, en dashes, Greek letters) in
 # docstrings, strings, and comments are intentional.
 ignore = ["RUF001", "RUF002", "RUF003"]
@@ -141,17 +141,23 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 # value instead, changing the public string representation.
 "src/configurable_automl_engine/training_engine/robust_winner.py" = ["UP042"]
 "src/configurable_automl_engine/training_engine/sanity_result.py" = ["UP042"]
-# The cyclomatic-complexity ratchet is enforced on the engine sources and on
+# The complexity and size ratchets are enforced on the engine sources and on
 # new tooling. These two pre-existing contract/release scripts keep their
-# historical complexity; every other tool and script stays under the limit.
-"tools/contract_boundaries.py" = ["C901"]
-"scripts/check_release_configuration.py" = ["C901"]
+# historical complexity and width; every other tool and script stays under
+# the limits.
+"tools/contract_boundaries.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"scripts/check_release_configuration.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-args = 10
+max-branches = 12
+max-statements = 40
 
 [tool.ruff.format]
 quote-style = "double"

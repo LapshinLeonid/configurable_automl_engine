@@ -49,7 +49,7 @@ line-length = 88
 target-version = "py311"
 
 [tool.ruff.lint]
-extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "SIM", "UP"]
+extend-select = ["C901", "B", "BLE", "C4", "PIE", "PERF", "PTH", "RET", "RUF", "SIM", "UP", "PLR0912", "PLR0915", "PLR0913"]
 # Typographic characters (multiplication signs, en dashes, Greek letters) in
 # docstrings, strings, and comments are intentional.
 ignore = ["RUF001", "RUF002", "RUF003"]
@@ -62,6 +62,11 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-args = 10
+max-branches = 12
+max-statements = 40
 
 [tool.ruff.format]
 quote-style = "double"

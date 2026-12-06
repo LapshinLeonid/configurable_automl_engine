@@ -8991,6 +8991,7 @@ def scan_contract_metadata(
 
 
 def _ruff_policy(pyproject: Path) -> dict[str, object]:
+    """Return the Ruff options that must match across both distributions."""
     document = load_pyproject(pyproject)
     tool = document.get("tool", {})
     if not isinstance(tool, dict):
@@ -9004,6 +9005,9 @@ def _ruff_policy(pyproject: Path) -> dict[str, object]:
     mccabe = lint.get("mccabe", {})
     if not isinstance(mccabe, dict):
         mccabe = {}
+    pylint = lint.get("pylint", {})
+    if not isinstance(pylint, dict):
+        pylint = {}
     fmt = ruff.get("format", {})
     if not isinstance(fmt, dict):
         fmt = {}
@@ -9012,6 +9016,9 @@ def _ruff_policy(pyproject: Path) -> dict[str, object]:
         "target-version": ruff.get("target-version"),
         "extend-select": lint.get("extend-select"),
         "max-complexity": mccabe.get("max-complexity"),
+        "max-args": pylint.get("max-args"),
+        "max-branches": pylint.get("max-branches"),
+        "max-statements": pylint.get("max-statements"),
         "quote-style": fmt.get("quote-style"),
         "indent-style": fmt.get("indent-style"),
         "line-ending": fmt.get("line-ending"),
