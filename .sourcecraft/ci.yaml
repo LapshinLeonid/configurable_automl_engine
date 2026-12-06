@@ -459,7 +459,7 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
-                  --ignore=tests/engine --ignore=tests/mutation \
+                  --ignore=tests/engine \
                   --ignore-glob='tests/test_[a-m]*.py' \
                   --ignore-glob='tests/test_[s-z]*.py' tests
 
@@ -474,7 +474,7 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
-                  --ignore=tests/engine --ignore=tests/mutation \
+                  --ignore=tests/engine \
                   --ignore-glob='tests/test_[a-r]*.py' tests
 
           - name: run-refactor-safety-net

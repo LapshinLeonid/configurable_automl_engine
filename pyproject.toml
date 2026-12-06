@@ -115,16 +115,16 @@ only_mutate = [
     "src/configurable_automl_engine/preprocessing/outliers.py",
 ]
 # Behaviour-oriented tests that drive the mutation suite carry the ``mutation``
-# marker. The tests now live next to the regular module tests
-# (``tests/test_bbc_cv.py``, ``tests/test_target_domain.py``) and in
-# ``tests/mutation/test_outliers_mutation.py``; the explicit paths keep the
-# collection inside these files (mutmut's ``mutants/`` copy does not carry the
-# top-level ``tools/`` package that some unrelated tests import), while the
-# marker drops the non-mutation tests they contain.
+# marker. They now live next to the regular module tests
+# (``tests/test_bbc_cv.py``, ``tests/test_target_domain.py``,
+# ``tests/test_outliers.py``); the explicit paths keep the collection inside
+# these files (mutmut's ``mutants/`` copy does not carry the top-level
+# ``tools/`` package that some unrelated tests import), while the marker drops
+# the non-mutation tests they contain.
 pytest_add_cli_args_test_selection = [
-    "tests/mutation",
     "tests/test_bbc_cv.py",
     "tests/test_target_domain.py",
+    "tests/test_outliers.py",
     "-m",
     "mutation",
 ]
