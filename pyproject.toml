@@ -114,6 +114,9 @@ only_mutate = [
     "src/configurable_automl_engine/hpo/target_domain.py",
     "src/configurable_automl_engine/preprocessing/outliers.py",
 ]
+# A mutant whose tests do not finish within the budget is recorded as a timeout
+# and counted as not killed by the ratchet gate.
+timeout_multiplier = 10.0
 # Behaviour-oriented tests that drive the mutation suite carry the ``mutation``
 # marker. They now live next to the regular module tests
 # (``tests/test_bbc_cv.py``, ``tests/test_target_domain.py``,

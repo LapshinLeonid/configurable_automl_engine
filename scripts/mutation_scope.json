@@ -1,0 +1,20 @@
+{
+  "modules": {
+    "src/configurable_automl_engine/common/bbc_cv.py": {
+      "tests": [
+        "tests/test_bbc_cv.py"
+      ]
+    },
+    "src/configurable_automl_engine/hpo/target_domain.py": {
+      "tests": [
+        "tests/test_target_domain.py"
+      ]
+    },
+    "src/configurable_automl_engine/preprocessing/outliers.py": {
+      "tests": [
+        "tests/test_outliers.py"
+      ]
+    }
+  },
+  "ratchet_pp": 2.0
+}

@@ -144,3 +144,4 @@ benchmarks/full_benchmark_report.json
 # Mutation-testing workspace and cache
 mutants/
 .mutmut-cache
+mutation-report.json

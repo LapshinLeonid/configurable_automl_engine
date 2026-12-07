@@ -8,10 +8,73 @@ simply never uses them.
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+SCOPE_PATH = REPOSITORY_ROOT / "scripts" / "mutation_scope.json"
+
+
+def _mutation_scope_tests(module: str) -> set[str] | None:
+    """Return the test paths recorded for ``module`` in the scope map.
+
+    Args:
+        module: Repository-relative path of the mutated module.
+
+    Returns:
+        The set of repository-relative test paths, or ``None`` when the scope
+        map or the module is missing.
+    """
+    scope_path = Path(os.environ.get("MUTATION_SCOPE_PATH", SCOPE_PATH))
+    try:
+        data = json.loads(scope_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    entry = data.get("modules", {}).get(module)
+    if not isinstance(entry, dict):
+        return None
+    tests = entry.get("tests")
+    if not isinstance(tests, list):
+        return None
+    return {str(Path(test).as_posix()) for test in tests}
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Restrict the mutation run to the tests recorded for one module.
+
+    The mutation runner exports ``MUTATION_MODULE_SCOPE`` with the module it is
+    mutating. When it is set, only the tests recorded for that module in
+    ``scripts/mutation_scope.json`` are kept; every other collected item is
+    deselected. Without the variable (the regular suite) this hook is a no-op.
+    """
+    module = os.environ.get("MUTATION_MODULE_SCOPE")
+    if not module:
+        return
+    allowed = _mutation_scope_tests(module)
+    if allowed is None:
+        raise pytest.UsageError(
+            f"MUTATION_MODULE_SCOPE={module!r} is not defined in scripts/mutation_scope.json"
+        )
+    kept: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for item in items:
+        try:
+            relative = item.path.resolve().relative_to(REPOSITORY_ROOT)
+        except ValueError:
+            relative = item.path
+        if relative.as_posix() in allowed:
+            kept.append(item)
+        else:
+            deselected.append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
 
 
 @pytest.fixture
