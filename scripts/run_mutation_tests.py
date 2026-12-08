@@ -18,6 +18,7 @@ mutants are reported separately and counted as *not killed*, conservatively.
 Usage:
     python scripts/run_mutation_tests.py
     python scripts/run_mutation_tests.py --module src/configurable_automl_engine/preprocessing/outliers.py
+    python scripts/run_mutation_tests.py --module src/pkg/a.py --module src/pkg/b.py
     python scripts/run_mutation_tests.py --update-baseline
 """
 
@@ -393,8 +394,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--module",
+        action="append",
         default=None,
-        help="Mutate a single module from the scope map (default: all modules).",
+        help=(
+            "Mutate one module from the scope map; repeat the flag to mutate a "
+            "group of modules (default: every module in the scope map)."
+        ),
     )
     parser.add_argument(
         "--baseline",
@@ -437,14 +442,17 @@ def main(argv: list[str] | None = None) -> int:
     scope = load_scope()
     ratchet_pp = float(scope.get("ratchet_pp", DEFAULT_RATCHET_PP))
     modules = list(scope["modules"])
-    if args.module is not None:
-        if args.module not in modules:
-            print(
-                f"Unknown module {args.module!r}; not in the scope map.",
-                file=sys.stderr,
-            )
+    if args.module:
+        unknown = [name for name in args.module if name not in modules]
+        if unknown:
+            for name in unknown:
+                print(
+                    f"Unknown module {name!r}; not in the scope map.",
+                    file=sys.stderr,
+                )
             return 2
-        modules = [args.module]
+        selected = set(args.module)
+        modules = [module for module in modules if module in selected]
 
     current: dict[str, ModuleStats] = {}
     for module in modules:
@@ -453,14 +461,12 @@ def main(argv: list[str] | None = None) -> int:
         current[module] = _collect_module_stats(module)
 
     if args.update_baseline:
-        _update_baseline(
-            args.baseline, current, ratchet_pp, merge=args.module is not None
-        )
+        _update_baseline(args.baseline, current, ratchet_pp, merge=bool(args.module))
         print(f"Baseline updated: {args.baseline}")
         return 0
 
     baseline = load_baseline(args.baseline)
-    if args.module is not None:
+    if args.module:
         # A ``--module`` run deliberately covers a subset of the scope map, so
         # the gate must not flag the modules that were not measured.
         baseline = {

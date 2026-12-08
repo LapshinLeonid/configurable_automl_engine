@@ -246,8 +246,14 @@ def test_feature_names_in_and_get_feature_names_out():
 
     assert list(wins.feature_names_in_) == ["a", "b"]
     assert wins.n_features_in_ == 2
-    np.testing.assert_array_equal(wins.get_feature_names_out(), ["a", "b"])
-    np.testing.assert_array_equal(wins.get_feature_names_out(["a", "b"]), ["a", "b"])
+    from_fit = wins.get_feature_names_out()
+    from_input = wins.get_feature_names_out(["a", "b"])
+    np.testing.assert_array_equal(from_fit, ["a", "b"])
+    np.testing.assert_array_equal(from_input, ["a", "b"])
+    # The output names are always an object-dtype array, whether they come
+    # from ``feature_names_in_`` or from an explicit ``input_features``.
+    assert from_fit.dtype == object
+    assert from_input.dtype == object
 
 
 @pytest.mark.mutation
@@ -255,7 +261,9 @@ def test_get_feature_names_out_ndarray_positional():
     """Without names, get_feature_names_out returns positional x<i> names."""
     X = np.arange(6, dtype=float).reshape(3, 2)
     wins = Winsorizer().fit(X)
-    np.testing.assert_array_equal(wins.get_feature_names_out(), ["x0", "x1"])
+    names = wins.get_feature_names_out()
+    np.testing.assert_array_equal(names, ["x0", "x1"])
+    assert names.dtype == object
 
 
 @pytest.mark.mutation
@@ -280,7 +288,7 @@ def test_transform_column_mismatch_raises():
     """transform rejects a column count different from fit."""
     X = np.arange(10, dtype=float).reshape(5, 2)
     wins = Winsorizer().fit(X)
-    with pytest.raises(ValueError, match="features"):
+    with pytest.raises(ValueError, match="but Winsorizer is expecting"):
         wins.transform(np.arange(5, dtype=float).reshape(5, 1))
 
 
@@ -392,7 +400,10 @@ def test_get_feature_names_out_mismatch_raises():
     """Names that disagree with the DataFrame fit raise ValueError."""
     df = pd.DataFrame({"a": [1.0, 2.0], "b": [2.0, 1.0]})
     wins = Winsorizer().fit(df)
-    with pytest.raises(ValueError, match="do not match"):
+    with pytest.raises(
+        ValueError,
+        match=r"^Winsorizer: input_features do not match the feature names seen in fit\.$",
+    ):
         wins.get_feature_names_out(["a", "c"])
 
 
@@ -1073,7 +1084,7 @@ def test_get_last_clip_counts_requires_fit_and_matching_columns() -> None:
     with pytest.raises(NotFittedError):
         Winsorizer().get_last_clip_counts(np.zeros((2, 1)))
     wins = Winsorizer().fit(np.zeros((4, 2)))
-    with pytest.raises(ValueError, match="expecting 2 features"):
+    with pytest.raises(ValueError, match="Winsorizer is expecting 2 features"):
         wins.get_last_clip_counts(np.zeros((2, 1)))
     with pytest.raises(TypeError, match="sparse"):
         wins.get_last_clip_counts(csr_matrix(np.zeros((2, 2))))

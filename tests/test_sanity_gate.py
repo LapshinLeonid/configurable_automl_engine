@@ -56,6 +56,10 @@ from configurable_automl_engine.training_engine.sanity_gate import (
     SanityCheckResult,
 )
 
+# The whole module is a behaviour kill set for the mutation suite: it drives
+# ``training_engine.sanity_gate`` and ``training_engine.sanity_circuits``.
+pytestmark = pytest.mark.mutation
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Helpers
@@ -2122,3 +2126,31 @@ def test_v2_noisy_honest_model_not_disqualified_small_n():
     # threshold but noticeably below the 'ideal' value (noise prevents R² ≈ 1).
     assert result.diversity_ratio > 0.15
     assert result.diversity_ratio < 0.9
+
+
+def test_core_estimator_stops_when_regressor_wrapper_is_none():
+    """A ``regressor_`` attribute set to ``None`` stops the unwrap loop."""
+    from configurable_automl_engine.training_engine.sanity_circuits import (
+        _core_estimator,
+    )
+
+    class _Model:
+        regressor_ = None
+
+    model = _Model()
+    assert _core_estimator(model) is model
+
+
+def test_generalization_gap_rejects_mismatched_oof_length():
+    """``y`` and ``y_pred_oof`` of different lengths raise ``ValueError``."""
+    from configurable_automl_engine.training_engine.sanity_circuits import (
+        check_generalization_gap,
+    )
+
+    y = np.zeros(4)
+    y_pred_full = np.zeros(4)
+    y_pred_oof = np.zeros(3)
+    with pytest.raises(ValueError, match="y_pred_oof must have the same length"):
+        check_generalization_gap(
+            y, y_pred_oof, y_pred_full, max_generalization_gap=10.0
+        )

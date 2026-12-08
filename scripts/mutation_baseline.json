@@ -1,13 +1,23 @@
 {
   "version": 1,
   "ratchet_pp": 2.0,
-  "recorded_at": "2026-12-06T19:13:50Z",
-  "commit": "8b2ee99a9c933d5b05ea81ad3553e9af01224a85",
+  "recorded_at": "2026-12-08T13:54:27Z",
+  "commit": "ad945d18ef71308c1c356038b3208c00627ac9ba",
   "modules": {
     "src/configurable_automl_engine/common/bbc_cv.py": {
       "killed": 415,
       "total": 422,
       "rate": 0.9834
+    },
+    "src/configurable_automl_engine/common/metrics.py": {
+      "killed": 227,
+      "total": 246,
+      "rate": 0.9228
+    },
+    "src/configurable_automl_engine/common/scorer_primitives.py": {
+      "killed": 79,
+      "total": 86,
+      "rate": 0.9186
     },
     "src/configurable_automl_engine/hpo/target_domain.py": {
       "killed": 144,
@@ -15,9 +25,19 @@
       "rate": 0.9863
     },
     "src/configurable_automl_engine/preprocessing/outliers.py": {
-      "killed": 439,
+      "killed": 446,
       "total": 467,
-      "rate": 0.94
+      "rate": 0.955
+    },
+    "src/configurable_automl_engine/training_engine/robust_winner.py": {
+      "killed": 268,
+      "total": 403,
+      "rate": 0.665
+    },
+    "src/configurable_automl_engine/training_engine/sanity_circuits.py": {
+      "killed": 521,
+      "total": 686,
+      "rate": 0.7595
     }
   },
   "equivalent_mutants": [
@@ -230,6 +250,167 @@
       "location": "src/configurable_automl_engine/preprocessing/outliers.py:640",
       "mutator": "mutmut_13: return np.asarray(names, )",
       "reason": "names is the object-dtype feature_names_in_ array, so np.asarray with an omitted/inferred dtype preserves object."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "resolve_expected_valid_mask",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:99",
+      "mutator": "mutmut_3: exp = np.asarray(expected, dtype=None)",
+      "reason": "The caller passes a boolean mask (the documented BoolArray contract); np.asarray with an omitted/inferred dtype preserves bool, so the explicit dtype=bool is a no-op."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "resolve_expected_valid_mask",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:99",
+      "mutator": "mutmut_5: exp = np.asarray(expected, )",
+      "reason": "The caller passes a boolean mask (the documented BoolArray contract); np.asarray with an omitted/inferred dtype preserves bool, so the explicit dtype=bool is a no-op."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "pooled_scorer_value",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:154",
+      "mutator": "mutmut_3: yt = np.asarray(y_true, dtype=None)",
+      "reason": "y_true is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the pooled computation."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "pooled_scorer_value",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:154",
+      "mutator": "mutmut_5: yt = np.asarray(y_true, )",
+      "reason": "y_true is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the pooled computation."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "pooled_scorer_value",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:155",
+      "mutator": "mutmut_8: yp = np.asarray(y_pred, dtype=None)",
+      "reason": "y_pred is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the pooled computation."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "pooled_scorer_value",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:155",
+      "mutator": "mutmut_10: yp = np.asarray(y_pred, )",
+      "reason": "y_pred is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the pooled computation."
+    },
+    {
+      "module": "configurable_automl_engine.common.scorer_primitives",
+      "function": "nrmse",
+      "location": "src/configurable_automl_engine/common/scorer_primitives.py:195",
+      "mutator": "mutmut_20: return float(\"INF\")",
+      "reason": "float(\"INF\") parses to the same positive infinity as float(\"inf\")."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "oof_rmse",
+      "location": "src/configurable_automl_engine/common/metrics.py:125",
+      "mutator": "mutmut_3: yt = np.asarray(y_true, dtype=None)",
+      "reason": "y_true is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the OOF RMSE."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "oof_rmse",
+      "location": "src/configurable_automl_engine/common/metrics.py:125",
+      "mutator": "mutmut_5: yt = np.asarray(y_true, )",
+      "reason": "y_true is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the OOF RMSE."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "oof_rmse",
+      "location": "src/configurable_automl_engine/common/metrics.py:126",
+      "mutator": "mutmut_8: yp = np.asarray(y_pred, dtype=None)",
+      "reason": "y_pred is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the OOF RMSE."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "oof_rmse",
+      "location": "src/configurable_automl_engine/common/metrics.py:126",
+      "mutator": "mutmut_10: yp = np.asarray(y_pred, )",
+      "reason": "y_pred is numeric (the documented Target contract), so the inferred dtype is already float64; the explicit dtype=float does not change the OOF RMSE."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "_global_nrmse",
+      "location": "src/configurable_automl_engine/common/metrics.py:271",
+      "mutator": "mutmut_19: return float(\"INF\")",
+      "reason": "float(\"INF\") parses to the same positive infinity as float(\"inf\")."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "is_greater_better",
+      "location": "src/configurable_automl_engine/common/metrics.py:413",
+      "mutator": "mutmut_1: custom = None",
+      "reason": "Dropping the custom-registry shortcut still resolves the registered custom scorer through the sklearn-fallback path, which calls _resolve_scorer and reads the same custom registry, so the direction is unchanged."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "is_error_metric",
+      "location": "src/configurable_automl_engine/common/metrics.py:453",
+      "mutator": "mutmut_13: return sign is not None and sign <= 0",
+      "reason": "scorer_sign returns +1, -1 or None; 0 never occurs, so sign <= 0 and sign < 0 are equivalent."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "is_error_metric",
+      "location": "src/configurable_automl_engine/common/metrics.py:453",
+      "mutator": "mutmut_14: return sign is not None and sign < 1",
+      "reason": "scorer_sign returns +1, -1 or None; sign < 1 and sign < 0 select the same -1 case."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "user_direction",
+      "location": "src/configurable_automl_engine/common/metrics.py:505",
+      "mutator": "mutmut_2: lname = name.upper()",
+      "reason": "is_error_metric lowercases its argument internally, so upper- or lower-casing here does not change the returned direction."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "to_user_value",
+      "location": "src/configurable_automl_engine/common/metrics.py:543",
+      "mutator": "mutmut_14: if sign is not None and sign <= 0:",
+      "reason": "scorer_sign returns +1, -1 or None; 0 never occurs, so sign <= 0 and sign < 0 are equivalent."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "to_user_value",
+      "location": "src/configurable_automl_engine/common/metrics.py:543",
+      "mutator": "mutmut_15: if sign is not None and sign < 1:",
+      "reason": "scorer_sign returns +1, -1 or None; sign < 1 and sign < 0 select the same -1 case."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "get_scorer_object",
+      "location": "src/configurable_automl_engine/common/metrics.py:582",
+      "mutator": "mutmut_20: return cast(None, scorer)",
+      "reason": "typing.cast is a runtime no-op; the wrapped scorer is returned unchanged."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "reserved_metric_names",
+      "location": "src/configurable_automl_engine/common/metrics.py:608",
+      "mutator": "mutmut_2: \"XXglobal_nrmseXX\",",
+      "reason": "\"global_nrmse\" is also a key of the _METRICS registry, so the explicit literal in the reserved-name set is redundant."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "reserved_metric_names",
+      "location": "src/configurable_automl_engine/common/metrics.py:608",
+      "mutator": "mutmut_3: \"GLOBAL_NRMSE\",",
+      "reason": "\"global_nrmse\" is also a key of the _METRICS registry, so the explicit literal in the reserved-name set is redundant."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "validate_custom_metrics",
+      "location": "src/configurable_automl_engine/common/metrics.py:673",
+      "mutator": "mutmut_12: None,",
+      "reason": "The re-raised message is already fully formatted and carries no placeholders, so the forwarded context does not affect the rendered error string."
+    },
+    {
+      "module": "configurable_automl_engine.common.metrics",
+      "function": "validate_custom_metrics",
+      "location": "src/configurable_automl_engine/common/metrics.py:673",
+      "mutator": "mutmut_15: )",
+      "reason": "The re-raised message is already fully formatted and carries no placeholders, so the forwarded context does not affect the rendered error string."
     }
   ]
 }

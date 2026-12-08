@@ -66,6 +66,10 @@ from configurable_automl_engine.training_engine.state import (
     PreparedData,
 )
 
+# The whole module is a behaviour kill set for the mutation suite: it drives
+# ``training_engine.sanity_gate`` and ``training_engine.sanity_circuits``.
+pytestmark = pytest.mark.mutation
+
 
 def _with_rmse(base: np.ndarray, target_rmse: float, seed: int) -> np.ndarray:
     """A prediction vector with the requested RMSE relative to ``base``."""

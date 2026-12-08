@@ -111,21 +111,29 @@ extend-exclude = ["src/configurable_automl_engine/_version.py"]
 source_paths = ["src"]
 only_mutate = [
     "src/configurable_automl_engine/common/bbc_cv.py",
+    "src/configurable_automl_engine/common/metrics.py",
+    "src/configurable_automl_engine/common/scorer_primitives.py",
     "src/configurable_automl_engine/hpo/target_domain.py",
     "src/configurable_automl_engine/preprocessing/outliers.py",
+    "src/configurable_automl_engine/training_engine/robust_winner.py",
+    "src/configurable_automl_engine/training_engine/sanity_circuits.py",
 ]
 # A mutant whose tests do not finish within the budget is recorded as a timeout
 # and counted as not killed by the ratchet gate.
 timeout_multiplier = 10.0
 # Behaviour-oriented tests that drive the mutation suite carry the ``mutation``
-# marker. They now live next to the regular module tests
-# (``tests/test_bbc_cv.py``, ``tests/test_target_domain.py``,
-# ``tests/test_outliers.py``); the explicit paths keep the collection inside
-# these files (mutmut's ``mutants/`` copy does not carry the top-level
-# ``tools/`` package that some unrelated tests import), while the marker drops
-# the non-mutation tests they contain.
+# marker (some files mark it module-wide, others per test). They live next to
+# the regular module tests; the explicit paths keep the collection inside these
+# files (mutmut's ``mutants/`` copy does not carry the top-level ``tools/``
+# package that some unrelated tests import), while the marker drops the
+# non-mutation tests they contain.
 pytest_add_cli_args_test_selection = [
     "tests/test_bbc_cv.py",
+    "tests/test_metrics.py",
+    "tests/test_multi_split_sanity_gate.py",
+    "tests/test_oof_evaluation.py",
+    "tests/test_robust_winner.py",
+    "tests/test_sanity_gate.py",
     "tests/test_target_domain.py",
     "tests/test_outliers.py",
     "-m",

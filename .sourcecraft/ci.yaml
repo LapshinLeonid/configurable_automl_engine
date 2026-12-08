@@ -551,7 +551,11 @@ workflows:
 
       - name: mutation-testing
         cubes:
-          - name: run-mutation-tests
+          # The platform caps a single cube at 1200 seconds. The expanded
+          # scope no longer fits one cube, so the modules are split into
+          # groups that each finish well inside the cap; the native cubes
+          # share the worker environment, so only the first one installs.
+          - name: mutation-setup
             script:
               - |
                 set -e
@@ -561,13 +565,38 @@ workflows:
                 python3.11 -m pip install --ignore-installed blinker
                 SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
                 SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
+
+          - name: mutation-fast-modules
+            needs: [mutation-setup]
+            script:
               - |
                 set -e
                 echo ""
                 echo "═══════════════════════════════════════════════════════════════"
                 echo "  MUTATION TESTS (mutmut, numerical core)"
                 echo "═══════════════════════════════════════════════════════════════"
-                python3.11 scripts/run_mutation_tests.py --max-children 8
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/common/bbc_cv.py \
+                  --module src/configurable_automl_engine/common/metrics.py \
+                  --module src/configurable_automl_engine/common/scorer_primitives.py \
+                  --module src/configurable_automl_engine/hpo/target_domain.py \
+                  --module src/configurable_automl_engine/preprocessing/outliers.py
+
+          - name: mutation-robust-winner
+            needs: [mutation-setup]
+            script:
+              - |
+                set -e
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/training_engine/robust_winner.py
+
+          - name: mutation-sanity-circuits
+            needs: [mutation-setup]
+            script:
+              - |
+                set -e
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/training_engine/sanity_circuits.py
 
       # Mandatory security scan of the shipped packages. It runs as its own
       # task so that a failing lint or test task cannot skip it. The full

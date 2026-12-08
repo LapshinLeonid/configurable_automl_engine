@@ -12,13 +12,20 @@ from configurable_automl_engine.common.metrics import (
     is_non_additive_metric,
     get_scorer_object,
     pooled_scorer_value,
+    register_custom_metrics,
+    reserved_metric_names,
     to_sklearn_name,
     to_user_value,
     user_direction,
+    validate_custom_metrics,
     warn_pooled_fallback_once,
     _global_nrmse,
     get_global_nrmse_scorer,
 )
+
+# The whole module is a behaviour kill set for the mutation suite: it drives
+# ``common.metrics`` and ``common.scorer_primitives``.
+pytestmark = pytest.mark.mutation
 
 
 def test_nrmse():
@@ -56,18 +63,33 @@ def test_nrmse_normal_case():
     assert nrmse(y_true, y_pred) == pytest.approx(np.sqrt(12.5) / 10)
 
 
-def test_nrmse_zero_range_coverage():
+def test_nrmse_zero_range_coverage(caplog):
     """Covers the zero-range branch."""
     y_true = np.array([1, 1, 1])  # Constant target, range = 0
     y_pred = np.array([1, 2, 3])
 
     # A non-exact prediction returns float('inf') instead of raising.
-    result = nrmse(y_true, y_pred)
+    with caplog.at_level(logging.WARNING):
+        result = nrmse(y_true, y_pred)
     assert result == float("inf")
+    # The warning names the constant-target cause and the split size.
+    assert "target is constant (range < 1e-6)" in caplog.text
+    assert "split of size 3" in caplog.text
 
     # An exact prediction on a constant target is perfect: NRMSE = 0.0,
     # the error-metric counterpart of R² = 1.0 (sklearn force_finite).
     assert nrmse(y_true, np.array([1, 1, 1])) == 0.0
+
+
+def test_nrmse_tiny_but_nonzero_range_is_normalized():
+    """A range just above the constant-target epsilon is still normalized."""
+    y_true = np.array([0.0, 1e-6])  # range == 1e-6, exactly the epsilon
+    y_pred = np.array([0.0, 0.0])
+    # The zero-range guard is strict (``< 1e-6``), so this is NOT treated as
+    # constant: the finite RMSE is divided by the tiny range.
+    result = nrmse(y_true, y_pred)
+    assert np.isfinite(result)
+    assert result == pytest.approx(np.sqrt(0.5))
 
 
 # Test registries and helpers
@@ -122,8 +144,13 @@ def test_is_greater_better_unknown_metric_raises():
     The error message explains how to fix it (registry or sklearn),
     similarly to get_metric.
     """
-    with pytest.raises(ValueError, match="not implemented"):
+    with pytest.raises(ValueError) as exc_info:
         is_greater_better("unknown_custom_metric")
+    assert str(exc_info.value) == (
+        "Metric 'unknown_custom_metric' not implemented. Use one of the "
+        "registered metrics or a valid sklearn scorer name "
+        "(see sklearn.metrics.get_scorer_names())."
+    )
 
 
 def test_is_greater_better_global_nrmse():
@@ -328,10 +355,11 @@ def test_global_nrmse_coverage(caplog):
     """
 
     # 1. Check the exception: global_nrmse called without global_y
-    with pytest.raises(
-        ValueError, match="For 'global_nrmse', 'global_y' must be passed"
-    ):
+    with pytest.raises(ValueError) as exc_info:
         get_scorer_object("global_nrmse", global_y=None)
+    assert str(exc_info.value) == (
+        "For 'global_nrmse', 'global_y' must be passed to get_scorer_object"
+    )
     # 2. Check successful scorer creation
     y_full = np.array([10.0, 20.0, 30.0])  # range = 20.0
     scorer = get_scorer_object("global_nrmse", global_y=y_full)
@@ -346,9 +374,13 @@ def test_global_nrmse_coverage(caplog):
     with caplog.at_level(logging.WARNING):
         res_inf = _global_nrmse(y_true, y_pred, target_range=1e-7)
         assert res_inf == float("inf")
-        assert "Global target_range is too small" in caplog.text
+        assert "Global target_range is too small. Returning +inf." in caplog.text
     # An exact prediction on a degenerate global range is perfect: 0.0.
     assert _global_nrmse(y_true, y_true, target_range=1e-7) == 0.0
+    # The guard is strict (``< 1e-6``): a range of exactly 1e-6 is normalized.
+    tiny = _global_nrmse(y_true, y_pred, target_range=1e-6)
+    assert np.isfinite(tiny)
+    assert tiny == pytest.approx(np.sqrt(np.mean((y_true - y_pred) ** 2)) / 1e-6)
     # 4. Check the standard computation (main return branch)
     # RMSE for (1,2) and (1,2) = 0. Range = 10. Result = 0/10 = 0.0
     res_zero = _global_nrmse(
@@ -441,7 +473,13 @@ def test_pooled_scorer_value_expected_non_finite_prediction_raises():
     y_true = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     y_pred = np.array([1.0, np.nan, 3.0, np.inf, 5.0])
     scorer = get_scorer_object("rmse")
-    with pytest.raises(InvalidPredictionError, match="non-finite predictions"):
+    with pytest.raises(
+        InvalidPredictionError,
+        match=(
+            r"^Model returned non-finite predictions for validation samples "
+            r"\(2 of 5 expected rows\)$"
+        ),
+    ):
         pooled_scorer_value(
             scorer, y_true, y_pred, expected=np.ones(len(y_true), dtype=bool)
         )
@@ -463,7 +501,10 @@ def test_pooled_scorer_value_expected_mask_excludes_not_expected_rows():
 def test_pooled_scorer_value_no_valid_pairs_raises():
     """No valid pair → ValueError (the pooled estimate is impossible)."""
     scorer = get_scorer_object("rmse")
-    with pytest.raises(ValueError, match="No valid"):
+    with pytest.raises(
+        ValueError,
+        match=r"^No valid \(y_true, y_pred\) pairs for the pooled metric\.$",
+    ):
         pooled_scorer_value(
             scorer,
             np.array([np.nan, np.nan]),
@@ -482,7 +523,12 @@ def test_pooled_scorer_value_requires_raw_func():
     """
     scorer = MagicMock()
     scorer._score_func = None
-    with pytest.raises(ValueError, match="cannot be pooled"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"^The scorer cannot be pooled: no raw metric function is exposed\.$"
+        ),
+    ):
         pooled_scorer_value(scorer, np.array([1.0]), np.array([1.0]), expected=np.ones(1, dtype=bool))
 
 
@@ -659,9 +705,12 @@ def test_warn_pooled_fallback_once_warns_first_time(caplog):
             phase_name="coarse",
             reason="no raw scorer metric function",
         )
-    assert "Pooled evaluation of the metric is not available" in caplog.text
-    assert "ridge" in caplog.text
-    assert "coarse" in caplog.text
+    assert (
+        "Pooled evaluation of the metric is not available for algorithm "
+        "'ridge' in phase 'coarse': no raw scorer metric function. Falling "
+        "back to the per-fold mean — the reported value may differ from the "
+        "pooled estimate."
+    ) in caplog.text
 
 
 def test_warn_pooled_fallback_once_silent_after_first(caplog):
@@ -710,3 +759,91 @@ def test_warn_pooled_fallback_once_again_for_other_phase(caplog):
             reason="r4",
         )
     assert caplog.text.count("Pooled evaluation of the metric is not available") == 3
+
+
+def test_registered_custom_metric_is_resolved_by_every_helper():
+    """Every metric helper resolves a registered custom name before built-ins.
+
+    Covers the custom-metric lookup branches of ``is_non_additive_metric``,
+    ``get_metric``, ``_resolve_scorer`` (through ``is_error_metric``),
+    ``is_greater_better`` and ``get_scorer_object``.
+    """
+    name = "cm_metrics_mutation_probe"
+    validated = validate_custom_metrics(
+        {
+            name: {
+                "path": (
+                    "configurable_automl_engine.common.scorer_primitives:rmse"
+                ),
+                "greater_is_better": False,
+            }
+        }
+    )
+    register_custom_metrics(validated)
+
+    assert is_non_additive_metric(name) is True
+    assert callable(get_metric(name))
+    assert is_error_metric(name) is True
+    assert is_greater_better(name) is False
+    assert callable(get_scorer_object(name))
+
+
+def test_validate_custom_metrics_rejects_invalid_name():
+    """A name that does not match the custom-metric grammar is rejected."""
+    from pydantic_core import PydanticCustomError
+
+    with pytest.raises(PydanticCustomError) as exc_info:
+        validate_custom_metrics(
+            {"Not-A-Name": {"path": "some.module:fn", "greater_is_better": False}}
+        )
+    assert exc_info.value.type == "custom_metric_invalid_name"
+    assert str(exc_info.value) == (
+        "custom metric name 'Not-A-Name' must match ^[a-z][a-z0-9_]*$"
+    )
+
+
+def test_validate_custom_metrics_rejects_reserved_name():
+    """A custom name colliding with a built-in metric name is rejected."""
+    from pydantic_core import PydanticCustomError
+
+    assert "rmse" in reserved_metric_names()
+    assert "global_nrmse" in reserved_metric_names()
+    with pytest.raises(PydanticCustomError) as exc_info:
+        validate_custom_metrics(
+            {"rmse": {"path": "some.module:fn", "greater_is_better": False}}
+        )
+    assert exc_info.value.type == "custom_metric_name_collision"
+    assert str(exc_info.value) == (
+        "custom metric name 'rmse' is already a built-in or sklearn metric "
+        "name; choose another name"
+    )
+
+
+def test_validate_custom_metrics_prefixes_spec_errors_with_entry_name():
+    """A spec-level validation error is re-raised with the entry name."""
+    from pydantic_core import PydanticCustomError
+
+    with pytest.raises(PydanticCustomError) as exc_info:
+        validate_custom_metrics(
+            {
+                "cm_bad_sig": {
+                    "path": (
+                        "configurable_automl_engine.common.scorer_primitives:rmse"
+                    )
+                }
+            }
+        )
+    assert exc_info.value.type == "custom_metric_direction_required"
+    assert "general.custom_metrics.cm_bad_sig" in str(exc_info.value)
+
+
+def test_validate_custom_metrics_accepts_a_spec_instance():
+    """A ``CustomMetricSpec`` instance is validated and returned unchanged."""
+    from configurable_automl_engine.common.custom_metrics import CustomMetricSpec
+
+    spec = CustomMetricSpec(
+        path="configurable_automl_engine.common.scorer_primitives:rmse",
+        greater_is_better=False,
+    )
+    out = validate_custom_metrics({"cm_spec_instance": spec})
+    assert out["cm_spec_instance"] is spec

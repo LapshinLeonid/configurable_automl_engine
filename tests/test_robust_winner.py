@@ -52,6 +52,7 @@ from configurable_automl_engine.training_engine.state import (
 from configurable_automl_engine.training_engine.robust_winner import (
     _circuit_rank,
     _severity_signature,
+    common_row_rmse,
 )
 from configurable_automl_engine.training_engine.config.general import GeneralCfg
 from configurable_automl_engine.training_engine.config_parser import (
@@ -69,6 +70,10 @@ from configurable_automl_engine.training_engine.sanity_gate import (
     PermutationSettings,
     SanityCheckResult,
 )
+
+# The whole module is a behaviour kill set for the mutation suite: it drives
+# ``training_engine.robust_winner``.
+pytestmark = pytest.mark.mutation
 
 
 # Terminal select step: the last phase of any valid config.
@@ -443,6 +448,64 @@ def test_audit_time_budget_exhausted_skips_remaining_audits(mocker):
     # A skipped candidate cannot win in active mode.
     assert res.winner_algo == "a"
     assert "a" not in res.disqualified
+
+
+def test_common_row_rmse_missing_oof_vector_yields_no_scores():
+    """A candidate without an OOF vector makes the common row set empty."""
+    y = np.zeros(3)
+    cands = {
+        "a": _candidate("a", cv_score=-0.08, rmse_oof=0.1, y_oof=np.ones(3)),
+        "b": FinalistCandidate(
+            algo_name="b",
+            model=object(),
+            params={},
+            cv_score=-0.09,
+            rmse_oof=0.2,
+            y_pred_oof=None,
+            y_pred_full=np.zeros(3),
+        ),
+    }
+    scores, n_common = common_row_rmse(["a", "b"], cands, y)
+    assert scores == {"a": None, "b": None}
+    assert n_common == 0
+
+
+def test_common_row_rmse_misaligned_oof_vector_yields_no_scores():
+    """A candidate whose OOF vector is misaligned makes the common set empty."""
+    y = np.zeros(3)
+    cands = {
+        "a": _candidate("a", cv_score=-0.08, rmse_oof=0.1, y_oof=np.ones(3)),
+        "b": _candidate("b", cv_score=-0.09, rmse_oof=0.2, y_oof=np.ones(2)),
+    }
+    scores, n_common = common_row_rmse(["a", "b"], cands, y)
+    assert scores == {"a": None, "b": None}
+    assert n_common == 0
+
+
+def test_audit_pool_rejects_candidate_without_valid_oof():
+    """A candidate flagged ``has_valid_oof=False`` is rejected without auditing."""
+    y, y_oof, y_full = _honest_vectors()
+    bad = FinalistCandidate(
+        algo_name="bad",
+        model=object(),
+        params={},
+        cv_score=-0.08,
+        rmse_oof=float("nan"),
+        y_pred_oof=np.full(len(y), np.nan),
+        y_pred_full=y_full,
+        has_valid_oof=False,
+    )
+    good = _candidate("good", cv_score=-0.09, rmse_oof=0.2, y_oof=y_oof, y_full=y_full)
+    res = select_robust_winner(
+        {"bad": bad, "good": good},
+        pd.DataFrame(np.zeros((len(y), 2))),
+        pd.Series(y),
+        _gate(),
+        mode="active",
+        audit_time_budget_seconds=0,
+    )
+    assert res.audit["bad"].is_valid is False
+    assert any("no valid OOF repeats" in r for r in res.disqualified["bad"])
 
 
 # ──────────────────────────────────────────────────────────────────────────────

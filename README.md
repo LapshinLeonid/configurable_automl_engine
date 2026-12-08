@@ -303,11 +303,15 @@ lint-imports
 pytest --cov=src
 ```
 
-Mutation testing is scoped to the small pure numerical modules
-(`common/bbc_cv.py`, `hpo/target_domain.py`, `preprocessing/outliers.py`).
+Mutation testing is scoped to the critical numerical modules
+(`common/bbc_cv.py`, `common/metrics.py`, `common/scorer_primitives.py`,
+`hpo/target_domain.py`, `preprocessing/outliers.py`,
+`training_engine/robust_winner.py`, `training_engine/sanity_circuits.py`).
 The dedicated, behaviour-oriented tests carry the `mutation` pytest marker and
-live next to the module tests; the runner fails when fewer than 70% of the
-generated mutants are killed:
+live next to the module tests; the runner gates each module against the kill
+rate recorded in
+`scripts/mutation_baseline.json` (no lower than the baseline minus two
+percentage points):
 
 ```bash
 python scripts/run_mutation_tests.py --max-children 8

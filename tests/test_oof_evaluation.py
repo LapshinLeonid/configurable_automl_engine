@@ -43,6 +43,10 @@ from configurable_automl_engine.validation import iter_splits
 from tests.trainer_helpers import score_with_trainer, trainer_preprocessor
 from tests.trainer_factory import make_trainer
 
+# The whole module is a behaviour kill set for the mutation suite: it drives
+# ``common.metrics``.
+pytestmark = pytest.mark.mutation
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Helpers
@@ -219,7 +223,9 @@ def test_oof_rmse_no_valid_pairs_raises():
     """No valid pair → ValueError (the OOF estimate is impossible)."""
     # All expected targets are non-finite: the mask empties out (a coverage
     # gap, not a prediction defect) → the OOF estimate is impossible.
-    with pytest.raises(ValueError, match="No valid"):
+    with pytest.raises(
+        ValueError, match=r"^No valid \(y_true, y_pred\) pairs for OOF RMSE\.$"
+    ):
         oof_rmse(
             np.array([np.nan, np.nan]),
             np.array([1.0, 2.0]),
