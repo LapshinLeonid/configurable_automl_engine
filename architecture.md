@@ -38,11 +38,11 @@ importing it never creates a new layer or an upward import.
 
 The package `__init__` is the public façade on top; it loads
 `training_engine.component` (and with it Optuna) only on the first call of
-`train_best_model`. The rules are `import-linter` contracts in
+`train_best_model` / `run_training`. The rules are `import-linter` contracts in
 `pyproject.toml`, checked in CI by `lint-imports`; package imports inside
-functions are not allowed (except the lazy `train_best_model` proxy in
-`training_engine/__init__.py`). If a lower module needs something from above,
-move that thing down.
+functions are not allowed (except the lazy `train_best_model` / `run_training`
+proxies in `training_engine/__init__.py`). If a lower module needs something
+from above, move that thing down.
 
 Inside the `preprocessing` package the import direction is:
 `builder -> features -> columns`, `encoders -> columns` and
@@ -274,7 +274,7 @@ changed files and by the release tags rather than by a time-based tier.
 │       │   └── store.py                    # ExperimentStore: thread-safe run history, JSONL persist, damaged-line skip
 │       ├── training_engine                 # Layer 3: orchestration
 │       │   ├── artifact.py                 # Trainer assembly, final fit, artifact saving and the result report
-│       │   ├── component.py                # Main orchestrator: train_best_model, the phase loop; applies the step outcomes
+│       │   ├── component.py                # Main orchestrator: run_training / train_best_model, the phase loop; applies the step outcomes
 │       │   ├── config                      # Config schema: engine re-exports of the contract models, one module per section
 │       │   │   ├── algorithms.py          # Contract algorithms / oversampling sections (AlgoCfg, OversamplingCfg); engine keeps the runtime package mapping
 │       │   │   ├── complexity_guard.py    # Contract general.complexity_guard (ComplexityGuardCfg)
@@ -299,8 +299,8 @@ changed files and by the release tags rather than by a time-based tier.
 │       │   ├── parallel_transport.py       # run_parallel: shared memory / disk cache / pickle payload transport
 │       │   ├── parallel_worker.py          # run_parallel: worker side (start signal, argument restore)
 │       │   ├── robust_winner.py            # Robust winner: Sanity Gate audit of the finalists, fallback ranking
-│       │   ├── result_registry.py          # Explicit hand-off of the last ExperimentResult: publish / latest / owner-scoped read
-│       │   ├── run_result.py               # build_experiment_result: assembly of the ExperimentResult model; owner stamp (mark_result_owner)
+│       │   ├── run_result.py               # build_experiment_result: assembly of the ExperimentResult model
+│       │   ├── training_run.py             # TrainingRun: the caller-owned outcome of run_training (summary / experiment / error)
 │       │   ├── sanity_circuits.py          # Sanity Gate circuits A–D (diversity, unique, dead features, gap)
 │       │   ├── sanity_gate.py              # ModelSanityGate: settings, check(), audit logging
 │       │   ├── sanity_repeats.py           # Median aggregation of circuits A/B over repeated OOF vectors

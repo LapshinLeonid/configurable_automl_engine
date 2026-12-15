@@ -60,9 +60,6 @@ from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.experiment_facade import (
     ExperimentNotRunError,
 )
-from configurable_automl_engine.training_engine.result_registry import (
-    clear_experiment_result,
-)
 from tests.trainer_factory import make_trainer
 
 # ────────────────────────── helpers ────────────────────────── #
@@ -116,14 +113,6 @@ def _small_df() -> pd.DataFrame:
             "target": [10.0 - 0.2 * i for i in range(rows)],
         }
     )
-
-
-@pytest.fixture(autouse=True)
-def _reset_engine_state() -> None:
-    """Isolate the engine's result registry between tests."""
-    clear_experiment_result()
-    yield
-    clear_experiment_result()
 
 
 def _fit_trainer(X: pd.DataFrame, y: pd.Series) -> ModelTrainer:

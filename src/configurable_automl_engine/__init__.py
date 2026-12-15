@@ -20,7 +20,7 @@ from .common.types import TrainResult
 from .experiment.result import AlgorithmRun, ExperimentResult
 from .hpo.request import HpoRequest
 from .trainer import ModelTrainer, TrainerSettings
-from .training_engine import train_best_model
+from .training_engine import TrainingRun, run_training, train_best_model
 from .training_engine.config_parser import Config
 from .training_engine.experiment_facade import AutoMLExperiment
 
@@ -50,7 +50,9 @@ __all__ = [
     "ModelTrainer",
     "TrainResult",
     "TrainerSettings",
+    "TrainingRun",
     "__version__",
     "optimize",
+    "run_training",
     "train_best_model",
 ]

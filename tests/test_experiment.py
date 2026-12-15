@@ -27,21 +27,19 @@ Covered scenarios (positive / negative / boundary):
 - B4: a ``pathlib.Path`` config;
 - B5: a full HPO failure — the failed status, no model artifact;
 - B6: two experiments in parallel threads share no state;
-- R1 (review B-1): a fresh experiment never adopts a stranger's result
-  left in the engine's result registry (sequential and concurrent
-  threads);
-- R2 (review B-2): a store registration failure never masks the run's
-  own error;
-- R3: ``run()`` returns a result carrying this experiment's owner stamp
-  (the engine-side token contract);
-- R4: a repeated run that fails before reaching the engine does not adopt
-  the previous run's result (a fresh token per run).
+- R1: a run that fails during data validation leaves the experiment
+  result-less; four experiments in a ``ThreadPoolExecutor`` keep their own
+  ``run_id`` and winner;
+- R2: a store registration failure never masks the run's own error;
+- R4: a repeated run that fails before reaching the engine keeps the
+  previous run's result.
 """
 
 from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -63,11 +61,6 @@ from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.training_engine.experiment_facade import (
     DEFAULT_REPORT_JSON_NAME,
     ExperimentNotRunError,
-)
-from configurable_automl_engine.training_engine.result_registry import (
-    clear_experiment_result,
-    get_last_experiment_result,
-    publish_experiment_result,
 )
 
 # ────────────────────────── helpers ────────────────────────── #
@@ -130,18 +123,6 @@ def _yaml_config(tmp_path: Path, **overrides: Any) -> Path:
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(_config_dict(tmp_path, **overrides)))
     return path
-
-
-@pytest.fixture(autouse=True)
-def _reset_engine_state() -> None:
-    """Isolate the engine's result registry between tests.
-
-    The registry is cleared before AND after every test, so a stale result
-    from one test can never leak into another.
-    """
-    clear_experiment_result()
-    yield
-    clear_experiment_result()
 
 
 # ────────────────────────── positive scenarios ────────────────────────── #
@@ -513,77 +494,57 @@ def test_store_injection_shared_history(tmp_path: Path) -> None:
 # ────────────────────────── review findings ────────────────────────── #
 
 
-def test_r1_stranger_result_never_adopted(tmp_path: Path) -> None:
-    """Review B-1 (sequential): a fresh experiment after a stranger's
-    completed engine run never adopts the stranger's result from the
-    engine's result registry."""
-    stranger = AutoMLExperiment(_config_dict(tmp_path), _small_df())
-    good = stranger.run()
-    assert good.status is RunStatus.completed
-
-    # The registry holds the stranger's result.
-    assert get_last_experiment_result() is good
-
+def test_r1_failed_before_engine_leaves_no_result(tmp_path: Path) -> None:
+    """R1: a run that fails during data validation (before the engine
+    produces a result) leaves the experiment result-less and the store
+    empty."""
     bad = AutoMLExperiment(_config_dict(tmp_path), pd.DataFrame())
     with pytest.raises(ValueError, match="empty"):
         bad.run()
-    # The failed-before-run experiment stays result-less: the registry
-    # result was NOT adopted (its owner stamp belongs to the stranger).
     assert bad.result is None
     with pytest.raises(ExperimentNotRunError):
         bad.leaderboard()
-    # The stranger's result is not in the failed experiment's store.
     assert len(bad.store) == 0
 
 
-def test_r1_concurrent_stranger_result_never_adopted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Review B-1 (concurrent): when the registry is overwritten by a
-    stranger's stamped result before this experiment adopts it, the
-    experiment NEVER adopts the stranger's result — it reports the
-    unknown-outcome state instead of serving foreign data."""
-    import uuid as _uuid
+def test_r1_concurrent_experiments_isolated(tmp_path: Path) -> None:
+    """R1 (concurrent): four ``AutoMLExperiment`` instances run in a
+    ``ThreadPoolExecutor``; each gets the result of its own run — its own
+    ``run_id`` and its own winner — regardless of completion order."""
+    specs = [
+        ("ridge", 11),
+        ("elasticnet", 22),
+        ("ridge", 33),
+        ("elasticnet", 44),
+    ]
 
-    from configurable_automl_engine.training_engine.run_result import (
-        result_owned_by,
-    )
+    def build(index: int) -> AutoMLExperiment:
+        algorithm, seed = specs[index]
+        cfg = _config_dict(tmp_path, random_state=seed)
+        cfg["algorithms"] = {algorithm: cfg["algorithms"][algorithm]}
+        cfg["general"]["path_to_model"] = str(tmp_path / f"model_{index}.pkl")
+        return AutoMLExperiment(cfg, _small_df(), target="target")
 
-    experiment = AutoMLExperiment(_config_dict(tmp_path), _small_df())
-    import configurable_automl_engine.training_engine.component as component_mod
+    experiments = [build(index) for index in range(len(specs))]
+    with ThreadPoolExecutor(max_workers=len(specs)) as pool:
+        results = list(pool.map(lambda exp: exp.run(), experiments))
 
-    real_train = component_mod.train_best_model
-
-    def interleaved_train(*args: Any, **kwargs: Any) -> Any:
-        value = real_train(*args, **kwargs)
-        # A concurrent experiment finished while ours was running: the
-        # registry now carries the stranger's (stamped) result — our own
-        # result was already overwritten there (the worst-case race).
-        own_result = get_last_experiment_result()
-        assert own_result is not None
-        stranger_result = ExperimentResult.model_validate(
-            own_result.model_dump(mode="json")
-        )
-        publish_experiment_result(stranger_result, run_token=_uuid.uuid4())
-        return value
-
-    monkeypatch.setattr(component_mod, "train_best_model", interleaved_train)
-    with pytest.raises(ExperimentNotRunError, match="No experiment result recorded"):
-        experiment.run()
-    # Nothing foreign was adopted into the experiment's state.
-    assert experiment.result is None
-    assert len(experiment.store) == 0
-    # The registry itself carries the stranger's stamp, not ours.
-    latest = get_last_experiment_result()
-    assert latest is not None
-    assert experiment._run_token is not None
-    assert not result_owned_by(latest, experiment._run_token)
+    run_ids = {result.run_id for result in results}
+    assert len(run_ids) == len(specs)
+    for experiment, result, (algorithm, _seed) in zip(
+        experiments, results, specs, strict=True
+    ):
+        assert experiment.run_id == result.run_id
+        assert experiment.result is result
+        assert result.winner == algorithm
+        assert len(experiment.store) == 1
+        assert experiment.store.get(result.run_id) is result
 
 
 def test_r2_store_failure_never_masks_run_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review B-2: a failing store registration never replaces the run's
+    """R2: a failing store registration never replaces the run's
     own error — a failed run after a successful one propagates the
     engine's ValueError, the successful result stays adopted."""
     store = ExperimentStore()
@@ -611,28 +572,11 @@ def test_r2_store_failure_never_masks_run_error(
     assert experiment.result is second
 
 
-def test_r3_run_result_carries_owner_stamp(tmp_path: Path) -> None:
-    """R3: the returned result carries this experiment's owner stamp (the
-    engine-side token contract, the B-1 fix mechanism)."""
-    import uuid as _uuid
-
-    from configurable_automl_engine.training_engine.run_result import (
-        result_owned_by,
-    )
-
-    experiment = AutoMLExperiment(_config_dict(tmp_path), _small_df())
-    result = experiment.run()
-    assert experiment._run_token is not None
-    assert result_owned_by(result, experiment._run_token)
-    # A stranger's token does not own it.
-    assert not result_owned_by(result, _uuid.uuid4())
-
-
 def test_r4_repeated_failed_run_keeps_previous_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R4: a repeated run that fails before reaching the engine does not
-    adopt the previous run's result (each run has a fresh owner stamp)."""
+    """R4: a repeated run that fails before reaching the engine keeps the
+    previous run's result (no result is produced to replace it)."""
     experiment = AutoMLExperiment(_config_dict(tmp_path), _small_df())
     first = experiment.run()
     assert experiment.result is first
@@ -644,8 +588,8 @@ def test_r4_repeated_failed_run_keeps_previous_result(
         raise AssertionError("a failed-before-engine run must not adopt a result")
 
     monkeypatch.setattr(experiment._store, "add", recording_add)
-    # The repeat fails during data validation, before the engine publishes
-    # anything: the registry still holds ``first`` with the old token.
+    # The repeat fails during data validation, before the engine produces
+    # a result: the previous result is untouched.
     experiment._data = pd.DataFrame()
     with pytest.warns(RuntimeWarning, match="run\\(\\) called again"):
         with pytest.raises(ValueError, match="empty"):

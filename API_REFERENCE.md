@@ -1719,10 +1719,9 @@ engine-only" means the symbol has no contract replacement.
 | `configurable_automl_engine.trainer_params` | `automl_contracts.errors` for `TrainingError` | The trainer parameter validation helpers |
 | `configurable_automl_engine.tuner` | `automl_contracts.definitions` or the root for `WORST_SCORE_THRESHOLD` | `optimize`, `OptimizeResult`, `TrialStats`, the HPO exceptions, `HPO_WORST_SCORE` |
 | `configurable_automl_engine.preprocessing` | `automl_contracts.definitions` or the root for `EncodingStrategy` | Runtime transformers and preprocessing helpers |
-| `configurable_automl_engine.training_engine` | No contract replacement | `train_best_model` |
+| `configurable_automl_engine.training_engine` | No contract replacement | `train_best_model`, `run_training`, `TrainingRun` |
 | `configurable_automl_engine.training_engine.thread_pool` | No contract replacement | `run_parallel`, `run_parallel_outcomes` |
-| `configurable_automl_engine.training_engine.component` | No contract replacement | `train_best_model`, `execute_phases` |
-| `configurable_automl_engine.training_engine.result_registry` | No contract replacement | `publish_experiment_result`, `get_last_experiment_result`, `get_experiment_result_owned_by`, `clear_experiment_result` |
+| `configurable_automl_engine.training_engine.component` | No contract replacement | `train_best_model`, `run_training`, `execute_phases` |
 | `configurable_automl_engine.training_engine.experiment_facade` | No contract replacement | `AutoMLExperiment`, `ExperimentNotRunError` |
 | `configurable_automl_engine.explain` | No contract replacement | `explain_permutation_importance`, `explain_shap`, `aggregate_to_original_features`, `render_importance_markdown` |
 | `configurable_automl_engine.experiment.store` | No contract replacement | `ExperimentStore`, `RunSummary`, `DuplicateRunError`, `ExperimentStoreError` |
@@ -1810,16 +1809,63 @@ keys are required and the run-dependent keys are `NotRequired`. See
 
 **Raises:** `TypeError` for unsupported config types; pydantic `ValidationError` (a subclass of `ValueError`) for structural config errors; `ValueError` for runtime config checks that need the installed environment (algorithm dependencies, hyperparameter compatibility, custom-metric imports and signatures, process/thread limits) and for unusable data (for example a missing or non-numeric target column); custom-metric runtime checks may raise a `pydantic_core.PydanticCustomError`; `RuntimeError` if no algorithm succeeds. The contract models alone perform only the structural part — see [Contracts package](#contracts-package-configurable-automl-contracts).
 
-**Experiment result.** Alongside the dict, the full run history is assembled into the `ExperimentResult` model (per-algorithm / per-phase records with raw and user-semantic scores, trial statistics, phase and run timings, the resolved validation settings, the circuit-breaker map, and the report sections) and published to the process-wide result registry (`configurable_automl_engine.training_engine.result_registry`) after every call — including a failed run (`status: "failed"` with the error message and the records of the completed phases). The registry hides the hand-off state behind explicit functions: `get_last_experiment_result()` returns the latest result for a normal caller. The `AutoMLExperiment` facade passes its private `run_token` into `train_best_model` and reads only the result stamped with that token through `get_experiment_result_owned_by(token)`; a stranger's result never matches. `clear_experiment_result()` resets the slot (test isolation). The model is a pure serializable Pydantic model (`ExperimentResult.to_json()` / `ExperimentResult.from_json()`); the winner, its user-semantic score and the params are taken from the same sources as the dict keys `algorithm` / `score` / `params`, so the two cannot diverge.
+**Experiment result.** Alongside the dict, the full run history is assembled
+into the `ExperimentResult` model (per-algorithm / per-phase records with raw
+and user-semantic scores, trial statistics, phase and run timings, the
+resolved validation settings, the circuit-breaker map, and the report
+sections). `train_best_model` returns only the dict summary; a caller that
+needs the full result calls [`run_training`](#run_trainingconfig-df-target-model_path_override)
+and reads it from the returned `TrainingRun.experiment`. The model is a pure
+serializable Pydantic model (`ExperimentResult.to_json()` /
+`ExperimentResult.from_json()`); the winner, its user-semantic score and the
+params are taken from the same sources as the dict keys `algorithm` /
+`score` / `params`, so the two cannot diverge.
 
 ```python
 from configurable_automl_engine import train_best_model
-from configurable_automl_engine.training_engine.result_registry import (
-    get_last_experiment_result,
-)
 
 results = train_best_model(config=config, df=df, target="target")
-experiment_result = get_last_experiment_result()  # the ExperimentResult of the last run
+```
+
+---
+
+## `run_training(config, df, target, model_path_override)`
+
+`import configurable_automl_engine as caml; caml.run_training(...)`
+
+Runs the full AutoML pipeline and returns the **caller-owned** outcome as a
+frozen `TrainingRun` dataclass:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `summary` | `TrainResult` or `None` | The dict result of a completed run (the same value `train_best_model` returns); `None` when the orchestration failed. |
+| `experiment` | `ExperimentResult` | The full instrumented run result: per-algorithm / per-phase records (`runs`), the winner and its hyperparameters (`winner`, `winner_params`, `winner_score`), the disqualified algorithms, the timings and the resolved settings. A failed run carries `status: "failed"` and the error message. |
+| `error` | `BaseException` or `None` | The orchestration error of a failed run, or `None` on success. |
+
+`train_best_model` is a thin wrapper over this function: it returns
+`summary` on success and re-raises `error` (the original exception, with its
+traceback) on failure.
+
+**Parameters:** the same as [`train_best_model`](#train_best_modelconfig-df-target-model_path_override).
+
+**Returns:** `TrainingRun` — the summary, the full `ExperimentResult` and the
+orchestration error. The result belongs to the call: a concurrent or
+sequential run of another experiment never changes it, so a service with
+several threads can train different algorithms at once and each caller reads
+its own models, hyperparameters and scores.
+
+**Raises:** `TypeError` for unsupported config types and `ValueError` for
+unusable data (raised before the pipeline produces any result). An
+orchestration failure (`RuntimeError`) does **not** raise: it is reported in
+`error` with the failed `ExperimentResult` in `experiment`.
+
+```python
+from configurable_automl_engine import run_training
+
+run = run_training(config=config, df=df, target="target")
+for record in run.experiment.runs:
+    print(record.algorithm, record.params, record.score, record.status)
+print("winner:", run.experiment.winner, run.experiment.winner_params)
 ```
 
 ---
@@ -2248,12 +2294,9 @@ import mlflow
 
 import configurable_automl_engine as caml
 from configurable_automl_engine.experiment import MLflowReporter
-from configurable_automl_engine.training_engine.result_registry import (
-    get_last_experiment_result,
-)
 
-results = caml.train_best_model(config=config, df=df, target="target")  # the engine run
-result = get_last_experiment_result()  # the ExperimentResult of the last run
+run = caml.run_training(config=config, df=df, target="target")  # the engine run
+result = run.experiment  # the ExperimentResult of this call
 
 with mlflow.start_run(run_name="my-experiment"):
     MLflowReporter().report(result)          # into the active run
@@ -2338,9 +2381,9 @@ experiment.explain()         # feature importance of the winner model
 
 **Repeated `run()` policy.** A repeated call is allowed: it trains again, gets a new `run_id` and replaces `result`; the previous run's result stays in the store history. To keep the duplication from being silent, a `RuntimeWarning` is emitted on a repeat.
 
-**State errors.** Every result consumer (`leaderboard`, `best_model`, `ensemble_model`, `report`, `export`, `explain`) raises `ExperimentNotRunError` (a subclass of `RuntimeError`) before `run()`, with a message naming the state and the fix. A separate error form: the engine ran but did not record a result stamped with the experiment's owner — diagnosed as an engine/facade version mismatch.
+**State errors.** Every result consumer (`leaderboard`, `best_model`, `ensemble_model`, `report`, `export`, `explain`) raises `ExperimentNotRunError` (a subclass of `RuntimeError`) before `run()`, with a message naming the state and the fix.
 
-**Owner stamp.** The facade keeps no global state: two experiments in different threads share nothing and may run concurrently (the engine supports `general.parallel_mode: threads`). Each `run()` gets a fresh private owner stamp (`run_token`) passed to the engine; the result is read back from the explicit result registry only through `get_experiment_result_owned_by(token)`, so a foreign concurrent or sequential run never leaks into the experiment's state. A store-registration failure is logged as a WARNING and does not mask the run outcome.
+**No shared state.** The facade keeps no global state: two experiments in different threads share nothing and may run concurrently (the engine supports `general.parallel_mode: threads`). Each `run()` calls `run_training` and registers the `ExperimentResult` it returns directly, so a foreign concurrent or sequential run never leaks into the experiment's state. A store-registration failure is logged as a WARNING and does not mask the run outcome.
 
 **Data snapshot.** The data is snapshotted at `run()` time (a shallow copy of the DataFrame): mutations of the caller's frame after `run()` (adding/removing columns, reassignment) do not change the trained data. The snapshot is a copy of the frame object, not a deep copy of every block: mutating column values *in place* (`df.loc[...] = ...`) still lands in the training data, as with any pandas copy; assign a new frame instead.
 

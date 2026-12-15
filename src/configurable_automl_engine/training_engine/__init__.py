@@ -10,7 +10,9 @@ from typing import Protocol, cast
 
 from configurable_automl_engine.common.types import TrainResult
 
-__all__ = ["TrainResult", "train_best_model"]
+from .training_run import TrainingRun
+
+__all__ = ["TrainResult", "TrainingRun", "run_training", "train_best_model"]
 
 
 class _TrainBestModel(Protocol):
@@ -26,3 +28,18 @@ def train_best_model(*args: object, **kwargs: object) -> TrainResult:
     from .component import train_best_model as _tbm
 
     return cast(_TrainBestModel, _tbm)(*args, **kwargs)
+
+
+class _RunTraining(Protocol):
+    """The proxied ``run_training`` entry point."""
+
+    def __call__(self, *args: object, **kwargs: object) -> TrainingRun:
+        """Run training and return the caller-owned outcome."""
+        ...  # pragma: no cover - protocol definition
+
+
+def run_training(*args: object, **kwargs: object) -> TrainingRun:
+    """Lazy proxy: import the component only when the function is actually called."""
+    from .component import run_training as _rt
+
+    return cast(_RunTraining, _rt)(*args, **kwargs)

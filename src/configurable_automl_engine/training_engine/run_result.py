@@ -57,7 +57,6 @@ from configurable_automl_engine.experiment.result import (
 from configurable_automl_engine.training_engine.config_parser import Config
 
 from .finalists import is_valid_winner_score
-from .result_registry import mark_result_owner, result_owned_by
 from .state import PhaseContext, PhaseResult, PreparedData
 
 _LOG = logging.getLogger(__name__)
@@ -65,8 +64,6 @@ _LOG = logging.getLogger(__name__)
 __all__ = [
     "build_experiment_result",
     "build_failed_experiment_result",
-    "mark_result_owner",
-    "result_owned_by",
 ]
 
 

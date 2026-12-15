@@ -52,11 +52,11 @@ from configurable_automl_engine.preprocessing.target_transform import (
 )
 from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_params import TrainingError
-from configurable_automl_engine.training_engine.component import train_best_model
-from configurable_automl_engine.training_engine.config_parser import Config
-from configurable_automl_engine.training_engine.result_registry import (
-    get_last_experiment_result,
+from configurable_automl_engine.training_engine.component import (
+    run_training,
+    train_best_model,
 )
+from configurable_automl_engine.training_engine.config_parser import Config
 from configurable_automl_engine.training_engine.data_prep import (
     _fallback_transform_for_full_y,
     prepare_dataset,
@@ -574,16 +574,17 @@ def test_e2e_auto_resolves_to_log1p_and_reaches_artifact(tmp_path: Path) -> None
     carries the resolved value, not ``auto``).
     """
     model_path = tmp_path / "model.pkl"
-    result = train_best_model(
+    run = run_training(
         config=_e2e_config(str(model_path)),
         df=_e2e_df(),
         target="target",
         model_path_override=model_path,
     )
+    result = run.summary
+    assert result is not None
     assert result["algorithm"] == "ridge"
 
-    experiment_result = get_last_experiment_result()
-    assert experiment_result is not None
+    experiment_result = run.experiment
     # The resolved value (not 'auto') is in the ExperimentResult.
     assert experiment_result.config["general"]["target_transform"] == "log1p"
 
@@ -675,17 +676,18 @@ def test_e2e_no_holdout_auto_artifact_resolves_fold_locally(tmp_path: Path) -> N
     resolved method is recorded in the fitted state, the predictions are
     finite, and the report/config carry the placeholder explicitly."""
     model_path = tmp_path / "model.pkl"
-    result = train_best_model(
+    run = run_training(
         config=_no_holdout_config(str(model_path)),
         df=_e2e_df(rows=120),
         target="target",
         model_path_override=model_path,
     )
+    result = run.summary
+    assert result is not None
     assert result["algorithm"] == "ridge"
     assert "bbc_score" in result  # the honest no-hold-out estimate exists
 
-    experiment_result = get_last_experiment_result()
-    assert experiment_result is not None
+    experiment_result = run.experiment
     # The config snapshot reports the placeholder honestly (the resolution
     # is per fold; there is no single global method to report).
     assert experiment_result.config["general"]["target_transform"] == "auto"

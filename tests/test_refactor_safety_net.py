@@ -347,7 +347,7 @@ PUBLIC_IMPORTS = {
 
 #: The names that ``training_engine/component.py`` re-exported up to 0.4.x
 #: and the modules that define them (0.5.0 removed the re-exports: the
-#: component exports only ``execute_phases`` and ``train_best_model``).
+#: component exports only the pipeline entry points).
 PIPELINE_NAMES = {
     "FAMILY_DIVERSITY_MULTIPLIER_DEFAULT": "finalists",
     "FinalistCandidate": "state",
@@ -364,6 +364,7 @@ PIPELINE_NAMES = {
     "select_robust_winner": "robust_winner",
     "select_winner": "finalists",
     "train_best_model": "component",
+    "run_training": "component",
 }
 
 
@@ -382,10 +383,14 @@ def test_public_import(module: str, name: str) -> None:
 
 
 def test_component_exports_only_the_pipeline_entry_points() -> None:
-    """``component`` exports the two entry points; the steps live elsewhere."""
+    """``component`` exports the pipeline entry points; the steps live elsewhere."""
     from configurable_automl_engine.training_engine import component
 
-    assert sorted(component.__all__) == ["execute_phases", "train_best_model"]
+    assert sorted(component.__all__) == [
+        "execute_phases",
+        "run_training",
+        "train_best_model",
+    ]
     for name, module in PIPELINE_NAMES.items():
         path = f"{PACKAGE}.training_engine.{module}"
         obj = getattr(importlib.import_module(path), name)

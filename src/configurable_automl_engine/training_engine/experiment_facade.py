@@ -1,7 +1,7 @@
 """``AutoMLExperiment`` — the object facade of the engine.
 
 The facade is the central entity of the orchestration layer: it wraps the
-instrumented training loop (``training_engine.train_best_model``),
+instrumented training loop (``training_engine.run_training``),
 registers the assembled :class:`~configurable_automl_engine.experiment.result.ExperimentResult`
 in an :class:`~configurable_automl_engine.experiment.store.ExperimentStore`
 and exposes the consumed artifacts:
@@ -44,8 +44,7 @@ Documented contract:
 * the facade holds no global state: two experiments in different threads
   share nothing and can run concurrently (the engine itself supports
   ``general.parallel_mode: threads``); the facade retrieves the run result
-  from the engine's result registry only when it carries this run's private
-  owner stamp (``result_registry.get_experiment_result_owned_by``), so a
+  directly from ``run_training`` — the result belongs to the call, so a
   concurrent or sequential stranger's run never leaks into the experiment's
   own state.
 
@@ -101,11 +100,8 @@ from configurable_automl_engine.explain import (
     render_importance_markdown,
 )
 from configurable_automl_engine.trainer import ModelTrainer
-from configurable_automl_engine.training_engine import train_best_model
+from configurable_automl_engine.training_engine import run_training
 from configurable_automl_engine.training_engine.config_parser import Config
-from configurable_automl_engine.training_engine.result_registry import (
-    get_experiment_result_owned_by,
-)
 
 _ArtifactT = TypeVar("_ArtifactT")
 
@@ -261,13 +257,6 @@ class AutoMLExperiment:
         self._model_path_override = model_path_override
         self._store = store if store is not None else ExperimentStore(path=store_path)
         self._result: ExperimentResult | None = None
-        # The private owner stamp of the current engine run, created when
-        # run() starts: the engine publishes its ExperimentResult through the
-        # result registry with this token, and the facade accepts only the
-        # result carrying it (concurrent or sequential stranger's runs never
-        # leak into this experiment's state; a reused token would make a run
-        # that fails before reaching the engine adopt the previous result).
-        self._run_token: uuid.UUID | None = None
 
     # ─────────────────────────── state views ────────────────────────── #
 
@@ -292,9 +281,9 @@ class AutoMLExperiment:
         """Execute the full training cycle and register the result.
 
         The call delegates to the instrumented
-        ``training_engine.train_best_model`` (the same entry point the
-        functional API uses), takes the assembled ``ExperimentResult``,
-        registers it in the experiment store and keeps it as ``result``.
+        ``training_engine.run_training``, takes the assembled
+        ``ExperimentResult`` from the returned ``TrainingRun``, registers it
+        in the experiment store and keeps it as ``result``.
 
         Re-running is allowed: a repeated call trains again and produces
         a new ``run_id`` (the result of the previous run stays in the
@@ -302,11 +291,10 @@ class AutoMLExperiment:
         the duplicate training is not silent.
 
         Registration policy: the result of the new run (completed or
-        failed) is registered in the store when the run produced one; the
-        result is recognized by this run's private owner stamp, so a
-        concurrent run of another experiment never leaks here. A store
-        registration failure is logged as a warning and never masks the
-        outcome of the run itself.
+        failed) is registered in the store; the result belongs to this
+        call, so a concurrent run of another experiment never leaks here.
+        A store registration failure is logged as a warning and never
+        masks the outcome of the run itself.
 
         Returns:
             ExperimentResult: The result of the new run.
@@ -316,7 +304,8 @@ class AutoMLExperiment:
                 engine's validation errors propagate unchanged).
             RuntimeError: The orchestration failed (a phase produced no
                 valid scores, an empty working set, ...). A failed
-                ``ExperimentResult`` is still recorded in the store.
+                ``ExperimentResult`` is still recorded in the store before
+                the error propagates.
             ValueError: The input data is empty or the target column is
                 missing (the engine's data validation errors propagate
                 unchanged).
@@ -329,56 +318,33 @@ class AutoMLExperiment:
                 RuntimeWarning,
                 stacklevel=2,
             )
-        # A fresh token per run: a run that fails before reaching the engine
-        # must not adopt the previous run's result, which carries the old
-        # token in the registry.
-        run_token = uuid.uuid4()
-        self._run_token = run_token
         # Snapshot the data at run() time (see the module docstring for
         # the exact copy semantics).
         data = copy.copy(self._data)
 
-        try:
-            train_best_model(
-                self._config,
-                data,
-                target=self._target,
-                model_path_override=self._model_path_override,
-                run_token=run_token,
-            )
-        finally:
-            # Both a completed and a failed run leave an ExperimentResult
-            # behind (the registry records the failed result too); it is
-            # recognized by this run's private owner stamp — the registry
-            # holds the result of the LAST engine call in the process and
-            # may belong to a concurrent stranger's run.
-            self._adopt_result()
-        if self._result is None:
-            # A distinct matchable prefix: this is NOT the "has not been
-            # run yet" state — the engine ran but no result carrying this
-            # experiment's owner stamp was recorded.
-            raise ExperimentNotRunError(
-                "No experiment result recorded: the training engine did "
-                "not produce an ExperimentResult carrying this "
-                "experiment's owner stamp; the run outcome is unknown. "
-                "This points to an engine/facade version mismatch."
-            )
-        return self._result
+        # A config/data validation error (TypeError / ValueError) propagates
+        # before any result exists; an orchestration failure returns a failed
+        # ExperimentResult with the error — it is registered, then re-raised
+        # so the caller sees the original error.
+        run = run_training(
+            self._config,
+            data,
+            target=self._target,
+            model_path_override=self._model_path_override,
+        )
+        self._adopt_result(run.experiment)
+        if run.error is not None:
+            raise run.error
+        return run.experiment
 
-    def _adopt_result(self) -> None:
-        """Adopt the run result from the engine, if it is ours.
+    def _adopt_result(self, result: ExperimentResult) -> None:
+        """Register the run result in the store and keep it as ``result``.
 
-        Reads the result registry and accepts the latest result only when
-        it carries this run's owner stamp. Failures of the store
-        registration are logged and do not mask the run outcome (the
+        The result comes from this ``run()`` call's ``run_training``
+        outcome, so it always belongs to the experiment. Failures of the
+        store registration are logged and do not mask the run outcome (the
         run's own error propagates from the engine call).
         """
-        run_token = self._run_token
-        if run_token is None:
-            return
-        result = get_experiment_result_owned_by(run_token)
-        if result is None:
-            return
         self._attach_label(result)
         try:
             self._store.add(result)

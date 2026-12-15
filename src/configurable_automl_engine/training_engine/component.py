@@ -30,7 +30,6 @@ import datetime as dt
 import logging
 import math
 import time
-import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -43,6 +42,7 @@ from configurable_automl_engine.common.datetime_features import (
 )
 from configurable_automl_engine.common.metrics import register_custom_metrics
 from configurable_automl_engine.common.types import TrainResult
+from configurable_automl_engine.experiment.result import ExperimentResult
 from configurable_automl_engine.oversampling import experimental as _oversampling
 from configurable_automl_engine.training_engine.config_parser import (
     AlgoCfg,
@@ -62,7 +62,6 @@ from .hpo_phases import (
     _hpo_phase_worker,
     _merge_complexity_guard_records,
 )
-from .result_registry import publish_experiment_result
 from .run_result import (
     build_experiment_result,
     build_failed_experiment_result,
@@ -79,8 +78,9 @@ from .state import (
     _HPOWorkerResult,
 )
 from .thread_pool import ParallelTask, TaskOutcome, run_parallel_outcomes
+from .training_run import TrainingRun
 
-__all__ = ["execute_phases", "train_best_model"]
+__all__ = ["execute_phases", "run_training", "train_best_model"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -629,16 +629,12 @@ def train_best_model(
     df: pd.DataFrame,
     target: str | None = None,
     model_path_override: str | Path | None = None,
-    *,
-    run_token: uuid.UUID | None = None,
 ) -> TrainResult:
     """Main interface for training the best model.
 
-    Orchestrates the decomposed pipeline (``load_config → prepare_dataset →
-    execute_phases → persist_artifact``). The logic of each step is extracted
-    into separate module functions; here only the winner-score invariant and
-    the hand-off of the winner/trainer from the terminal select step context
-    to ``persist_artifact`` remain.
+    A thin wrapper over :func:`run_training`: it returns the ``TrainResult``
+    summary of a completed run and re-raises the original orchestration
+    exception of a failed one (the traceback is preserved).
 
     Winner selection is performed by an explicit pipeline select step with
     ``strategy: sanity_gate`` (a finalists pool, a one-time training of the
@@ -661,16 +657,10 @@ def train_best_model(
     The run is instrumented: alongside the dict result the full run history
     (per-algorithm / per-phase records, trial statistics, phase and run
     timings, the resolved validation settings) is assembled into the
-    ``ExperimentResult`` model (``training_engine.run_result``) and
-    published through the result registry
-    (``training_engine.result_registry.publish_experiment_result``) for the
-    facade and the run-history consumers. The model is built from the same
-    sources as the dict, so the dict contract is unchanged. On an
-    orchestration failure (``RuntimeError``) a failed ``ExperimentResult``
-    is published before the error is re-raised. When ``run_token`` is
-    given, the registry stamps the result with the token, so an
-    orchestrator can retrieve its own result through
-    ``get_experiment_result_owned_by`` and never picks up a stranger's.
+    ``ExperimentResult`` model (``training_engine.run_result``). The model is
+    built from the same sources as the dict, so the dict contract is
+    unchanged. A caller that needs the full result uses :func:`run_training`
+    and reads it from the returned ``TrainingRun.experiment``.
 
     Args:
         config: The training
@@ -678,10 +668,7 @@ def train_best_model(
         df: The input data.
         target: The target column name. Defaults to 'target'.
         model_path_override: An alternative model save path.
-        run_token: The caller's private run token (an opaque UUID);
-            when given, the published ``ExperimentResult`` is stamped
-            with it for owner recognition. The dict result return
-            value is not affected.
+
     Returns:
         TrainResult: A dict with the results: the algorithm name, ``score``
             — the metric value in user semantics (positive RMSE/MAE, plain R²;
@@ -693,6 +680,7 @@ def train_best_model(
             a dict {algorithm name: disqualification reason}. Each select step
             with ``strategy: sanity_gate`` adds its section to
             ``result["sanity_gate"]`` (key — the phase name).
+
     Raises:
         TypeError: If a config of an unsupported type is passed.
         RuntimeError: If no algorithm completed an HPO phase successfully, a
@@ -700,9 +688,61 @@ def train_best_model(
             trained on the full dataset. The disqualification of a single
             algorithm (``InvalidAlgorithmError``) does NOT abort the run: the
             algorithm is excluded from the candidates and the rest continue
-            training. On a ``RuntimeError`` a failed ``ExperimentResult``
-            is assembled and published to the result registry before the
-            error is re-raised.
+            training.
+    """
+    run = run_training(
+        config,
+        df,
+        target=target,
+        model_path_override=model_path_override,
+    )
+    if run.error is not None:
+        raise run.error
+    summary = run.summary
+    if summary is None:  # pragma: no cover - a successful run always has a summary
+        raise RuntimeError("The training run produced no summary result.")
+    return summary
+
+
+def run_training(
+    config: str | Path | Config | Mapping[str, object],
+    df: pd.DataFrame,
+    target: str | None = None,
+    model_path_override: str | Path | None = None,
+) -> TrainingRun:
+    """Run the full training pipeline and return the caller-owned outcome.
+
+    Orchestrates the decomposed pipeline (``load_config → prepare_dataset →
+    execute_phases → persist_artifact``). The logic of each step is extracted
+    into separate module functions; here only the winner-score invariant and
+    the hand-off of the winner/trainer from the terminal select step context
+    to ``persist_artifact`` remain.
+
+    The result of the run belongs to this call: the assembled
+    ``ExperimentResult`` is returned in ``TrainingRun.experiment`` (a
+    concurrent or sequential run of another experiment never affects it),
+    the dict summary in ``TrainingRun.summary``. An orchestration failure
+    (``RuntimeError``) does not propagate from here: the failed
+    ``ExperimentResult`` (``status: "failed"`` with the error message and
+    the records of the completed phases) is returned in
+    ``TrainingRun.experiment`` and the error in ``TrainingRun.error``.
+
+    Args:
+        config: The training
+            configuration. Can be a file path, a dict, or a Config object.
+        df: The input data.
+        target: The target column name. Defaults to 'target'.
+        model_path_override: An alternative model save path.
+
+    Returns:
+        TrainingRun: The summary, the assembled ``ExperimentResult`` and the
+            orchestration error (``None`` on success).
+
+    Raises:
+        TypeError: If a config of an unsupported type is passed (before the
+            pipeline starts; nothing is returned).
+        ValueError: If the input data is unusable (before the pipeline
+            starts; nothing is returned).
     """
     cfg, target_col = load_config(config, df, target)
     # The orchestrator resolves the comparison metric (finalists, report)
@@ -722,31 +762,33 @@ def train_best_model(
     ctx: PhaseContext | None = None
     try:
         ctx = execute_phases(cfg, prepared)
-        result = _run_after_phases(
+        result, experiment_result = _run_after_phases(
             cfg=cfg,
             prepared=prepared,
             ctx=ctx,
             model_path_override=model_path_override,
             run_finished=run_finished,
-            run_token=run_token,
         )
     except RuntimeError as err:
         # Orchestration failure (a phase produced no valid scores, a select
-        # received an empty working set, an invalid winner score): the
-        # error propagates unchanged to the caller, and a failed
-        # ExperimentResult is assembled for the run history — the
-        # partial evidence of the completed phases is preserved.
+        # received an empty working set, an invalid winner score): the error
+        # is returned to the caller, and a failed ExperimentResult is
+        # assembled — the partial evidence of the completed phases is
+        # preserved.
         _LOG.error("Run failed: %s", err)
-        _record_failed_run(
+        failed_result = _build_failed_run(
             cfg=cfg,
             prepared=prepared,
             ctx=ctx,
             error_message=str(err),
             run_finished=run_finished,
-            run_token=run_token,
         )
-        raise
-    return result
+        if failed_result is None:
+            # The failed-result assembly itself failed (a programming error):
+            # the original orchestration error is the one to surface.
+            raise
+        return TrainingRun(summary=None, experiment=failed_result, error=err)
+    return TrainingRun(summary=result, experiment=experiment_result, error=None)
 
 
 def _winner_repeat_scores(record: PhaseResult) -> tuple[float, ...] | None:
@@ -791,14 +833,14 @@ def _run_after_phases(
     ctx: PhaseContext,
     model_path_override: str | Path | None,
     run_finished: _RunFinish,
-    run_token: uuid.UUID | None = None,
-) -> TrainResult:
+) -> tuple[TrainResult, ExperimentResult]:
     """Finish the run after ``execute_phases``: winner checks, the final
     artifact, and the ``ExperimentResult`` assembly.
 
     The winner is taken from the terminal select step context: the last phase
     of a valid config must be a select with output: winner (cross-validated
-    by the schema), so ctx.winner_algo is already set.
+    by the schema), so ctx.winner_algo is already set. Returns the dict result
+    and the assembled ``ExperimentResult`` of the run.
     """
     if ctx.winner_algo is None or not ctx.working_set:
         # Protection against an empty phase list (the config allows phases: []):
@@ -855,9 +897,8 @@ def _run_after_phases(
         _build_and_attach_ensemble(cfg=cfg, prepared=prepared, ctx=ctx, result=result)
     # The instrumented run result: assembled from the same sources as
     # the dict (not from the dict itself), so the optional dict keys stay
-    # untouched. The model is not returned by the public API (the dict
-    # contract is unchanged) — it is published through the result registry
-    # for the facade and the run-history consumers.
+    # untouched. The model is returned to the caller (the dict contract is
+    # unchanged); ``run_training`` hands it back in ``TrainingRun.experiment``.
     experiment_result = build_experiment_result(
         cfg=cfg,
         prepared=prepared,
@@ -867,8 +908,7 @@ def _run_after_phases(
         run_finished_at=run_finished.finished_at(),
         run_duration_seconds=run_finished.duration_seconds(),
     )
-    publish_experiment_result(experiment_result, run_token=run_token)
-    return result
+    return result, experiment_result
 
 
 class _RunFinish:
@@ -940,24 +980,22 @@ def _build_and_attach_ensemble(
     result["ensemble"] = section
 
 
-def _record_failed_run(
+def _build_failed_run(
     *,
     cfg: Config,
     prepared: PreparedData | None,
     ctx: PhaseContext | None,
     error_message: str,
     run_finished: _RunFinish,
-    run_token: uuid.UUID | None = None,
-) -> None:
-    """Assemble and publish the failed ``ExperimentResult`` of a failed run.
+) -> ExperimentResult | None:
+    """Assemble the failed ``ExperimentResult`` of a failed run.
 
-    The exception propagates to the caller unchanged; the failed result is
-    published to the result registry for the run history (the store
-    consumes it via the facade). When ``run_token`` is given, the registry
-    stamps the failed result with it.
+    Returns ``None`` when the assembly itself fails; the caller then
+    surfaces the original orchestration error instead of masking it with
+    an assembly error.
     """
     try:
-        failed_result = build_failed_experiment_result(
+        return build_failed_experiment_result(
             cfg=cfg,
             prepared=prepared,
             ctx=ctx,
@@ -968,5 +1006,4 @@ def _record_failed_run(
         )
     except Exception:  # noqa: BLE001 — a failed-result assembly error must not shadow the run error
         _LOG.exception("Failed to assemble the failed-run ExperimentResult")
-        return
-    publish_experiment_result(failed_result, run_token=run_token)
+        return None
