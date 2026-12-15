@@ -492,8 +492,9 @@ def test_trainer_oof_finite_folds_collected_normally():
 
 
 def test_finalists_are_compared_on_common_rows():
-    """A finalist with non-finite OOF predictions is penalized by the common
-    row set, not scored on its private subset.
+    """A finalist with non-finite OOF predictions is compared on the common
+    row set (the rows every finalist predicted), not scored on its private
+    subset.
 
     "partial" has the better stored scalar ``rmse_oof`` but NaN on the first
     half and a worse error on the shared rows; the ranking must use the rows

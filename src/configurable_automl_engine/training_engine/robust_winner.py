@@ -126,11 +126,11 @@ def common_row_rmse(
     """Per-candidate RMSE over the common row set (BBC-CV contract).
 
     Every candidate is scored on the SAME rows — the rows with a finite
-    target that EVERY candidate predicted (see ``_common_row_mask``). A
-    candidate with non-finite predictions on a row other candidates predicted
-    is therefore penalized by the shrinking of the common set (its own
-    private, better-covered rows never give it a better score), and when
-    fewer than two common rows remain no candidate gets a value at all.
+    target that EVERY candidate predicted (see ``_common_row_mask``), so a
+    candidate with non-finite predictions on a row another candidate
+    predicted is compared on the shrunken common set (its own better-covered
+    rows never give it a better score), and when fewer than two common rows
+    remain no candidate gets a value at all.
 
     Args:
         names: Candidates to score, in deterministic order.
@@ -182,18 +182,20 @@ def _best_by_rmse_oof(
         # A single valid candidate wins without any comparison: there is no
         # common row set to constrain and no tie to break.
         return names[0]
-    if any(rmse_scores.get(name) is None for name in names):
-        raise TrainingError(
-            "Cannot rank the finalists by RMSE_oof: fewer than 2 common rows "
-            "with finite OOF predictions across the pool."
-        )
+    # Narrow the scores to plain floats here: a ``None`` score means the
+    # common row set has fewer than two rows, so no candidate has a
+    # comparable estimate.
+    values: dict[str, float] = {}
+    for name in names:
+        value = rmse_scores.get(name)
+        if value is None:
+            raise TrainingError(
+                "Cannot rank the finalists by RMSE_oof: fewer than 2 common "
+                "rows with finite OOF predictions across the pool."
+            )
+        values[name] = value
 
-    def _key(name: str) -> float:
-        value = rmse_scores[name]
-        assert value is not None  # checked above
-        return value
-
-    return min(names, key=_key)
+    return min(names, key=lambda name: values[name])
 
 
 def _fallback_sort_key(

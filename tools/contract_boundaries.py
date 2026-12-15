@@ -3474,8 +3474,8 @@ def _binding_nodes(statements: Sequence[ast.stmt], nested: bool) -> Iterator[ast
             yield node
             continue
         if not nested and isinstance(node, _COMPOUND_STATEMENTS):
-            for field, value in ast.iter_fields(node):
-                if field in _COMPOUND_BODY_FIELDS:
+            for field_name, value in ast.iter_fields(node):
+                if field_name in _COMPOUND_BODY_FIELDS:
                     continue
                 if isinstance(value, list):
                     stack.extend(

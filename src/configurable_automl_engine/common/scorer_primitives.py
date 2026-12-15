@@ -5,7 +5,7 @@ preconfigured scorer registry are consumed by both ``common.metrics`` (the
 metric registry and direction helpers) and ``common.bbc_cv`` (the
 bootstrap bias-corrected CV estimate). Keeping them in a module of their own
 makes the dependency one-directional: both consumers import the primitives,
-and ``common.bbc_cv`` no longer imports the private names of
+and ``common.bbc_cv`` imports the primitives instead of the private names of
 ``common.metrics``.
 """
 
@@ -79,9 +79,9 @@ def resolve_expected_valid_mask(yt: Array, yp: Array, expected: BoolArray) -> Bo
 
     The mask is mandatory: it is always supplied by the caller from the split
     design (which rows the validation strategy required the model to
-    predict), never derived from the prediction values. The former
-    no-mask mode (drop every non-finite pair) is removed so that a
-    partially-predicting model can no longer be scored on a private subset.
+    predict), never derived from the prediction values, so a
+    partially-predicting model is scored on the same rows as every other
+    model rather than on a private subset of the rows it happened to predict.
 
     Args:
         yt: The true values as a float array.

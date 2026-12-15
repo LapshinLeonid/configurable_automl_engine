@@ -50,6 +50,7 @@ from configurable_automl_engine.training_engine.state import (
     PhaseResult,
 )
 from configurable_automl_engine.training_engine.robust_winner import (
+    _best_by_rmse_oof,
     _circuit_rank,
     _severity_signature,
     common_row_rmse,
@@ -480,6 +481,37 @@ def test_common_row_rmse_misaligned_oof_vector_yields_no_scores():
     scores, n_common = common_row_rmse(["a", "b"], cands, y)
     assert scores == {"a": None, "b": None}
     assert n_common == 0
+
+
+def test_common_row_rmse_compares_on_shared_rows_and_reports_the_count():
+    """Candidates are scored on the rows EVERY candidate predicted finitely.
+
+    The common set here is a strict subset of ``partial``'s own finite rows,
+    and the two scorings disagree: on the common rows ``partial`` wins, while
+    scoring each candidate on its OWN finite rows would pick ``other``. The
+    assertion on the winner therefore pins the common-row comparison (an
+    own-rows selection fails it) in addition to the returned common-row
+    count.
+    """
+    y = np.array([0.0, 0.0, 0.0, 0.0])
+    partial = np.array([0.0, 0.0, 5.0, np.nan])  # finite on rows {0, 1, 2}
+    other = np.array([0.3, 0.3, np.nan, 0.3])  # finite on rows {0, 1, 3}
+    cands = {
+        "partial": _candidate(
+            "partial", cv_score=-0.08, rmse_oof=0.1, y_oof=partial
+        ),
+        "other": _candidate("other", cv_score=-0.09, rmse_oof=0.2, y_oof=other),
+    }
+    scores, n_common = common_row_rmse(["partial", "other"], cands, y)
+    # Both candidates are finite only at rows 0 and 1.
+    assert n_common == 2
+    assert scores["partial"] == pytest.approx(0.0)
+    assert scores["other"] == pytest.approx(0.3)
+    # On its own finite rows ``partial`` carries the extra 5.0 error and
+    # becomes worse than ``other`` — an own-rows ranking would pick ``other``.
+    own_partial_rmse = float(np.sqrt(np.mean((partial[:3] - y[:3]) ** 2)))
+    assert own_partial_rmse > scores["other"]
+    assert _best_by_rmse_oof(["partial", "other"], scores) == "partial"
 
 
 def test_audit_pool_rejects_candidate_without_valid_oof():

@@ -125,8 +125,8 @@ source artifact before copying it into a bundle (a damaged source raises
 `pickle.load/loads/dump/dumps` or `joblib.load/dump`; a static test
 (`tests/test_artifact_container.py`) enforces this. Old artifacts without the
 container signature (including raw pickles) are refused with a "save the
-model again" error: compatibility with the previous two-file (payload +
-`<name>.sha256` sidecar) format is intentionally not preserved.
+model again" error: the container is the only accepted on-disk format, so a
+payload paired with a `<name>.sha256` sidecar is not a loadable artifact.
 
 ## Artifact trust model
 

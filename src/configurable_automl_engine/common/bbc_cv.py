@@ -10,10 +10,10 @@ primitives themselves live in ``common.scorer_primitives``, so this module and
 ``common.metrics`` both depend on them instead of on each other.
 
 All configurations are compared on the SAME set of rows — the rows every
-configuration predicted on top of the finite-target rows (a configuration
+configuration predicted on top of the finite-target rows. A configuration
 with non-finite predictions on a row other configurations predicted is
-penalized by its shrinking usable row subset, instead of being scored on a
-private row subset).
+compared on the shrunken common row set, never scored on its own private row
+subset.
 """
 
 from __future__ import annotations
@@ -210,10 +210,10 @@ def bbc_cv_score(
     # The comparison must run on a COMMON set of rows for all configurations:
     # the rows with a finite target that EVERY configuration predicted. A
     # configuration with non-finite predictions on a row other
-    # configurations predicted is thereby penalized — its usable row subset
-    # shrinks (down to the "fewer than 2 usable rows" failure) — instead of
-    # being scored on a private row subset (per-configuration masking would
-    # let models with different coverage be compared on different rows).
+    # configurations predicted shrinks the common set for everyone (down to
+    # the "fewer than 2 usable rows" failure) instead of being scored on a
+    # private row subset (per-configuration masking would let models with
+    # different coverage be compared on different rows).
     rows = np.isfinite(y) & np.isfinite(preds).all(axis=1)
     y = y[rows]
     preds = preds[rows]

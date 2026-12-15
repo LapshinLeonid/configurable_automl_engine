@@ -339,6 +339,14 @@ def test_truncated_header_rejected(tmp_path: Path) -> None:
         read_container_header(path)
 
 
+def test_missing_header_length_rejected(tmp_path: Path) -> None:
+    """A container truncated before the header length is rejected."""
+    path = tmp_path / "artifact.pkl"
+    path.write_bytes(SIGNATURE + b"\x00")
+    with pytest.raises(ArtifactContainerError, match="header length is missing"):
+        read_container_header(path)
+
+
 def test_missing_required_header_field_rejected(tmp_path: Path) -> None:
     """A header without a required field is rejected."""
     path = tmp_path / "artifact.pkl"

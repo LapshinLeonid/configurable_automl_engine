@@ -22,7 +22,7 @@ tb  # Context-manager __exit__ protocol: required traceback argument.
 model_config  # Pydantic BaseModel reserved configuration attribute.
 _.__setstate__  # Pickle protocol hook for backward-compatible state restore.
 _.__getstate__  # Pickle protocol hook for backward-compatible state capture.
-__getattr__  # Module-level deprecation alias hook (PEP 562).
+__getattr__  # Module-level lazy export of ``optimize`` (PEP 562).
 _.put_nowait  # _QueueLike protocol surface of a multiprocessing queue.
 _.allow_nan  # sklearn estimator tags protocol: input_tags.allow_nan flag.
 

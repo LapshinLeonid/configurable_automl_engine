@@ -70,12 +70,12 @@ Concretely:
 
 When several model configurations are compared, every configuration should be
 scored on the **same set of rows** — the rows *every* configuration predicted.
-A configuration must never be scored on its own private row subset, and a
-configuration with non-finite predictions must be penalized by the shrinking
-of the common usable row subset (down to an explicit error when fewer than two
-usable rows remain), not by being quietly re-scored on what it did manage to
-predict. If a row is dropped for one configuration it is dropped for all of
-them.
+A configuration must never be scored on its own private row subset: a
+configuration with non-finite predictions shrinks the common usable row subset
+for every configuration (down to an explicit error when fewer than two usable
+rows remain) and is then compared on that shrunken set, not quietly re-scored
+on what it did manage to predict. If a row is dropped for one configuration it
+is dropped for all of them.
 
 **Current state:** BBC-CV (`common/bbc_cv.py`) is the comparison path that
 implements this contract today.
@@ -99,10 +99,10 @@ finalist ranking in `training_engine/robust_winner.py`
 (`common_row_rmse` / `_best_by_rmse_oof`) scores every finalist on the
 **common row set** — the rows with a finite target that every finalist
 predicted (the same contract as BBC-CV). A finalist with non-finite OOF
-predictions on a row another finalist predicted is penalized by the
-shrinking of the common set (its own private, better-covered rows never give
-it a better score), and fewer than two common rows is an explicit
-`ValueError` instead of a silently private estimate. The split-design mask
+predictions on a row another finalist predicted is compared on the shrunken
+common set (its own better-covered rows never give it a better score), and
+fewer than two common rows is an explicit `TrainingError` instead of a
+silently private estimate. The split-design mask
 is recorded in `trainer_scoring.py` (`_collect_fold_oof` marks every
 validation row of the fold as `expected` before the prediction-finiteness
 check) and threaded to `oof_rmse`/`pooled_scorer_value`, so a non-finite
@@ -268,8 +268,9 @@ the existing suites (`tests/test_non_finite_predictions.py`,
    different failure mode).
 4. **Common-row comparison.** Give one configuration non-finite predictions
    on rows other configurations predict finitely; assert the comparison
-   penalizes it (shrinking common row set, error below the others) and does
-   not score it on a private subset.
+   runs on the shrunken common row set (so the partially-predicting
+   configuration is compared on the same rows as the others, not scored on a
+   private subset) and raises when fewer than two common rows remain.
 5. **Each monitor pins its own invariant class.** The Sanity Gate benchmark
    (`benchmarks/run_sanity_gate_benchmark.py`, a mandatory CI step) monitors
    model **degeneracy** — flat/constant predictions, dead features, overfit,
