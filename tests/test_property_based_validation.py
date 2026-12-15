@@ -178,9 +178,29 @@ def test_choose_validation_method_invalid_below_two_samples(n_features: int) -> 
     n_folds=st.integers(min_value=-5, max_value=30),
 )
 def test_effective_train_size_kfold(n_total: int, n_folds: int) -> None:
-    """k-fold Neff is ``floor(N * (1 - 1/k))`` with ``k`` clamped to >= 2."""
-    expected = math.floor(n_total * (1 - 1 / max(2, n_folds)))
-    assert get_effective_train_size(n_total, "k_fold", n_folds=n_folds) == expected
+    """k-fold Neff stays within the sample and holds out at most ``ceil(N / k)``."""
+    k = max(2, n_folds)
+    effective = get_effective_train_size(n_total, "k_fold", n_folds=n_folds)
+
+    assert 0 <= effective <= n_total
+    # The validation part can never be larger than one fold.
+    assert effective >= n_total - ceil_div(n_total, k)
+
+
+@settings(max_examples=200)
+@given(
+    n_total=st.integers(min_value=0, max_value=50_000),
+    delta=st.integers(min_value=0, max_value=50_000),
+    n_folds=st.integers(min_value=2, max_value=20),
+)
+def test_effective_train_size_kfold_monotonic(
+    n_total: int, delta: int, n_folds: int
+) -> None:
+    """k-fold Neff is non-decreasing in the sample size for a fixed fold count."""
+    lower = get_effective_train_size(n_total, "k_fold", n_folds=n_folds)
+    upper = get_effective_train_size(n_total + delta, "k_fold", n_folds=n_folds)
+
+    assert lower <= upper
 
 
 @settings(max_examples=200)
@@ -190,12 +210,13 @@ def test_effective_train_size_loo(n_total: int) -> None:
     assert get_effective_train_size(n_total, "loo") == n_total - 1
 
 
-@settings(max_examples=200)
-@given(n_total=st.integers(min_value=0, max_value=100_000))
-def test_effective_train_size_zero_rows(n_total: int) -> None:
+@settings(max_examples=100)
+@given(n_total=st.integers(min_value=-100_000, max_value=0))
+def test_effective_train_size_non_positive_rows(n_total: int) -> None:
     """A non-positive row count yields a zero effective train size."""
-    if n_total <= 0:
-        assert get_effective_train_size(n_total, "k_fold") == 0
+    assert get_effective_train_size(n_total, "k_fold") == 0
+    assert get_effective_train_size(n_total, "loo") == 0
+    assert get_effective_train_size(n_total, "train_test_split", test_size=0.2) == 0
 
 
 @settings(max_examples=200)

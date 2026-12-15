@@ -17,7 +17,7 @@ user-facing value. The invariants that must hold for any metric name:
 from __future__ import annotations
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from configurable_automl_engine.common.metrics import (
@@ -133,15 +133,15 @@ def test_to_sklearn_name_preserves_non_alias_names(name: str) -> None:
 @given(name=st.text(min_size=1))
 def test_unknown_metric_is_rejected(name: str) -> None:
     """An unknown metric name raises ``ValueError`` from every lookup helper."""
-    if name.lower() in _REGISTRY_METRICS:
-        return
+    assume(name.lower() not in _REGISTRY_METRICS)
     try:
         is_error_metric(name)
     except ValueError:
         pass
     else:
-        # A name that resolves to a real sklearn scorer is not "unknown".
-        pytest.skip(f"{name!r} resolves to a real sklearn scorer")
+        # A name that resolves to a real sklearn scorer is not "unknown":
+        # discard this example instead of skipping the whole test.
+        assume(False)
 
     with pytest.raises(ValueError):
         is_greater_better(name)
