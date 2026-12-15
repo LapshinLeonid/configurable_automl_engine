@@ -17,6 +17,8 @@ from configurable_automl_engine.training_engine.parallel_supervisor import (
 )
 from configurable_automl_engine.training_engine.parallel_transport import TaskPayload
 
+pytestmark = pytest.mark.platform_sensitive
+
 
 def _double(x: int) -> int:
     return 2 * x

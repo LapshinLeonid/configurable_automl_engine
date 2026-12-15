@@ -31,9 +31,13 @@ from configurable_automl_engine.training_engine.thread_pool import (
 
 from . import parallel_tasks as tasks
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="the timing budgets assume POSIX process start"
-)
+pytestmark = [
+    pytest.mark.platform_sensitive,
+    pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="the timing budgets assume POSIX process start",
+    ),
+]
 
 #: The name through which the processes path creates its executor.
 POOL_FACTORY_TARGET = f"{parallel_executor.__name__}.ProcessPoolExecutor"

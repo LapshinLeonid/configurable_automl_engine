@@ -42,6 +42,8 @@ from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.training_engine.component import train_best_model
 from tests.trainer_factory import make_trainer
 
+pytestmark = pytest.mark.platform_sensitive
+
 PACKAGE = "configurable_automl_engine"
 
 

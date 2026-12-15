@@ -97,6 +97,8 @@ from configurable_automl_engine.experiment.result import (
     ExperimentResult,
 )
 
+pytestmark = pytest.mark.platform_sensitive
+
 # ────────────────────────── helpers ────────────────────────── #
 
 RUN_ID = uuid.UUID("12345678-1234-5678-1234-567812345678")

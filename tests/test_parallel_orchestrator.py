@@ -26,10 +26,13 @@ from configurable_automl_engine.training_engine.config_runtime import (
 )
 from configurable_automl_engine.training_engine.state import PhaseResult
 
-pytestmark = pytest.mark.skipif(
-    "fork" not in multiprocessing.get_all_start_methods(),
-    reason="parent-process patches reach the workers only with fork",
-)
+pytestmark = [
+    pytest.mark.platform_sensitive,
+    pytest.mark.skipif(
+        "fork" not in multiprocessing.get_all_start_methods(),
+        reason="parent-process patches reach the workers only with fork",
+    ),
+]
 
 _HPO = "configurable_automl_engine.training_engine.hpo_phases._run_hpo"
 _SAVE = "configurable_automl_engine.training_engine.artifact._fit_and_save"

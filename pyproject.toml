@@ -291,8 +291,15 @@ ancestors = ["configurable_automl_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# An unregistered marker is a hard error: a typo in ``-m`` or in a
+# ``pytest.mark`` decorator would otherwise silently select the wrong tests
+# (or none) instead of failing the run.
+addopts = ["--strict-markers"]
 markers = [
     "mutation: behaviour-oriented tests that also drive the mutation suite (mutmut).",
+    """platform_sensitive: tests that exercise behaviour which differs across operating systems (process start methods, shared memory, file locking, path handling, logging/rotation, artifact containers and export).""",
+    """linux_only: tests that require Linux-only facilities (the /dev/shm tmpfs, the benchmark gates, or the network tests enabled by AUTOML_RUN_NETWORK_TESTS); excluded from the Windows/macOS release runs.""",
+    "slow: long-running tests, reserved for future long-running test selection.",
 ]
 filterwarnings = [
     # Model fields accessed via __fields__ / model_fields on an instance are deprecated:

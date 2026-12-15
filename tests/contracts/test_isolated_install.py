@@ -55,6 +55,7 @@ def contract_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     not NETWORK_TESTS_ENABLED,
     reason="set AUTOML_RUN_NETWORK_TESTS=1 to run wheel-building tests",
 )
+@pytest.mark.linux_only
 def test_wheel_package_data_and_metadata(contract_wheel: Path) -> None:
     with zipfile.ZipFile(contract_wheel) as archive:
         names = set(archive.namelist())
@@ -89,6 +90,7 @@ def test_wheel_package_data_and_metadata(contract_wheel: Path) -> None:
     not NETWORK_TESTS_ENABLED,
     reason="set AUTOML_RUN_NETWORK_TESTS=1 to run clean-venv tests",
 )
+@pytest.mark.linux_only
 def test_contract_is_usable_in_a_clean_venv(
     contract_wheel: Path, tmp_path: Path
 ) -> None:

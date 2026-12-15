@@ -19,6 +19,8 @@ from configurable_automl_engine.training_engine.thread_pool import (
 
 from . import parallel_tasks as tasks
 
+pytestmark = pytest.mark.platform_sensitive
+
 
 class _Collect(logging.Handler):
     def __init__(self, level: int = logging.NOTSET) -> None:

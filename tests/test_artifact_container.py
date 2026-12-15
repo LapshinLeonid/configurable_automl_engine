@@ -45,6 +45,8 @@ from configurable_automl_engine.trainer import ModelTrainer
 from configurable_automl_engine.trainer_state import ARTIFACT_FORMAT_VERSION
 from tests.trainer_factory import make_trainer
 
+pytestmark = pytest.mark.platform_sensitive
+
 _CONTAINER_LOGGER = "configurable_automl_engine.common.artifact_container"
 
 

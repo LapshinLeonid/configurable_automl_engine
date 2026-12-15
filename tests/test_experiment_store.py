@@ -40,6 +40,8 @@ from configurable_automl_engine.experiment import (
     RunSummary,
 )
 
+pytestmark = pytest.mark.platform_sensitive
+
 UTC = dt.UTC
 
 

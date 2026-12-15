@@ -1036,17 +1036,6 @@ def test_github_ci_requires_engine_integration(
     assert "smoke_engine_install.py" in messages(guard.check_github_ci(text))
 
 
-def python_matrix_job(document: dict[str, object]) -> dict[str, object]:
-    """Return the CI job that runs the supported-interpreter matrix."""
-    for job in document["jobs"].values():  # type: ignore[union-attr]
-        strategy = job.get("strategy", {})
-        matrix = strategy.get("matrix", {})
-        versions = matrix.get("python-version")
-        if versions == ["3.11", "3.12", "3.13", "3.14"]:
-            return job
-    raise AssertionError("CI has no supported-interpreter matrix job")
-
-
 def test_github_ci_python_matrix_is_wired(
     guard: ModuleType, github_ci_text: str
 ) -> None:
@@ -1100,16 +1089,79 @@ def test_github_ci_matrix_runs_the_full_suite_for_a_release(
     guard: ModuleType, github_ci_text: str
 ) -> None:
     document = load_document(github_ci_text)
-    job = python_matrix_job(document)
-    steps = job["steps"]  # type: ignore[index]
     step = next(
         step
-        for step in steps
+        for job in document["jobs"].values()  # type: ignore[union-attr]
+        for step in job.get("steps", [])  # type: ignore[union-attr]
         if step.get("name") == "Run the full test suite for a release"
     )
     step["run"] = "pytest tests/test_models.py"
     text = dump_document(document)
     assert "full pytest suite" in messages(guard.check_github_ci_python_versions(text))
+
+
+def release_job(document: dict[str, object]) -> dict[str, object]:
+    """Return the tag-only release job from a parsed CI workflow."""
+    for job in document["jobs"].values():  # type: ignore[union-attr]
+        if "github.ref_type == 'tag'" in str(job.get("if", "")):
+            return job  # type: ignore[return-value]
+    raise AssertionError("CI has no release-tag job")
+
+
+def test_github_ci_release_job_is_required(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    document = load_document(github_ci_text)
+    document["jobs"].pop("release")  # type: ignore[union-attr]
+    text = dump_document(document)
+    assert "no full test suite for a release tag" in messages(
+        guard.check_github_ci_python_versions(text)
+    )
+
+
+def test_github_ci_release_job_excludes_the_linux_only_tests(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    document = load_document(github_ci_text)
+    job = release_job(document)
+    for step in job["steps"]:  # type: ignore[index]
+        if "not linux_only" in str(step.get("run", "")):
+            step["run"] = "pytest"
+    text = dump_document(document)
+    assert "not linux_only" in messages(guard.check_github_ci_python_versions(text))
+
+
+def test_github_ci_release_job_keeps_running_all_platforms(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    document = load_document(github_ci_text)
+    release_job(document)["strategy"]["fail-fast"] = True  # type: ignore[index]
+    text = dump_document(document)
+    assert "fail-fast: false" in messages(guard.check_github_ci_python_versions(text))
+
+
+def test_github_ci_release_job_is_time_bounded(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    document = load_document(github_ci_text)
+    release_job(document).pop("timeout-minutes")  # type: ignore[union-attr]
+    text = dump_document(document)
+    assert "timeout-minutes" in messages(guard.check_github_ci_python_versions(text))
+
+
+def test_github_ci_release_job_enables_the_network_tests(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    document = load_document(github_ci_text)
+    job = release_job(document)
+    for step in job["steps"]:  # type: ignore[index]
+        env = step.get("env")
+        if isinstance(env, dict):
+            env.pop("AUTOML_RUN_NETWORK_TESTS", None)
+    text = dump_document(document)
+    assert "AUTOML_RUN_NETWORK_TESTS" in messages(
+        guard.check_github_ci_python_versions(text)
+    )
 
 
 def test_github_workflows_use_the_current_setup_python_action() -> None:

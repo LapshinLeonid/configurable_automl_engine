@@ -210,9 +210,10 @@ jobs:
 
   # The published package declares Python 3.11-3.14. Every push and pull
   # request runs the fast subset on each supported interpreter on Linux,
-  # Windows and macOS; a release tag runs the full suite on the Linux
-  # interpreters before the release can publish.
+  # Windows and macOS; a release tag runs the full suite in the ``release``
+  # job before the release can publish.
   versions:
+    if: github.ref_type != 'tag'
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }} tests
     runs-on: ${{ matrix.os }}
     strategy:
@@ -237,40 +238,25 @@ jobs:
         run: brew install libomp
 
       - name: Install dependencies
-        # On a release tag the fast subset is skipped and the full suite runs
-        # only on Linux, so the Windows/macOS entries would only install
-        # dependencies and could block the release without adding coverage.
-        if: github.ref_type != 'tag' || runner.os == 'Linux'
         run: |
           python -m pip install --upgrade pip
           pip install -e configurable-automl-contracts
           pip install -e ".[all,test]"
 
-      # Import contracts, static structure checks and model construction are
-      # cheap and fail fast when an interpreter is not supported.
+      # Platform-sensitive behaviour (process start methods, shared memory,
+      # file locking, path handling, logging/rotation, artifact containers and
+      # export) is selected by the ``platform_sensitive`` marker instead of a
+      # hand-picked file list, so a new platform-dependent test in any file is
+      # picked up automatically. The cheap import-layer, structure, model and
+      # contract-compatibility checks are added on top; they fail fast when an
+      # interpreter is not supported.
       - name: Run the fast test subset
         if: github.ref_type != 'tag'
         env:
           PYTHONPATH: .
-        run: >-
-          pytest
-          tests/test_import_layers.py
-          tests/test_import_side_effects.py
-          tests/test_module_structure.py
-          tests/test_models.py
-          tests/test_artifact_container.py
-          tests/test_export.py
-          tests/engine/test_contract_compatibility.py
-
-      - name: Run the full test suite for a release
-        # The full suite stays on Linux: it covers the benchmark gates and
-        # Linux-only facilities, while the fast subset above already runs on
-        # every declared platform.
-        if: github.ref_type == 'tag' && runner.os == 'Linux'
-        env:
-          PYTHONPATH: .
-          AUTOML_RUN_NETWORK_TESTS: "1"
-        run: pytest
+        run: |
+          pytest -m platform_sensitive
+          pytest tests/test_import_layers.py tests/test_import_side_effects.py tests/test_module_structure.py tests/test_models.py tests/engine/test_contract_compatibility.py
 
   # The declared lower bounds are a supported range, not documentation:
   # installing with `--resolution lowest-direct` pins every direct dependency
@@ -375,22 +361,86 @@ jobs:
             --engine-wheel dist/engine/*.whl \
             --engine-sdist dist/engine/*.tar.gz
 
-  # The process-pool machinery depends on the interpreter: Python 3.14
-  # changed the default POSIX start method and added the public
-  # ProcessPoolExecutor.terminate_workers() / kill_workers(). The parallel
-  # and safety-net tests run on the oldest and the newest supported version.
-  # They also run on Windows and macOS: the process start methods differ
-  # there (spawn only on Windows; spawn/forkserver on macOS) and the Linux
-  # /dev/shm tmpfs is absent, so the transport and cleanup paths that the
-  # Linux fork-based runs cannot reach are covered.
-  parallel:
-    name: Parallel tests (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+  # Platform-sensitive behaviour is selected by the ``platform_sensitive``
+  # marker (process start methods, shared memory, file locking, path handling,
+  # logging/rotation, artifact containers and export) instead of a hand-picked
+  # file list, so a new platform-dependent test is picked up automatically.
+  # The process-pool machinery depends on the interpreter: Python 3.14 changed
+  # the default POSIX start method and added the public
+  # ProcessPoolExecutor.terminate_workers() / kill_workers(). The job therefore
+  # runs on the oldest and the newest supported version of every OS on push and
+  # pull request. The release-tag full suite (Windows/macOS with the Linux-only
+  # tests excluded, Linux including them) runs in the ``release`` job.
+  platform:
+    if: github.ref_type != 'tag'
+    name: Platform-sensitive tests (Python ${{ matrix.python-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: ["ubuntu-latest", "windows-latest", "macos-latest"]
         python-version: ["3.11", "3.14"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # The XGBoost wheel links against libomp at runtime on macOS. Without
+      # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
+      # ``XGBoostError`` during test collection, before any test can run.
+      - name: Install OpenMP runtime for XGBoost (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+
+      # The Windows and macOS entries install on a release tag too: they run
+      # the full (Linux-only tests excluded) suite there.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e configurable-automl-contracts
+          pip install -e ".[all,test]"
+
+      - name: Run the platform-sensitive tests
+        env:
+          PYTHONPATH: .
+        run: pytest -m platform_sensitive
+
+  # On a release tag the full suite runs on every declared platform: ubuntu ×
+  # 3.11–3.14 and windows/macos × 3.11/3.14. Linux runs the whole suite
+  # (including the ``linux_only`` tests and the network tests enabled by
+  # ``AUTOML_RUN_NETWORK_TESTS``); Windows and macOS run the full suite with the
+  # ``linux_only`` tests excluded. A platform failure blocks the release on
+  # purpose.
+  release:
+    if: github.ref_type == 'tag'
+    name: Release full suite (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: "ubuntu-latest"
+            python-version: "3.11"
+          - os: "ubuntu-latest"
+            python-version: "3.12"
+          - os: "ubuntu-latest"
+            python-version: "3.13"
+          - os: "ubuntu-latest"
+            python-version: "3.14"
+          - os: "windows-latest"
+            python-version: "3.11"
+          - os: "windows-latest"
+            python-version: "3.14"
+          - os: "macos-latest"
+            python-version: "3.11"
+          - os: "macos-latest"
+            python-version: "3.14"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -413,15 +463,15 @@ jobs:
           pip install -e configurable-automl-contracts
           pip install -e ".[all,test]"
 
-      - name: Run the parallel and safety-net tests
+      - name: Run the full test suite for a release
+        if: runner.os == 'Linux'
         env:
           PYTHONPATH: .
-        run: >-
-          pytest
-          tests/test_parallel.py
-          tests/test_parallel_behavior.py
-          tests/test_parallel_deadlines.py
-          tests/test_parallel_logging.py
-          tests/test_parallel_orchestrator.py
-          tests/test_parallel_supervisor.py
-          tests/test_refactor_safety_net.py
+          AUTOML_RUN_NETWORK_TESTS: "1"
+        run: pytest
+
+      - name: Run the full test suite without the Linux-only tests
+        if: runner.os != 'Linux'
+        env:
+          PYTHONPATH: .
+        run: pytest -m "not linux_only"

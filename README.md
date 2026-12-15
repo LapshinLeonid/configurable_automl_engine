@@ -320,6 +320,43 @@ python scripts/run_mutation_tests.py --max-children 8
 Import layers are enforced by import-linter contracts (see
 [architecture.md](https://github.com/LapshinLeonid/configurable_automl_engine/blob/v0.6.0/architecture.md)).
 
+### Test markers and platform checks
+
+`pytest` runs with `--strict-markers`, so a marker typo fails the run instead
+of silently selecting the wrong tests. Besides the built-in markers and the
+`mutation` marker described above, the suite uses:
+
+* `platform_sensitive` — tests that exercise behaviour which differs across
+  operating systems (process start methods, shared memory, file locking, path
+  handling, logging/rotation, artifact containers and export). CI selects them
+  with `pytest -m platform_sensitive` instead of a hand-picked file list, so a
+  new platform-dependent test in any file is picked up automatically.
+* `linux_only` — tests that require Linux-only facilities (the `/dev/shm`
+  tmpfs, the benchmark gates, or the network tests enabled by
+  `AUTOML_RUN_NETWORK_TESTS`). They are excluded from the Windows/macOS
+  release runs with `pytest -m "not linux_only"`.
+* `slow` — long-running tests, reserved for future long-running test
+  selection (`pytest -m slow`).
+
+The platform-sensitive selection and the release checks are wired as follows:
+
+1. Every push and pull request runs the `platform_sensitive` subset and the
+   cheap import-layer/structure/model/contract-compatibility checks on every
+   declared OS and interpreter (the `versions` and `platform` CI jobs).
+2. A release tag runs the full suite on Linux (including the `linux_only`
+   tests and the network tests) and the full suite with `linux_only` excluded
+   on Windows and macOS.
+3. The manual **Platform measurement** workflow
+   (`.github/workflows/platform-measurement.yaml`, run from the Actions tab)
+   runs the full suite on the combinations the push/pull-request matrix does
+   not cover (ubuntu 3.12/3.13, windows/macos 3.11/3.14). Use it to classify
+   and fix or mark a platform failure before the release-tag job is trusted;
+   it is manual only, with no scheduled tier.
+4. `scripts/check_release_configuration.py` and `tools/contract_boundaries.py`
+   read `.github/workflows/CI.yaml` and `.sourcecraft/ci.yaml` and fail when the
+   release wiring drifts; they run in the `contracts` job and in
+   `pytest tests/contracts`.
+
 If you contribute, please ensure your code:
 
 * At least 90% covered by tests (`fail_under = 90`).

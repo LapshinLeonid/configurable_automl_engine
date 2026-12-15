@@ -11,6 +11,8 @@ import pytest
 import configurable_automl_engine.training_engine
 from configurable_automl_engine.common.log_setup import get_logger, setup_logging
 
+pytestmark = pytest.mark.platform_sensitive
+
 
 @pytest.fixture
 def clean_logger():

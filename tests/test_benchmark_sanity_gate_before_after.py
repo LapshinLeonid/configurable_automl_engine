@@ -23,6 +23,8 @@ Runtime is bounded (CI): n_trials=1, N ≤ 300, 6 datasets.
 
 from __future__ import annotations
 
+import pytest
+
 from benchmarks.sanity_gate_benchmark import (
     ALL_CASES,
     DEGENERATE_CASES,
@@ -32,6 +34,8 @@ from benchmarks.sanity_gate_benchmark import (
     render_table,
     run_case,
 )
+
+pytestmark = pytest.mark.linux_only
 
 
 # ──────────────────────────────────────────────────────────────────────────────

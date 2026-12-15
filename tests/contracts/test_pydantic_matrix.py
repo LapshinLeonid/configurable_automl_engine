@@ -24,10 +24,13 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 SCHEMA = CONTRACT_SRC / "automl_contracts" / "schemas" / "config.schema.json"
 GENERATOR = REPO_ROOT / "configurable-automl-contracts" / "scripts" / "generate_schema.py"
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("AUTOML_RUN_NETWORK_TESTS") != "1",
-    reason="set AUTOML_RUN_NETWORK_TESTS=1 to install Pydantic versions",
-)
+pytestmark = [
+    pytest.mark.linux_only,
+    pytest.mark.skipif(
+        os.environ.get("AUTOML_RUN_NETWORK_TESTS") != "1",
+        reason="set AUTOML_RUN_NETWORK_TESTS=1 to install Pydantic versions",
+    ),
+]
 
 
 def install_pydantic(target: Path, requirement: str) -> None:

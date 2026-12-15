@@ -55,6 +55,8 @@ from configurable_automl_engine.training_engine.parallel_worker import (
     _worker_proxy,
 )
 
+pytestmark = pytest.mark.platform_sensitive
+
 MODULE_PATH = "configurable_automl_engine.training_engine.thread_pool"
 TRANSPORT_PATH = "configurable_automl_engine.training_engine.parallel_transport"
 WORKER_PATH = "configurable_automl_engine.training_engine.parallel_worker"
@@ -1438,6 +1440,7 @@ def test_shared_dataframe_creation_failure_cleans_segment():
     mock_shm.return_value.unlink.assert_called_once()
 
 
+@pytest.mark.linux_only
 def test_run_parallel_mixed_dtypes_under_forkserver():
     """int + float + bool X must not crash workers under forkserver.
 
@@ -1963,6 +1966,7 @@ def test_run_parallel_typical_numeric_dataset_uses_shm(monkeypatch):
     assert saved == []  # no parquet write: the frame rode through SHM
 
 
+@pytest.mark.linux_only
 def test_run_parallel_value_safe_int64_float64_under_forkserver():
     """int64 + float64 with values ≤ 2**53 survives forkserver/spawn SHM.
 
@@ -2052,6 +2056,7 @@ if __name__ == "__main__":
         assert "OK" in proc.stdout
 
 
+@pytest.mark.linux_only
 def test_run_parallel_extension_int64_float64_under_forkserver():
     """Int64 + float64 (nullable extension dtype) never enters SHM.
 
@@ -2402,6 +2407,7 @@ def test_disk_persistence_manager_free_parquet_space_no_tmp_dir():
 
 @requires_statvfs
 @requires_dev_shm
+@pytest.mark.linux_only
 def test_disk_persistence_manager_free_parquet_space_dev_shm(monkeypatch):
     """free_parquet_space reads os.statvfs on /dev/shm."""
     st = MagicMock()
@@ -2480,6 +2486,7 @@ def test_disk_persistence_manager_full_dev_shm_uses_system_tmp(monkeypatch):
 
 
 @requires_dev_shm
+@pytest.mark.linux_only
 def test_disk_persistence_manager_dev_shm_small_file_stays_on_dev_shm(
     monkeypatch,
 ):

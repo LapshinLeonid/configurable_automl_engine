@@ -3221,22 +3221,89 @@ def _check_python_matrix(jobs: dict[str, Any], path: Path) -> list[Violation]:
                 path, 1, "the fast test subset of the Python version matrix is empty"
             )
         )
-    full = _pytest_step(steps, "==")
-    if full is None:
+    return violations
+
+
+def _release_suite_job(
+    jobs: dict[str, Any],
+) -> tuple[str, dict[str, Any]] | None:
+    """Return the job that runs the full suite for a release tag."""
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        if "github.ref_type == 'tag'" not in str(job.get("if", "")):
+            continue
+        return str(name), job
+    return None
+
+
+def _check_release_suite(jobs: dict[str, Any], path: Path) -> list[Violation]:
+    """Require a release-tag job that runs the full suite on every platform.
+
+    A release tag runs the whole suite (the Linux variant including the
+    ``linux_only`` tests and the network tests) and the suite without the
+    Linux-only tests on Windows and macOS. The job must not stop the other
+    platform entries on the first failure and must be time-bounded.
+    """
+    found = _release_suite_job(jobs)
+    if found is None:
+        return [
+            Violation(
+                path,
+                1,
+                "GitHub CI has no full test suite for a release tag",
+            )
+        ]
+    name, job = found
+    steps = _job_steps(job)
+    runs = [str(step.get("run", "")) for step in steps]
+    violations: list[Violation] = []
+    if not any("not linux_only" in run for run in runs):
         violations.append(
             Violation(
                 path,
                 1,
-                "the Python version matrix has no full test suite for releases",
+                "the release job must exclude the Linux-only tests with "
+                '`-m "not linux_only"`',
             )
         )
-    elif not _runs_full_suite(full):
+    strategy = job.get("strategy")
+    if not isinstance(strategy, dict) or strategy.get("fail-fast") is not False:
         violations.append(
             Violation(
                 path,
                 1,
-                "the release test step of the Python version matrix must run "
-                "the full pytest suite",
+                f"the release job {name!r} must set fail-fast: false",
+            )
+        )
+    if job.get("timeout-minutes") is None:
+        violations.append(
+            Violation(
+                path,
+                1,
+                f"the release job {name!r} must set timeout-minutes",
+            )
+        )
+    # The Linux variant runs the whole suite, including the ``linux_only``
+    # tests and the network tests, and it is the step that pins the release
+    # coverage for the oldest interpreter.
+    network_steps = [
+        step for step in steps if "AUTOML_RUN_NETWORK_TESTS" in str(step.get("env", ""))
+    ]
+    if not network_steps:
+        violations.append(
+            Violation(
+                path,
+                1,
+                "the Linux release step must enable AUTOML_RUN_NETWORK_TESTS",
+            )
+        )
+    elif not any(_runs_full_suite(step) for step in network_steps):
+        violations.append(
+            Violation(
+                path,
+                1,
+                f"the release job {name!r} must run the full pytest suite",
             )
         )
     return violations
@@ -3248,8 +3315,8 @@ def check_github_ci_python_versions(
     """Check the supported-interpreter matrix and the release test scope.
 
     The main job is pinned to the oldest supported interpreter. A matrix job
-    runs the fast test subset on every push and pull request, and a release
-    tag runs the full suite on every supported version.
+    runs the fast test subset on every push and pull request, and a dedicated
+    release job runs the full suite on a release tag.
 
     Args:
         text: Content of ``.github/workflows/CI.yaml``.
@@ -3267,6 +3334,7 @@ def check_github_ci_python_versions(
     return [
         *_check_main_python_version(jobs, path),
         *_check_python_matrix(jobs, path),
+        *_check_release_suite(jobs, path),
     ]
 
 

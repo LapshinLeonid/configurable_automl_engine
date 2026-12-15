@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from benchmarks.oversampling_benchmark import (
     ALL_OVERSAMPLING_CASES,
@@ -23,6 +24,8 @@ from benchmarks.oversampling_benchmark import (
     render_oversampling_table,
     run_oversampling_case,
 )
+
+pytestmark = pytest.mark.linux_only
 
 
 def test_oversampling_benchmark_runs_and_renders(tmp_path: Path):

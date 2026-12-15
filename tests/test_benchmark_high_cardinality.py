@@ -34,6 +34,8 @@ from configurable_automl_engine.preprocessing import (
 from configurable_automl_engine.trainer import ModelTrainer
 from tests.trainer_factory import make_trainer
 
+pytestmark = pytest.mark.linux_only
+
 #: Rows of the performance-test frame. 3000 rows reproduce the original
 #: n×n blow-up (a dense 3000×3001 float64 matrix ≈ 72 MB per fit) while
 #: keeping the test fast enough for CI.

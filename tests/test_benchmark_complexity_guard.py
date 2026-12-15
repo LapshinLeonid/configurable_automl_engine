@@ -37,6 +37,8 @@ from benchmarks.complexity_guard_benchmark import (
     run_case,
 )
 
+pytestmark = pytest.mark.linux_only
+
 
 @pytest.fixture(scope="module")
 def benchmark_results():

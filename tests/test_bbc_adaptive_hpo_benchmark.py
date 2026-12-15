@@ -31,6 +31,8 @@ from benchmarks.bbc_adaptive_hpo_benchmark import (
     summarize_bbc_verdict,
 )
 
+pytestmark = pytest.mark.linux_only
+
 
 def test_regression_xy_shapes_and_reproducibility():
     X1, y1 = _regression_xy(50, 8, 3, 10.0, 0)

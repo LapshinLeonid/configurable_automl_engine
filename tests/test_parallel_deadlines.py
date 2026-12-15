@@ -25,6 +25,8 @@ from configurable_automl_engine.training_engine.parallel_transport import (
     PayloadTransport,
 )
 
+pytestmark = pytest.mark.platform_sensitive
+
 INF = math.inf
 
 
