@@ -15,6 +15,24 @@ from typing import Any
 
 import pytest
 
+# The property-based suite runs under a fixed Hypothesis profile so that the
+# example budget and the per-example deadline are identical locally and in CI
+# (a deadline of ``None`` keeps slow-but-valid folds from flaking). Hypothesis
+# is a test-only dependency: the contracts-only test environment may not have
+# it installed, so the registration is skipped when the import fails.
+try:
+    from hypothesis import HealthCheck, settings as _hypothesis_settings
+except ImportError:  # pragma: no cover - contracts-only environment
+    pass
+else:
+    _hypothesis_settings.register_profile(
+        "automl-ci",
+        max_examples=100,
+        deadline=None,
+        suppress_health_check=[HealthCheck.too_slow],
+    )
+    _hypothesis_settings.load_profile("automl-ci")
+
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 SCOPE_PATH = REPOSITORY_ROOT / "scripts" / "mutation_scope.json"
 
