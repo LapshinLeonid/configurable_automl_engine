@@ -446,6 +446,7 @@ workflows:
                 # The slow refactor safety net runs in its own cube below.
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
                   --ignore-glob='tests/test_[n-z]*.py' tests
 
           - name: run-tests-b
@@ -459,6 +460,7 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
                   --ignore=tests/engine \
                   --ignore-glob='tests/test_[a-m]*.py' \
                   --ignore-glob='tests/test_[s-z]*.py' tests
@@ -474,6 +476,7 @@ workflows:
                 echo "═══════════════════════════════════════════════════════════════"
                 python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
                   --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
                   --ignore=tests/engine \
                   --ignore-glob='tests/test_[a-r]*.py' tests
 
@@ -489,11 +492,28 @@ workflows:
                 python3.11 -m coverage run --parallel-mode -m pytest \
                   tests/test_refactor_safety_net.py
 
+          # Distribution-based quality regression suite. It is separated from
+          # the generic shards (which ignore its file) so its reference
+          # comparison has an independent budget and an isolated failure
+          # signal. It runs the engine over a fixed seed set and compares the
+          # score distributions against the versioned golden file.
+          - name: run-statistical-regression
+            needs: [lint-and-typecheck]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  5a. STATISTICAL REGRESSION (Pytest, reference distributions)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest \
+                  tests/test_statistical_regression.py
+
           # Every test cube records coverage in coverage's parallel mode:
           # each process writes its own data file, so all data files must be
           # merged before the report and the 90% threshold are evaluated.
           - name: coverage-report
-            needs: [run-tests-a, run-tests-b, run-tests-c, run-refactor-safety-net]
+            needs: [run-tests-a, run-tests-b, run-tests-c, run-refactor-safety-net, run-statistical-regression]
             script:
               - |
                 set -e

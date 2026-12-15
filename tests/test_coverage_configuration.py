@@ -81,10 +81,17 @@ def test_sourcecraft_ci_combines_parallel_data_before_reporting() -> None:
         for script in engine_test_cubes.values()
     )
     assert "coverage run --parallel-mode -m pytest" in scripts["run-refactor-safety-net"]
+    assert (
+        "coverage run --parallel-mode -m pytest"
+        in scripts["run-statistical-regression"]
+    )
 
     cubes_by_name = {cube["name"]: cube for cube in cubes}
     report_needs = set(cubes_by_name["coverage-report"]["needs"])
-    assert report_needs == set(engine_test_cubes) | {"run-refactor-safety-net"}
+    assert report_needs == set(engine_test_cubes) | {
+        "run-refactor-safety-net",
+        "run-statistical-regression",
+    }
 
     report = scripts["coverage-report"]
     assert report.index("coverage combine") < report.index("coverage report")
