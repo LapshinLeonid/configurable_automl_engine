@@ -1649,6 +1649,31 @@ The engine performs those checks at its public entry points.
 `MetricFunction` and `ScorerCallable` are structural protocols for static
 typing; they are not runtime registries and are not `runtime_checkable`.
 
+### Exception contracts
+
+The engine raises a small, typed set of exceptions; the type identifies the
+failure domain, so callers can handle a class of failures without parsing the
+message.
+
+| Exception | Raised by | Raised when |
+|---|---|---|
+| `TrainingError` (`automl_contracts.errors`, re-exported by `configurable_automl_engine.trainer`) | `ModelTrainer.fit` / `save` / `load` / `predict`, `load_trainer_artifact`, `check_artifact_format` | A non-numeric, non-finite or constant target; empty data; an `X`/`y` length mismatch; saving or predicting with an untrained model; a missing, corrupted or incompatible artifact (the message says to retrain) |
+| `InvalidPredictionError` (a `TrainingError` and a `ValueError`) | validation scoring | A model returns a non-finite prediction on a row it was required to predict |
+| `ArtifactContainerError` (`common.artifact_container`) | `write_container`, `read_container_header`, `verify_container`, `load_container` | A missing signature, a truncated or malformed header, an unsupported kind or format version, a payload size/digest mismatch, a header over the size limit, a signature mismatch, or a payload that cannot be deserialized |
+| `HyperoptError` (`hpo.types`, re-exported by `configurable_automl_engine.tuner`) | `optimize` | Base class of the hyperparameter-optimisation errors |
+| `InvalidAlgorithmError` (a `HyperoptError`) | `optimize` | An unknown algorithm, or the fatal-failure limit of the circuit breaker is reached |
+| `InvalidDataError` (`hpo.types`, a `HyperoptError`) | `optimize` | `X`/`y` have an unsupported type, a size mismatch, or fail the input-data validation |
+| `HPOHistoryError` (a `HyperoptError`) | `optimize` | Transferred trials are incompatible with the current search space |
+| `ValidationError` / `InvalidDataError` (`validation`) | `iter_splits` | Empty `X`, an `X`/`y` length mismatch, or a critical cross-validator initialization error |
+| `ValueError` | `read_config`, `optimize`, `run_parallel` | A runtime config check fails (missing algorithm dependency, incompatible hyperparameters, a timeout in threads mode); `algo_name` disagrees with `request.algo_name`; an unknown parallel mode or mismatched `args_seq`/`kwargs_seq` |
+| `pydantic.ValidationError` | `read_config`, `Config.model_validate` | A structural configuration error |
+| `yaml.YAMLError` / `FileNotFoundError` | `read_config` | A malformed YAML document / a missing configuration file |
+| `OSError` | `write_container`, `setup_logging` | The artifact or log path cannot be written |
+
+`hpo.types.InvalidDataError` and `validation.InvalidDataError` are distinct
+types (each is the error of its own module). The `hpo.types` exceptions are
+defined in `hpo.types` and re-exported by `configurable_automl_engine.tuner`.
+
 ## JSON Schema without the engine
 
 The canonical schema is package data:
