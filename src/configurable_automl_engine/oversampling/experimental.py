@@ -1,6 +1,6 @@
 """Experimental status of oversampling and its warn-once WARNING.
 
-Holds the ``OVERSAMPLING_EXPERIMENTAL`` flag (driven by the nightly evidence
+Holds the ``OVERSAMPLING_EXPERIMENTAL`` flag (driven by the evidence
 benchmark), the WARNING text and its once-per-(algorithm, multiplier)
 deduplication. Both the sampler and the orchestration read the flag from
 this module, so a test patches it here. The module must not import the other
@@ -10,7 +10,7 @@ oversampling modules.
 import logging
 import threading
 
-#: Experimental status of the oversampling feature, driven by the nightly
+#: Experimental status of the oversampling feature, driven by the
 #: evidence benchmark (``benchmarks/run_oversampling_benchmark.py``).
 #: When any oversampling algorithm lowers the median held-out R² by
 #: more than 0.01 relative to the no-oversampling baseline, the benchmark
@@ -19,7 +19,7 @@ import threading
 #: once per process per (algorithm, multiplier) when the oversampler actually
 #: runs, plus once per ``train_best_model`` call with oversampling enabled.
 #
-#: Current status: the nightly benchmark observed a median held-out R²
+#: Current status: the evidence benchmark observed a median held-out R²
 #: degradation of ADASYN on the count dataset (Δ ≈ +0.019 > 0.01), so the
 #: feature is experimental until the evidence gate passes.
 OVERSAMPLING_EXPERIMENTAL: bool = True
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 #: Text of the experimental-status WARNING (evidence gate).
 EXPERIMENTAL_WARNING_MESSAGE = (
-    "Oversampling is EXPERIMENTAL: the nightly evidence benchmark "
+    "Oversampling is EXPERIMENTAL: the evidence benchmark "
     "observed a median held-out R² degradation exceeding 0.01. "
     "Disable oversampling unless you have verified the effect on "
     "your own data."

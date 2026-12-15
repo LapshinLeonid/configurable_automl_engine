@@ -3,9 +3,9 @@
 
 The mutation scope and the per-module test selection live in
 ``scripts/mutation_scope.json``. Every module listed there is mutated by the
-same event-driven run (``push`` / ``pull_request``); the runner is never
-scheduled and has no separate nightly tier. For each module the gate compares
-the freshly measured kill rate with the rate recorded in
+same event-driven run (``push`` / ``pull_request``); there is no separate
+periodic tier. For each module the gate compares the freshly measured kill
+rate with the rate recorded in
 ``scripts/mutation_baseline.json`` and fails when the module drops by more than
 ``ratchet_pp`` percentage points.
 

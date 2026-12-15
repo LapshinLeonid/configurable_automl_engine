@@ -205,6 +205,13 @@ prohibitive budget at config validation: it sums `n_trials` over the
 `n_folds` for the fold-based strategies (`k_fold`, `auto`), while a hold-out
 repeat counts as one split.
 
+## CI policy
+
+Every check is event-driven: GitHub Actions workflows and SourceCraft pipelines
+run on `push`, `pull_request` and release tags only. There are no scheduled,
+nightly or otherwise periodic runs — cost is regulated by the paths of the
+changed files and by the release tags rather than by a time-based tier.
+
 # Project Structure
 
 ```

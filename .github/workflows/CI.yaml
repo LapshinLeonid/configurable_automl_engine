@@ -129,9 +129,9 @@ jobs:
   # the per-module kill rate is gated against ``scripts/mutation_baseline.json``
   # ("no lower than the baseline minus 2 percentage points"). The tests marked
   # ``mutation`` are deliberately behaviour-oriented: a high survivor rate would
-  # mean the tests repeat the implementation instead of checking it. There is
-  # no scheduled, nightly or otherwise periodic tier; the ``timeout-minutes``
-  # budget is the only schedule-like bound.
+  # mean the tests repeat the implementation instead of checking it. Every
+  # check is event-driven (push, pull_request, release tag); the
+  # ``timeout-minutes`` budget is the only time-based bound.
   mutation:
     name: Mutation tests (scope ratchet, ${{ matrix.group }})
     runs-on: ubuntu-latest

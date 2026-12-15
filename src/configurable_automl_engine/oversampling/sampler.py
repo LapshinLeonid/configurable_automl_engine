@@ -233,7 +233,7 @@ class DataOversampler(BaseSampler):  # type: ignore[misc]
         because the original ADASYN only works with numeric data."""
         multiplier, target_bins, algo_local = self._validated_params()
 
-        # Evidence gate: when the nightly benchmark has shown that
+        # Evidence gate: when the evidence benchmark has shown that
         # oversampling degrades the held-out R² beyond the threshold, the
         # feature is experimental — warn (once per configuration) when the
         # oversampler actually generates rows (multiplier > 1, or balancing

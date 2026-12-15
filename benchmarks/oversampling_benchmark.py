@@ -1,4 +1,4 @@
-"""Nightly evidence benchmark for the regression oversampling feature.
+"""Local evidence benchmark for the regression oversampling feature.
 
 The benchmark compares two engine pipeline variants on the same datasets:
 
@@ -9,12 +9,16 @@ The benchmark compares two engine pipeline variants on the same datasets:
 The evidence gate: if oversampling LOWERS the median held-out R² by more
 than ``0.01`` compared to the no-oversampling baseline, the feature must be
 marked experimental in README/API_REFERENCE and a WARNING must be logged
-when it is enabled. The gate itself does not block the nightly run — it
-collects the evidence (``check_acceptance`` reports the verdict).
+when it is enabled. The gate does not block the run — it collects the
+evidence (``check_acceptance`` reports the verdict).
+
+Run it from the repository root:
+
+    python benchmarks/run_oversampling_benchmark.py
 
 Datasets: fixed seeds/generators, so the run is reproducible and no
-sensitive real data is added to git. The nightly profile is intentionally
-cheap (n_trials=1, N ≤ 500) so it fits a CI/nightly slot.
+sensitive real data is added to git. The quick profile is intentionally
+cheap (n_trials=1, N ≤ 500) so the run finishes in seconds.
 """
 
 from __future__ import annotations
@@ -48,10 +52,10 @@ EVIDENCE_GATE_DELTA = 0.01
 #: Number of dataset seeds over which the median held-out R² is computed.
 #: A single deterministic run would be a point estimate, not a median; the
 #: seed loop makes the "median" in the gate description honest while keeping
-#: the nightly profile cheap.
+#: the quick profile cheap.
 N_SEEDS = 3
 
-#: Limited mode keeps the nightly profile cheap: the search covers ONLY the
+#: Limited mode keeps the quick profile cheap: the search covers ONLY the
 #: listed parameters. ``limit_hyperparameters: true`` requires a non-empty
 #: ``hyperparameters`` block (``AlgoCfg`` validation), so the spaces are
 #: listed explicitly.
