@@ -179,9 +179,8 @@ Do not edit generated schemas manually.
   reproduction if necessary to confirm a suspected defect.
 - On subsequent rounds, inspect changes since the previous review and
   verify all unresolved findings. Do not repeat unrelated checks.
-- Publish actionable findings in the PR; do not modify repository files.
-  Review approval is separate from CI status. Report unavailable or pending
-  checks accurately without waiting for them.
+- The automated fix workflow consumes published PR comments in the
+  `awaiting_resolution` state, rather than reviewer terminal output.
 
 ## CI/CD Quality Gates
 
