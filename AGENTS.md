@@ -19,11 +19,12 @@ contract package README rather than reading these documents in full.
 
 - Target Python 3.11+ and preserve all supported Python versions.
 - Reuse the existing environment and installed tools.
-- Install missing dependencies only when required; install the local contract
-  package before the engine. Follow both `pyproject.toml` files.
+- Install missing dependencies only when required for implementation or a
+  targeted reproduction; static review does not require them. Install the
+  local contract package before the engine. Follow both `pyproject.toml` files.
 - Do not update dependencies unless the task requires it.
 
-If development dependencies are missing:
+If required development dependencies are missing:
 
     python -m pip install -e ./configurable-automl-contracts
     python -m pip install -e ".[test]"
@@ -137,7 +138,9 @@ Do not edit generated schemas manually.
 - Add focused regression tests for defects and cover positive, negative, and
   boundary cases where applicable.
 - Prefer behavior-oriented tests; use small deterministic datasets and
-  minimal sufficient optimization budgets.
+  minimal sufficient optimization budgets. Do not test the wording or
+  formatting of Markdown documentation; verify executable behavior,
+  schemas, and public contracts instead.
 - Preserve regression, mutation, and statistical assertions. Do not weaken
   tests or acceptance thresholds to make CI pass.
 - Use existing markers where applicable: `mutation`, `platform_sensitive`,
@@ -145,7 +148,7 @@ Do not edit generated schemas manually.
 - Do not modify statistical reference data or mutation baselines without
   an explicit, justified change in expected behavior.
 
-## Local Validation
+## Developer Local Validation
 
 - Run focused tests for changed components, e.g.
   `python -m pytest tests/test_metrics.py -q`.
@@ -158,6 +161,27 @@ Do not edit generated schemas manually.
   regression suite, benchmarks, or platform matrix during routine development.
   Run expensive checks locally only if explicitly required or necessary to
   reproduce a specific CI failure.
+
+## Code Review
+
+- Review the task requirements, current diff, unresolved previous findings,
+  and available CI results for the reviewed revision. Read other code or
+  documentation only when needed to assess a concrete risk.
+- Prioritize the architecture and contract boundaries, ML correctness,
+  numerical and statistical guarantees, compatibility and independent
+  package versioning, artifact security, and meaningful regression coverage
+  for changed behavior. Apply only the relevant project rules.
+- Review generated schema changes and compatibility impact where relevant;
+  do not regenerate schemas or modify files during review.
+- Do not install packages, run Ruff, Mypy, import-linter, full test suites,
+  mutation or statistical suites, coverage, benchmarks, compatibility
+  matrices, or builds for routine review. Run only a minimal targeted
+  reproduction if necessary to confirm a suspected defect.
+- On subsequent rounds, inspect changes since the previous review and
+  verify all unresolved findings. Do not repeat unrelated checks.
+- Publish actionable findings in the PR; do not modify repository files.
+  Review approval is separate from CI status. Report unavailable or pending
+  checks accurately without waiting for them.
 
 ## CI/CD Quality Gates
 
