@@ -65,8 +65,8 @@ workflows:
 
   # ----------------------------------------------------
   # Single pipeline: planning → coding → review → fixes → review → fixes
-  # All steps in one task so that artifacts (pr_number.txt, review_output.txt)
-  # are available between cubes.
+  # All steps share the PR number and compact review findings between cubes.
+  # PR comments and reviewer decisions are the source of truth, not stdout.
   # ----------------------------------------------------
   ai-development-pipeline:
     inputs:
@@ -144,141 +144,43 @@ workflows:
           # Iteration 1: review → fixes
           # --------------------------------------------------
 
-          # Step 3: First review
+          # Step 3: Review the PR and save only required published findings.
           - name: review-1
             script:
               - |
+                set -e
                 export PATH="/root/sourcecraft/bin:$PATH"
-
-                PR_NUMBER=$(cat pr_number.txt 2>/dev/null || echo "")
-
-                if [ -n "$PR_NUMBER" ]; then
-                  echo "🔍 Iteration 1: running review for PR #$PR_NUMBER"
-                  src pr checkout "$PR_NUMBER"
-                  src codereview "$PR_NUMBER" --autoinstall 2>&1 | tee review_output.txt
-                else
-                  echo "⚠️ PR number not found, skipping review"
-                  exit 1
-                fi
-
-                echo "Review #1 complete."
+                python3 scripts/sourcecraft_review_cycle.py review 1
             artifacts:
               paths:
-                - review_output.txt
+                - review_findings_1.json
 
-          # Step 4: First fixes
+          # Step 4: Start the developer only if review #1 requires fixes.
           - name: fix-1
             script:
               - |
+                set -e
                 export PATH="/root/sourcecraft/bin:$PATH"
+                python3 scripts/sourcecraft_review_cycle.py fix 1
 
-                PR_NUMBER=$(cat pr_number.txt 2>/dev/null || echo "")
-
-                if [ -z "$PR_NUMBER" ]; then
-                  echo "⚠️ PR number not found, skipping"
-                  exit 0
-                fi
-
-                # Read the review output from review_output.txt
-                echo "📋 Analyzing review results from review_output.txt..."
-                if [ ! -f review_output.txt ]; then
-                  echo "⚠️ review_output.txt not found. No fixes required."
-                  exit 0
-                fi
-
-                REVIEW_CONTENT=$(cat review_output.txt)
-
-                if [ -z "$REVIEW_CONTENT" ]; then
-                  echo "✅ Review output is empty. No fixes required."
-                  exit 0
-                fi
-
-                echo "📝 Iteration 1: passing review results to AI for analysis and fixing..."
-                src pr checkout "$PR_NUMBER"
-
-
-                # Get the PR branch name so fixes are pushed to it rather than to main
-                PR_BRANCH=$(git rev-parse --abbrev-ref HEAD)
-                echo "🌿 PR branch: $PR_BRANCH"
-
-                src do --autoinstall "
-                Apply fixes to the following review findings. Follow AGENTS.md, add relevant regression tests, and run focused local verification only.
-                Commit and push fixes to the '${PR_BRANCH}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
-
-                === START OF REVIEW RESULT ===
-
-                ${REVIEW_CONTENT}
-
-                === END OF REVIEW RESULT ===
-                "
-
-          # --------------------------------------------------
-          # Iteration 2: review → fixes
-          # --------------------------------------------------
-
-          # Step 5: Second review (verify that the fixes were applied)
+          # Step 5: Re-review only after the first round of fixes was pushed.
           - name: review-2
             script:
               - |
+                set -e
                 export PATH="/root/sourcecraft/bin:$PATH"
-
-                PR_NUMBER=$(cat pr_number.txt 2>/dev/null || echo "")
-
-                if [ -n "$PR_NUMBER" ]; then
-                  echo "🔍 Iteration 2: re-running review for PR #$PR_NUMBER"
-                  src pr checkout "$PR_NUMBER"
-                  src codereview "$PR_NUMBER" --autoinstall 2>&1 | tee review_output_2.txt
-                else
-                  echo "⚠️ PR number not found, skipping"
-                  exit 1
-                fi
-
-                echo "Review #2 complete."
+                python3 scripts/sourcecraft_review_cycle.py review 2
             artifacts:
               paths:
-                - review_output_2.txt
+                - review_findings_2.json
 
-          # Step 6: Second fixes (if the review is still not satisfied)
+          # Step 6: Start the final fix round only if required.
           - name: fix-2
             script:
               - |
+                set -e
                 export PATH="/root/sourcecraft/bin:$PATH"
-
-                PR_NUMBER=$(cat pr_number.txt 2>/dev/null || echo "")
-
-                if [ -z "$PR_NUMBER" ]; then
-                  echo "⚠️ PR number not found, skipping"
-                  exit 0
-                fi
-
-                # Read the review output from review_output_2.txt
-                echo "📋 Analyzing review results from review_output_2.txt..."
-                if [ ! -f review_output_2.txt ]; then
-                  echo "⚠️ review_output_2.txt not found. No fixes required."
-                  exit 0
-                fi
-
-                REVIEW_CONTENT=$(cat review_output_2.txt)
-
-                if [ -z "$REVIEW_CONTENT" ]; then
-                  echo "✅ Review output is empty. No fixes required."
-                  exit 0
-                fi
-
-                echo "📝 Iteration 2: passing review results to AI for analysis and fixing..."
-                src pr checkout "$PR_NUMBER"
-
-                # Get the PR branch name so fixes are pushed to it rather than to main
-                PR_BRANCH=$(git rev-parse --abbrev-ref HEAD)
-                echo "🌿 PR branch: $PR_BRANCH"
-
-                src do --autoinstall "
-                Apply fixes to the code according to the following review comments (final iteration):
-                ${REVIEW_CONTENT}
-
-                Follow AGENTS.md, add relevant regression tests, and run focused local verification only.
-                Commit and push fixes to the '${PR_BRANCH}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
-                "
+                python3 scripts/sourcecraft_review_cycle.py fix 2
 
   # ----------------------------------------------------
   # Apply review fixes (manual run)
