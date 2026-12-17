@@ -1780,9 +1780,9 @@ independent of the engine's `v*` tags. The version is static in
 `configurable-automl-contracts/pyproject.toml`; `automl_contracts.__version__` is read from
 the installed distribution metadata.
 
-During `0.x`, potentially incompatible changes get a MINOR version; PATCH is
-reserved for strictly compatible fixes. From `1.0.0`, incompatible changes
-require MAJOR.
+During `0.x`, potentially incompatible changes get a MINOR version.
+PATCH is reserved for strictly compatible fixes. From `1.0.0`, incompatible
+changes require MAJOR.
 
 Adding a value to an `Enum` or a closed `Literal` set is classified by its real
 producer/consumer impact: a consumer that rejects an unknown value turns the
