@@ -96,7 +96,7 @@ def resolve_expected_valid_mask(yt: Array, yp: Array, expected: BoolArray) -> Bo
         InvalidPredictionError: If any expected row has a non-finite
             prediction.
     """
-    exp = np.asarray(expected, dtype=bool)
+    exp: BoolArray = np.asarray(expected, dtype=bool)
     if not np.isfinite(yp[exp]).all():
         raise InvalidPredictionError(
             "Model returned non-finite predictions for validation samples "

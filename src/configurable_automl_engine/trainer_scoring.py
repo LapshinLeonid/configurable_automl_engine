@@ -28,11 +28,11 @@ from configurable_automl_engine.common.metrics import (
     is_non_additive_metric,
 )
 from configurable_automl_engine.common.types import (
-    Array,
     BoolArray,
     Estimator,
     FloatArray,
     Frame,
+    IntArray,
     Scorer,
     Target,
 )
@@ -474,7 +474,7 @@ def _collect_fold_oof(
     fold_pipe: Estimator,
     X_te: Frame,
     y_te: Target,
-    test_idx: Array,
+    test_idx: IntArray,
     oof_pred_buffer: FloatArray,
     oof_y_buffer: FloatArray,
     oof_expected_buffer: BoolArray,

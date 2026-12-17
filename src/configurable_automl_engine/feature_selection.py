@@ -35,6 +35,7 @@ from configurable_automl_engine.common.types import (
     BoolArray,
     DataFrame,
     Frame,
+    IntArray,
     NamesArray,
     SparseMatrix,
     Target,
@@ -167,6 +168,8 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         feature_names_in_: Column names (for ``pd.DataFrame`` input).
     """
 
+    support_: BoolArray
+
     def __init__(
         self,
         method: str = "importance",
@@ -279,7 +282,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
 
     def _fit_variance(
         self, X_arr: Array | SparseMatrix, n_features: int
-    ) -> tuple[Array, int]:
+    ) -> tuple[BoolArray, int]:
         """Fit the ``'variance'`` branch, handling the ``K = 0`` edge case.
 
         ``VarianceThreshold.fit`` raises ``ValueError`` when no feature
@@ -312,7 +315,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         X_arr: Array | SparseMatrix,
         y_arr: Array,
         n_features: int,
-    ) -> tuple[Array, int]:
+    ) -> tuple[BoolArray, int]:
         """Fit the target-based branches (importance/percentile/mutual_info)."""
         selector = self._build_selector()
         selector.fit(X_arr, y_arr)
@@ -371,7 +374,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
             f"Unreachable: method {self.method!r} must be validated in fit()."
         )
 
-    def _apply_guard(self, scores: Array, n_features: int) -> tuple[Array, int]:
+    def _apply_guard(self, scores: Array, n_features: int) -> tuple[BoolArray, int]:
         """Forcibly activate the ``top-min(min_features, P)`` features.
 
         Returns:
@@ -451,7 +454,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         check_is_fitted(self, attributes=["support_"])
         if indices:
             return np.flatnonzero(self.support_)
-        return cast(BoolArray, self.support_.copy())
+        return self.support_.copy()
 
     def get_feature_names_out(self, input_features: object = None) -> NamesArray:
         """Return the names of the output (selected) features.
@@ -474,9 +477,11 @@ class FeatureSelector(BaseEstimator, TransformerMixin):  # type: ignore[misc]
         if input_features is None and hasattr(self, "feature_names_in_"):
             input_features = self.feature_names_in_
         if input_features is None:
-            names = np.asarray([f"x{i}" for i in range(n_features)], dtype=object)
+            names: NamesArray = np.asarray(
+                [f"x{i}" for i in range(n_features)], dtype=object
+            )
         else:
-            features = np.asarray(input_features, dtype=object)
+            features: NamesArray = np.asarray(input_features, dtype=object)
             if len(features) != n_features:
                 raise ValueError(
                     f"input_features has {len(features)} elements, "
@@ -514,7 +519,7 @@ def _compute_variances(X_arr: Frame | SparseMatrix) -> Array:
     return np.asarray(np.var(X_dense, axis=0), dtype=float)
 
 
-def _top_indices(scores: Array, k: int) -> Array:
+def _top_indices(scores: Array, k: int) -> IntArray:
     """Return the indices of the ``k`` features with the highest scores.
 
     Non-numeric scores (NaN) are treated as ``-inf`` (they cannot enter the

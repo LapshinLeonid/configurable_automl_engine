@@ -44,7 +44,7 @@ from sklearn import model_selection
 from sklearn.model_selection import KFold, LeaveOneOut, train_test_split
 
 from configurable_automl_engine.common.definitions import ValidationStrategy
-from configurable_automl_engine.common.types import Array, DataFrame, Series
+from configurable_automl_engine.common.types import Array, DataFrame, IntArray, Series
 from configurable_automl_engine.common.validation_utils import (
     ValidationDecision,
     choose_validation_method,
@@ -421,14 +421,14 @@ def _resolve_auto_cv(
 
 # The ``iter_splits`` result: a tuple of four subsets (X_train, X_val,
 # y_train, y_val) or of five when ``include_indices=True`` — the fifth element
-# is an ``Array`` of positional indices of the validation rows in the
+# is an ``IntArray`` of positional indices of the validation rows in the
 # original data (assembly of OOF predictions in ``ModelTrainer``).
 # Precise typing via ``@overload`` with ``Literal``: calls with
 # ``include_indices=False`` (default) get a 4-element tuple,
 # with ``include_indices=True`` — a 5-element one.
 Split = tuple[Array, Array, Array | None, Array | None]
-SplitWithIndices = tuple[Array, Array, Array | None, Array | None, Array]
-Pair = tuple[Array, Array]
+SplitWithIndices = tuple[Array, Array, Array | None, Array | None, IntArray]
+Pair = tuple[IntArray, IntArray]
 PairSet = Iterable[Pair]
 
 
@@ -642,8 +642,8 @@ def _cv_pair_sets(
 def _make_split(
     X: Array | DataFrame,
     y: Array | Series | None,
-    train_idx: Array,
-    test_idx: Array,
+    train_idx: IntArray,
+    test_idx: IntArray,
     *,
     include_indices: bool,
     repeats: int,
@@ -672,7 +672,7 @@ def _make_split(
 _T = TypeVar("_T")
 
 
-def _take(obj: _T, idx: Array) -> _T:
+def _take(obj: _T, idx: IntArray) -> _T:
     """Select rows by position (pandas via ``iloc``, numpy by indexing).
 
     Args:
