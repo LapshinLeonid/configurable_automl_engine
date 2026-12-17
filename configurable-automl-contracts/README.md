@@ -43,7 +43,7 @@ helpers. They remain public engine APIs with their own compatibility rules.
 Borderline DTOs (`RunSummary`, `LeaderboardEntry`, `FeatureImportance`,
 `EnsembleMember`, `ReporterArtifact`) are engine-only while the contract is in
 the `0.x` series. Adding any of them later is an additive public API change and
-must be reflected in `CHANGELOG.md` and in the compatibility matrix.
+must be reflected in the compatibility matrix.
 
 The inclusion rules, the compatibility matrix and the maintainer process are
 documented in this guide and in
@@ -299,14 +299,11 @@ releases are tagged `contracts-v<version>`, while engine releases are tagged
 accepts only the `v<version>` family. A `contracts-v<version>` tag at HEAD
 therefore neither supplies an engine version nor breaks an engine build.
 
-The current line is `0.2.x`. Until `1.0.0`:
+Until `1.0.0`:
 
-- potentially incompatible changes are released as a MINOR version and marked
-  `BREAKING` in `CHANGELOG.md` with a migration note;
+- potentially incompatible changes are released as a MINOR version;
 - PATCH is reserved for strictly compatible fixes;
-- an incompatible change is never hidden in a PATCH release;
-- every public API or schema change is recorded in
-  [`configurable-automl-contracts/CHANGELOG.md`](https://github.com/LapshinLeonid/configurable_automl_engine/blob/main/configurable-automl-contracts/CHANGELOG.md).
+- an incompatible change is never hidden in a PATCH release.
 
 From `1.0.0`, the usual SemVer rules apply:
 
@@ -324,8 +321,7 @@ From `1.0.0`, the usual SemVer rules apply:
 
 Adding a value to an `Enum` or a closed `Literal` is a producer/consumer
 decision, not a cosmetic one: old validators may reject a payload produced by a
-newer library. Classify it by the actual compatibility impact and state the
-impact in the changelog.
+newer library. Classify it by the actual compatibility impact.
 
 ### Compatibility matrix
 
@@ -347,9 +343,8 @@ dependencies = [
 The engine's range is deliberately narrow during `0.x`: a MINOR contract
 release may contain an incompatible change, so the engine must not accept
 `0.3.0` automatically. A combination outside the declared range is not
-supported even if an import happens to work. Changing the range is a separate
-change with its own changelog entry; the contract tests verify the declared
-range.
+supported even if an import happens to work. The contract tests verify the
+declared range.
 
 When the engine and the contract change together, update both distributions in
 one PR, bump the contract version by SemVer, update the engine's range and run
@@ -403,8 +398,8 @@ Re-export policy:
   type aliases and constants have equal values and types;
 - `ScalingType` is a deprecated alias and is not part of the top-level
   `__all__`;
-- removal of an old path requires a MAJOR release, a deprecation period and a
-  changelog entry that names the replacement.
+- removal of an old path requires a MAJOR release and a deprecation period;
+  document the replacement in the API reference.
 
 The exhaustive table, including submodule imports and engine-only paths, lives
 in [the API reference](https://github.com/LapshinLeonid/configurable_automl_engine/blob/main/API_REFERENCE.md#migration-from-engine-imports).
@@ -420,26 +415,22 @@ request. The mandatory order is:
 3. Regenerate the canonical JSON Schema and the root compatibility mirror.
 4. Bump the static version in `configurable-automl-contracts/pyproject.toml` when the
    public API or schema changes.
-5. Update `configurable-automl-contracts/CHANGELOG.md` with the change, its compatibility
-   class, the affected public API or schema and the migration instructions.
-6. Update the inclusion rules and the compatibility matrix in
+5. Update the inclusion rules and the compatibility matrix in
    `API_REFERENCE.md` when a boundary, a decision or a public path changes.
-7. Update the consumer documentation and the migration table when an import
+6. Update the consumer documentation and the migration table when an import
    path changes.
-8. Update the engine's dependency range when the contract line changes.
-9. Run the contract tests, the engine tests, `ruff`, `mypy`, `lint-imports`,
-   the schema reproducibility check and both isolated builds.
-10. Publish only after merge, from the `contracts-v*` tag, after the version
-    check passes.
+7. Update the engine's dependency range when the contract line changes.
+8. Run focused local verification. Before merging, CI must pass the contract
+   and engine tests, `ruff`, `mypy`, `lint-imports`, schema reproducibility
+   check and both isolated builds.
+9. Publish only after merge, from the `contracts-v*` tag, after the version
+   check passes.
 
 A documentation-only change does not bump the contract version. A public API
-or schema change without a changelog entry, a compatibility-matrix update where
-required, a regenerated schema and a version decision is incomplete and must
-not be merged. The contract tests check the documented public surface, the
-declared version range and the Pydantic declarations; they do not pin a
-snapshot of that surface and do not read `CHANGELOG.md`. The review checklist
-is what catches a missing changelog entry or an undocumented compatibility
-change.
+or schema change requires a compatibility decision, a regenerated schema and a
+compatibility-matrix update where applicable before merging. The contract tests
+check the documented public surface, the declared version range and the Pydantic
+declarations; review also checks for undocumented compatibility changes.
 
 The maintainer process is described above. Installation and index guidance
 are documented in the [installation section](#installation).

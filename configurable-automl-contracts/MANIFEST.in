@@ -1,5 +1,4 @@
 include README.md
-include CHANGELOG.md
 include LICENSE.md
 include src/automl_contracts/py.typed
 include src/automl_contracts/schemas/*.json

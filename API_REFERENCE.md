@@ -1771,7 +1771,7 @@ Re-export policy:
   internal/deprecated;
 - `ScalingType` is a deprecated alias; use `StringScaling`;
 - removing an old path is a MAJOR engine change, preceded by a deprecation
-  period and recorded in the changelog with the replacement.
+  period; document the replacement in the migration table.
 
 ## Versioning and compatibility
 
@@ -1780,9 +1780,9 @@ independent of the engine's `v*` tags. The version is static in
 `configurable-automl-contracts/pyproject.toml`; `automl_contracts.__version__` is read from
 the installed distribution metadata.
 
-During `0.x`, potentially incompatible changes get a MINOR version and a
-`BREAKING` changelog entry with a migration note; PATCH is reserved for
-strictly compatible fixes. From `1.0.0`, incompatible changes require MAJOR.
+During `0.x`, potentially incompatible changes get a MINOR version.
+PATCH is reserved for strictly compatible fixes. From `1.0.0`, incompatible
+changes require MAJOR.
 
 Adding a value to an `Enum` or a closed `Literal` set is classified by its real
 producer/consumer impact: a consumer that rejects an unknown value turns the
@@ -1804,8 +1804,7 @@ A combination outside the declared range is unsupported even if an import
 happens to work. A contract change and the engine change that consumes it are
 made in one PR: both builds run, the contract version is bumped by SemVer, the
 engine range is updated atomically and the schema is regenerated. The contract
-tests check the documented surface and the declared version range;
-`CHANGELOG.md` is release documentation maintained in review, not by a test.
+tests check the documented surface and the declared version range.
 The full process is in the
 [contract package guide](configurable-automl-contracts/README.md#changing-the-contract); the
 registry requirements are in its installation section.

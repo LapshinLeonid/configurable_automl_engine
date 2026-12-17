@@ -339,7 +339,7 @@ changed files and by the release tags rather than by a time-based tier.
 │       ├── tuner.py                        # Layer 2: public HPO entry point optimize() (façade over hpo)
 │       └── validation.py                   # Layer 1: high-level cross-validation strategies
 ├── tests                                   # Unit and integration test suites
-├── agents.md                               # Instructions for AI agents in the CI pipeline
+├── AGENTS.md                               # Repository-specific instructions for AI agents
 ├── API_REFERENCE.md                        # User guide and API reference
 ├── config.schema.json                      # JSON Schema of the config (generated)
 ├── example.py                              # Quick start example

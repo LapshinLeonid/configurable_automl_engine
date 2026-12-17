@@ -289,12 +289,15 @@ extra combines `all` and `test`, including `import-linter`). The engine depends
 on the local `configurable-automl-contracts` distribution, so install the contract first:
 
     python -m pip install -e ./configurable-automl-contracts
-    python -m pip install -e "configurable-automl-engine[dev]"
+    python -m pip install -e ".[dev]"
 
-Run the mandatory checks the same way CI does:
+During routine implementation, add and run focused tests for affected components,
+format changed Python source files, and run targeted checks as needed. AI agents
+follow [AGENTS.md](AGENTS.md) and leave comprehensive validation to CI.
+
+To reproduce the comprehensive checks locally when needed:
 
 ```bash
-ruff format src/ configurable-automl-contracts/src/
 ruff check src/ configurable-automl-contracts/src/
 ruff format --check src/ configurable-automl-contracts/src/
 mypy src

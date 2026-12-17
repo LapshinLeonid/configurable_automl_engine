@@ -119,7 +119,7 @@ workflows:
             script:
               - |
                 export PATH="/root/sourcecraft/bin:$PATH"
-                src do --autoinstall "Analyze issue #$ISSUE_ID, create an implementation architecture plan and save it to plan.json"
+                src do --autoinstall "Analyze issue #$ISSUE_ID using AGENTS.md. Save a concise implementation plan to plan.json: approach, affected components, constraints and focused regression tests. Do not implement code or execute tests."
             artifacts:
               paths:
                 - plan.json
@@ -131,11 +131,11 @@ workflows:
                 export PATH="/root/sourcecraft/bin:$PATH"
                 src do --autoinstall "
                 Implement issue #$ISSUE_ID using the architecture plan from plan.json.
-                Strictly follow the standards and verification steps from AGENTS.md.
+                Follow AGENTS.md. Implement and run focused local verification only. Comprehensive quality checks run in CI/CD after push; do not run them locally or wait for CI.
 
-                After writing the code and tests and successfully passing all checks (ruff, mypy, pytest), commit the changes and create a Pull Request.
-                
-                After creating the PR, save its number to pr_number.txt (command: src pr list --json | grep -o '\"publicId\":[0-9]*' | head -1 | cut -d: -f2 > pr_number.txt).
+                Commit and push the changes, then create a Pull Request. Put the changes, decisions, focused verification results, and limitations in the PR description instead of a separate completion report.
+
+                Save the number of the PR created by this run to pr_number.txt for the following pipeline steps. Then end the run.
                 "
             artifacts:
               paths:
@@ -204,13 +204,9 @@ workflows:
                 echo "🌿 PR branch: $PR_BRANCH"
 
                 src do --autoinstall "
-                Apply fixes to the code according to the following review comments:
+                Apply fixes to the following review findings. Follow AGENTS.md, add relevant regression tests, and run focused local verification only.
+                Commit and push fixes to the '${PR_BRANCH}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
 
-                ${REVIEW_CONTENT}
-
-                Follow the instructions from AGENTS.md (add tests if necessary, run ruff, mypy, pytest).
-                After all checks pass, commit the changes and push them to the '${PR_BRANCH}' branch.
-               
                 === START OF REVIEW RESULT ===
 
                 ${REVIEW_CONTENT}
@@ -282,8 +278,8 @@ workflows:
                 Apply fixes to the code according to the following review comments (final iteration):
                 ${REVIEW_CONTENT}
 
-                Follow the instructions from AGENTS.md (add tests if necessary, run ruff, mypy, pytest).
-                After all checks pass, commit the changes and push them to the '${PR_BRANCH}' branch.
+                Follow AGENTS.md, add relevant regression tests, and run focused local verification only.
+                Commit and push fixes to the '${PR_BRANCH}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
                 "
 
   # ----------------------------------------------------
@@ -345,8 +341,8 @@ workflows:
 
                 ${REVIEW_COMMENTS}
 
-                Follow the instructions from AGENTS.md (add tests if necessary, run ruff, mypy, pytest).
-                After all checks pass, commit the changes and push them to the '${SOURCECRAFT_COMMIT_REF_NAME}' branch.
+                Follow AGENTS.md, add relevant regression tests, and run focused local verification only.
+                Commit and push fixes to the '${SOURCECRAFT_COMMIT_REF_NAME}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
                 "
 
 # ----------------------------------------------------
