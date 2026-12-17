@@ -32,6 +32,7 @@ ROOT_PYPROJECT = REPO_ROOT / "pyproject.toml"
 SOURCECRAFT_CI = REPO_ROOT / ".sourcecraft" / "ci.yaml"
 GITHUB_CI = REPO_ROOT / ".github" / "workflows" / "CI.yaml"
 GITHUB_PUBLISH = REPO_ROOT / ".github" / "workflows" / "publish-contracts.yaml"
+GITHUB_ENGINE_PUBLISH = REPO_ROOT / ".github" / "workflows" / "publish.yaml"
 
 ENGINE_TAG = "v1.2.3"
 CONTRACT_TAG = "contracts-v0.1.0"
@@ -51,6 +52,11 @@ REGISTRY_ID_NAME = "SOURCECRAFT_PYPI_REGISTRY_ID"
 PAT_SCOPED_CUBES = ("publish", "verify-from-registry")
 PYTHON_SETUP_SCRIPT = "scripts/setup_python311.sh"
 SUPPORTED_PYTHON_VERSIONS = ("3.11", "3.12", "3.13", "3.14")
+# Ordinary commits run the reduced matrix on the extreme interpreters only;
+# the full cross-product of ``FAST_MATRIX_OSES`` and ``SUPPORTED_PYTHON_VERSIONS``
+# is reserved for a release tag.
+FAST_MATRIX_VERSIONS = ("3.11", "3.14")
+FAST_MATRIX_OSES = ("ubuntu-latest", "windows-latest", "macos-latest")
 SETUP_PYTHON_ACTION = "actions/setup-python@v5"
 MATRIX_VERSION_EXPRESSION = "${{ matrix.python-version }}"
 _PYTHON311_INSTALL = re.compile(
@@ -110,6 +116,12 @@ GITHUB_PYPI_ACTION = "pypa/gh-action-pypi-publish@release/v1"
 GITHUB_PYPI_PACKAGES_DIR = "configurable-automl-contracts/dist"
 GITHUB_PYPI_PUBLISH_INPUTS = frozenset({"packages-dir"})
 GITHUB_PYPI_INSTALL_COMMAND = "configurable-automl-contracts==${VERSION}"
+ENGINE_PUBLISH_VERIFY_MARKERS = (
+    "actions/workflows/CI.yaml/runs",
+    "head_sha=${COMMIT_SHA}",
+    ".head_branch == $tag",
+)
+ENGINE_PUBLISH_TAG_EXPRESSION = "github.event.release.tag_name"
 GITHUB_PYPI_INSTALL_MARKERS = (
     "--isolated",
     "PIP_CONFIG_FILE=/dev/null",
@@ -266,14 +278,6 @@ def _workflow_names(entry: dict[str, Any]) -> list[str]:
                 names.extend(str(key) for key in item)
         return names
     return _names(raw)
-
-
-def _entry_covers_all_workflows(entry: dict[str, Any]) -> bool:
-    return not _workflow_names(entry)
-
-
-def _entry_runs(entry: dict[str, Any], workflow: str) -> bool:
-    return _entry_covers_all_workflows(entry) or workflow in _workflow_names(entry)
 
 
 def _has_only_contract_tag_filter(entry: dict[str, Any]) -> bool:
@@ -2257,45 +2261,22 @@ def _entry_label(entry: dict[str, Any]) -> str:
 def _pull_request_trigger_violations(
     path: Path, entries: list[dict[str, Any]]
 ) -> list[Violation]:
-    violations: list[Violation] = []
-    if not any(_entry_runs(entry, "quality-checks") for entry in entries):
-        violations.append(Violation(path, 1, "pull requests do not run quality-checks"))
-    for index, entry in enumerate(entries, start=1):
-        names = _workflow_names(entry)
-        label = _entry_label(entry)
-        if not names:
-            violations.append(
-                Violation(
-                    path,
-                    1,
-                    f"pull_request entry {index} ({label}) applies to all "
-                    "workflows, including release workflows; only "
-                    "quality-checks is allowed on pull_request",
-                )
-            )
-            continue
-        release = [name for name in names if name in RELEASE_WORKFLOWS]
-        if release:
-            violations.append(
-                Violation(
-                    path,
-                    1,
-                    f"pull_request entry {index} ({label}) runs release "
-                    f"workflow(s) {release!r}; only quality-checks is allowed "
-                    "on pull_request",
-                )
-            )
-        extra = [name for name in names if name != "quality-checks"]
-        if extra and not release:
-            violations.append(
-                Violation(
-                    path,
-                    1,
-                    f"pull_request entry {index} ({label}) runs workflow(s) "
-                    f"{extra!r}; only quality-checks is allowed on pull_request",
-                )
-            )
-    return violations
+    """Reject any ``pull_request`` trigger.
+
+    CI runs on pushes and release tags only: a pushed commit already runs the
+    checks, so opening or updating a pull request must not duplicate them.
+    """
+    if not entries:
+        return []
+    labels = ", ".join(_entry_label(entry) for entry in entries)
+    return [
+        Violation(
+            path,
+            1,
+            f"pull_request must not trigger CI ({labels}); a push already "
+            "runs the checks for the commit",
+        )
+    ]
 
 
 def _push_trigger_violations(
@@ -3039,8 +3020,120 @@ def check_github_publish(text: str, path: Path = GITHUB_PUBLISH) -> list[Violati
     return violations
 
 
+def check_engine_publish(
+    text: str, path: Path = GITHUB_ENGINE_PUBLISH
+) -> list[Violation]:
+    """Check that the engine release workflow waits for the released tag's CI.
+
+    Publication is allowed only after the CI run of the released tag itself
+    succeeded, so the verification job must select the workflow run whose
+    ``head_branch`` is the release tag and the PyPI job must depend on it.
+
+    Args:
+        text: Content of ``.github/workflows/publish.yaml``.
+        path: File path used in diagnostics.
+
+    Returns:
+        Every violated release rule.
+    """
+    document = _load_yaml(path, text)
+    if document is None:
+        return [Violation(path, 1, "engine release workflow is not valid YAML")]
+    violations: list[Violation] = []
+    release = _on(document).get("release")
+    if not isinstance(release, dict) or "published" not in _names(release.get("types")):
+        violations.append(
+            Violation(
+                path,
+                1,
+                "engine release workflow must run on a published release",
+            )
+        )
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict):
+        violations.append(Violation(path, 1, "engine release workflow has no jobs"))
+        return violations
+    verify_name: str | None = None
+    verify_run = ""
+    publish_name: str | None = None
+    publish_job: dict[str, Any] | None = None
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        steps = _job_steps(job)
+        step_runs = "\n".join(str(step.get("run", "")) for step in steps)
+        if "actions/workflows/CI.yaml/runs" in step_runs:
+            verify_name = str(name)
+            verify_run = step_runs
+        if any(GITHUB_PYPI_ACTION in str(step.get("uses", "")) for step in steps):
+            publish_name = str(name)
+            publish_job = job
+    if verify_name is None:
+        violations.append(
+            Violation(
+                path,
+                1,
+                "engine release workflow has no job that verifies CI for the tag",
+            )
+        )
+    else:
+        violations.extend(
+            Violation(
+                path,
+                1,
+                f"engine CI verification for the release tag has no {marker!r}",
+            )
+            for marker in ENGINE_PUBLISH_VERIFY_MARKERS
+            if marker not in verify_run
+        )
+        if ENGINE_PUBLISH_TAG_EXPRESSION not in _uncommented(text):
+            violations.append(
+                Violation(
+                    path,
+                    1,
+                    "engine CI verification must key on the release tag name "
+                    f"({ENGINE_PUBLISH_TAG_EXPRESSION!r})",
+                )
+            )
+    if publish_job is None:
+        violations.append(
+            Violation(path, 1, "engine release workflow has no PyPI publish job")
+        )
+    elif verify_name is None or not _job_reaches(jobs, publish_name, verify_name):
+        violations.append(
+            Violation(
+                path,
+                1,
+                "the engine PyPI publish job must depend on the CI-verification "
+                "job for the release tag",
+            )
+        )
+    return violations
+
+
+def _job_reaches(jobs: dict[str, Any], start: str | None, target: str) -> bool:
+    """Return whether ``start`` reaches ``target`` through ``needs`` edges."""
+    if start is None:
+        return False
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        job = jobs.get(current)
+        if not isinstance(job, dict):
+            continue
+        for dependency in _names(job.get("needs")):
+            if dependency == target:
+                return True
+            stack.append(dependency)
+    return False
+
+
 def check_github_ci(text: str, path: Path = GITHUB_CI) -> list[Violation]:
-    """Check that GitHub CI runs on pull requests and release guards.
+    """Check that GitHub CI runs on pushes and release guards.
 
     Args:
         text: Content of ``.github/workflows/CI.yaml``.
@@ -3051,9 +3144,14 @@ def check_github_ci(text: str, path: Path = GITHUB_CI) -> list[Violation]:
     """
     clean = _uncommented(text)
     violations: list[Violation] = []
-    if re.search(r"^  pull_request:", clean, re.MULTILINE) is None:
+    if re.search(r"^  pull_request:", clean, re.MULTILINE) is not None:
         violations.append(
-            Violation(path, 1, "GitHub CI is not triggered on pull requests")
+            Violation(
+                path,
+                1,
+                "GitHub CI must not be triggered on pull requests; a push "
+                "already runs the checks for the commit",
+            )
         )
     violations.extend(
         Violation(path, 1, f"GitHub CI has no {marker!r}")
@@ -3124,8 +3222,13 @@ def _check_main_python_version(jobs: dict[str, Any], path: Path) -> list[Violati
 def _python_matrix_job(
     jobs: dict[str, Any],
 ) -> tuple[str, dict[str, Any], list[str]] | None:
-    """Return the job whose matrix enumerates the supported interpreters."""
-    expected = list(SUPPORTED_PYTHON_VERSIONS)
+    """Return the job whose matrix enumerates the reduced interpreter set.
+
+    Ordinary commits run only the extreme supported interpreters; the full
+    set is reserved for the release-tag matrix checked by
+    :func:`_release_matrix_combos`.
+    """
+    expected = list(FAST_MATRIX_VERSIONS)
     for name, job in jobs.items():
         if not isinstance(job, dict):
             continue
@@ -3163,15 +3266,16 @@ def _runs_full_suite(step: dict[str, Any]) -> bool:
 
 
 def _check_python_matrix(jobs: dict[str, Any], path: Path) -> list[Violation]:
-    """Require the interpreter matrix to split the fast and release suites."""
-    expected = list(SUPPORTED_PYTHON_VERSIONS)
+    """Require the reduced interpreter matrix for ordinary commits."""
+    expected = list(FAST_MATRIX_VERSIONS)
     found = _python_matrix_job(jobs)
     if found is None:
         return [
             Violation(
                 path,
                 1,
-                f"GitHub CI has no Python version matrix covering {expected!r}",
+                "GitHub CI has no Python version matrix covering the extreme "
+                f"supported interpreters {expected!r}",
             )
         ]
     name, job, _ = found
@@ -3209,8 +3313,7 @@ def _check_python_matrix(jobs: dict[str, Any], path: Path) -> list[Violation]:
             Violation(
                 path,
                 1,
-                "the Python version matrix has no fast test subset for pushes "
-                "and pull requests",
+                "the Python version matrix has no fast test subset for pushes",
             )
         )
     elif not any(
@@ -3227,13 +3330,53 @@ def _check_python_matrix(jobs: dict[str, Any], path: Path) -> list[Violation]:
 def _release_suite_job(
     jobs: dict[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
-    """Return the job that runs the full suite for a release tag."""
+    """Return the job that runs the full suite for a release tag.
+
+    The release job is the tag-gated job that declares a compatibility matrix
+    over ``os`` and ``python-version``; the other tag-gated jobs (mutation,
+    contracts, minimum versions, coverage) have no such matrix.
+    """
     for name, job in jobs.items():
         if not isinstance(job, dict):
             continue
         if "github.ref_type == 'tag'" not in str(job.get("if", "")):
             continue
+        if _release_matrix_combos(job) is None:
+            continue
         return str(name), job
+    return None
+
+
+def _release_matrix_combos(job: dict[str, Any]) -> set[tuple[str, str]] | None:
+    """Return the ``(os, python-version)`` pairs of a compatibility matrix.
+
+    ``None`` means the job has no ``os``/``python-version`` matrix. A matrix is
+    accepted either as an explicit ``include`` list or as the cross-product of
+    ``os`` and ``python-version``.
+    """
+    strategy = job.get("strategy")
+    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+    if not isinstance(matrix, dict):
+        return None
+    include = matrix.get("include")
+    if isinstance(include, list):
+        combos: set[tuple[str, str]] = set()
+        for item in include:
+            if not isinstance(item, dict):
+                continue
+            os_name = item.get("os")
+            version = item.get("python-version")
+            if isinstance(os_name, str) and version is not None:
+                combos.add((os_name, str(version).strip()))
+        return combos or None
+    oses = matrix.get("os")
+    versions = matrix.get("python-version")
+    if isinstance(oses, list) and isinstance(versions, list):
+        return {
+            (str(os_name), str(version).strip())
+            for os_name in oses
+            for version in versions
+        }
     return None
 
 
@@ -3306,6 +3449,36 @@ def _check_release_suite(jobs: dict[str, Any], path: Path) -> list[Violation]:
                 f"the release job {name!r} must run the full pytest suite",
             )
         )
+    expected = {
+        (os_name, version)
+        for os_name in FAST_MATRIX_OSES
+        for version in SUPPORTED_PYTHON_VERSIONS
+    }
+    combos = _release_matrix_combos(job)
+    if combos is None:
+        violations.append(
+            Violation(
+                path,
+                1,
+                f"the release job {name!r} must declare a compatibility matrix",
+            )
+        )
+    elif combos != expected:
+        missing = sorted(expected - combos)
+        unexpected = sorted(combos - expected)
+        detail = []
+        if missing:
+            detail.append(f"missing {missing!r}")
+        if unexpected:
+            detail.append(f"unexpected {unexpected!r}")
+        violations.append(
+            Violation(
+                path,
+                1,
+                "the release job must run the full compatibility matrix on "
+                "every OS and interpreter (" + ", ".join(detail) + ")",
+            )
+        )
     return violations
 
 
@@ -3315,8 +3488,8 @@ def check_github_ci_python_versions(
     """Check the supported-interpreter matrix and the release test scope.
 
     The main job is pinned to the oldest supported interpreter. A matrix job
-    runs the fast test subset on every push and pull request, and a dedicated
-    release job runs the full suite on a release tag.
+    runs the fast test subset on every ordinary push, and a dedicated release
+    job runs the full suite on a release tag.
 
     Args:
         text: Content of ``.github/workflows/CI.yaml``.
@@ -3634,6 +3807,7 @@ def run_checks(root: Path = REPO_ROOT) -> list[Violation]:
     sourcecraft = root / ".sourcecraft" / "ci.yaml"
     github_ci = root / ".github" / "workflows" / "CI.yaml"
     github_publish = root / ".github" / "workflows" / "publish-contracts.yaml"
+    engine_publish = root / ".github" / "workflows" / "publish.yaml"
     root_pyproject = root / "pyproject.toml"
     violations: list[Violation] = []
     if not root_pyproject.is_file():
@@ -3668,6 +3842,16 @@ def run_checks(root: Path = REPO_ROOT) -> list[Violation]:
         github_ci_text = github_ci.read_text(encoding="utf-8")
         violations.extend(check_github_ci(github_ci_text, github_ci))
         violations.extend(check_github_ci_python_versions(github_ci_text, github_ci))
+    if not engine_publish.is_file():
+        violations.append(
+            Violation(engine_publish, 1, "engine release workflow is missing")
+        )
+    else:
+        violations.extend(
+            check_engine_publish(
+                engine_publish.read_text(encoding="utf-8"), engine_publish
+            )
+        )
     violations.extend(check_scripts(root))
     return violations
 

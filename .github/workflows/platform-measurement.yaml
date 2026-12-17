@@ -1,11 +1,11 @@
 name: Platform measurement
 
 # One-time platform measurement: the full suite on the interpreter/platform
-# combinations that the regular push and pull-request matrix does not cover
-# (ubuntu 3.12/3.13, windows/macos 3.11/3.14). Run it from the Actions tab,
-# read the per-combination failures, classify each one (code bug / Linux-only /
-# flaky) and fix or mark it before the release-tag job is trusted. Manual only:
-# there is no scheduled tier, so this never runs on its own.
+# combinations that the reduced push matrix does not cover (Python 3.12/3.13 on
+# every OS; the push matrix only runs 3.11 and 3.14). Run it from the Actions
+# tab, read the per-combination failures, classify each one (code bug /
+# Linux-only / flaky) and fix or mark it before the release-tag job is trusted.
+# Manual only: there is no scheduled tier, so this never runs on its own.
 on:
   workflow_dispatch:
 
@@ -23,13 +23,13 @@ jobs:
           - os: "ubuntu-latest"
             python-version: "3.13"
           - os: "windows-latest"
-            python-version: "3.11"
+            python-version: "3.12"
           - os: "windows-latest"
-            python-version: "3.14"
+            python-version: "3.13"
           - os: "macos-latest"
-            python-version: "3.11"
+            python-version: "3.12"
           - os: "macos-latest"
-            python-version: "3.14"
+            python-version: "3.13"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

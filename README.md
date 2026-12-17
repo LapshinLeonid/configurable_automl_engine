@@ -314,7 +314,8 @@ The dedicated, behaviour-oriented tests carry the `mutation` pytest marker and
 live next to the module tests; the runner gates each module against the kill
 rate recorded in
 `scripts/mutation_baseline.json` (no lower than the baseline minus two
-percentage points):
+percentage points). The mutation ratchet is a heavy gate: it runs only on a
+release tag (or an explicit manual run), never on an ordinary push.
 
 ```bash
 python scripts/run_mutation_tests.py --max-children 8
@@ -343,21 +344,31 @@ of silently selecting the wrong tests. Besides the built-in markers and the
 
 The platform-sensitive selection and the release checks are wired as follows:
 
-1. Every push and pull request runs the `platform_sensitive` subset and the
-   cheap import-layer/structure/model/contract-compatibility checks on every
-   declared OS and interpreter (the `versions` and `platform` CI jobs).
-2. A release tag runs the full suite on Linux (including the `linux_only`
-   tests and the network tests) and the full suite with `linux_only` excluded
-   on Windows and macOS.
-3. The manual **Platform measurement** workflow
+1. CI runs on pushes (branches and release tags) and on explicit manual runs.
+   Opening or updating a pull request never triggers a separate run: the pushed
+   commit already runs the checks, so a pull request cannot duplicate them.
+2. An ordinary push runs the cheap tier only: Ruff lint and format check,
+   Mypy, import-linter, the architecture and release-configuration guards, the
+   Bandit security scan, and the `platform_sensitive` subset plus the cheap
+   import-layer/structure/model/contract-compatibility checks. That matrix is
+   reduced to the extreme interpreters (`3.11` and `3.14`) on every declared
+   OS (the `versions` job). The full suite, coverage, mutation, the statistical
+   regression and the minimum-dependency run are not part of an ordinary push.
+3. A release tag runs the full 12-combination matrix (every OS crossed with
+   Python 3.11–3.14). Linux runs the whole suite (including the `linux_only`
+   tests and the network tests), Windows and macOS run the suite with
+   `linux_only` excluded, and the release also runs the coverage gate (≥ 90%),
+   mutation, the statistical regression, the minimum-dependency and the
+   distribution checks.
+4. The manual **Platform measurement** workflow
    (`.github/workflows/platform-measurement.yaml`, run from the Actions tab)
-   runs the full suite on the combinations the push/pull-request matrix does
-   not cover (ubuntu 3.12/3.13, windows/macos 3.11/3.14). Use it to classify
-   and fix or mark a platform failure before the release-tag job is trusted;
-   it is manual only, with no scheduled tier.
-4. `scripts/check_release_configuration.py` and `tools/contract_boundaries.py`
+   runs the full suite on the combinations the reduced push matrix does not
+   cover (Python 3.12/3.13 on every OS). Use it to classify and fix or mark a
+   platform failure before the release-tag job is trusted; it is manual only,
+   with no scheduled tier.
+5. `scripts/check_release_configuration.py` and `tools/contract_boundaries.py`
    read `.github/workflows/CI.yaml` and `.sourcecraft/ci.yaml` and fail when the
-   release wiring drifts; they run in the `contracts` job and in
+   release wiring drifts; they run in the `test`/`contracts` jobs and in
    `pytest tests/contracts`.
 
 If you contribute, please ensure your code:

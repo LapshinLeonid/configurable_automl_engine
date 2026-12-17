@@ -28,6 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
@@ -39,16 +40,21 @@ jobs:
           first_seen_at=""
 
           while true; do
+            # Only the CI run for the pushed release tag is accepted: a branch
+            # push of the same commit runs the reduced tier, which must not
+            # unlock publication. The tag push registers a run whose
+            # ``head_branch`` is the tag name.
             runs=$(gh api --paginate \
               "repos/${GITHUB_REPOSITORY}/actions/workflows/CI.yaml/runs?head_sha=${COMMIT_SHA}" \
-              --jq '.workflow_runs[] | [.id, .status, (.conclusion // "-"), .html_url] | @tsv')
+              | jq -r --arg tag "${RELEASE_TAG}" \
+                '.workflow_runs[] | select(.head_branch == $tag) | [.id, .status, (.conclusion // "-"), .html_url] | @tsv')
 
             if [[ -z "$runs" ]]; then
               if (( SECONDS - started_at >= discovery_timeout )); then
-                echo "::error::No CI workflow ran for commit ${COMMIT_SHA}; refusing to publish."
+                echo "::error::No CI workflow ran for release tag ${RELEASE_TAG} (commit ${COMMIT_SHA}); refusing to publish."
                 exit 1
               fi
-              echo "CI for ${COMMIT_SHA} is not registered yet; waiting..."
+              echo "CI for release tag ${RELEASE_TAG} is not registered yet; waiting..."
               sleep 15
               continue
             fi
@@ -75,21 +81,21 @@ jobs:
             done <<< "$runs"
 
             if (( failed > 0 )); then
-              echo "::error::A CI run for commit ${COMMIT_SHA} did not succeed; refusing to publish."
+              echo "::error::A CI run for release tag ${RELEASE_TAG} did not succeed; refusing to publish."
               exit 1
             fi
 
             if (( pending == 0 )); then
               if (( succeeded == 0 )); then
-                echo "::error::No successful CI run found for commit ${COMMIT_SHA}; refusing to publish."
+                echo "::error::No successful CI run found for release tag ${RELEASE_TAG}; refusing to publish."
                 exit 1
               fi
-              echo "::notice::CI is green for commit ${COMMIT_SHA} (${succeeded} successful run(s))."
+              echo "::notice::CI is green for release tag ${RELEASE_TAG} (${succeeded} successful run(s))."
               exit 0
             fi
 
             if (( SECONDS - first_seen_at >= completion_timeout )); then
-              echo "::error::Timed out waiting for CI on commit ${COMMIT_SHA}."
+              echo "::error::Timed out waiting for CI on release tag ${RELEASE_TAG}."
               exit 1
             fi
             echo "${pending} CI run(s) still in progress; waiting..."

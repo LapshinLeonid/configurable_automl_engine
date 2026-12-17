@@ -48,7 +48,7 @@ def test_coverage_threshold_is_ninety_percent() -> None:
 def test_github_ci_combines_parallel_data_before_reporting() -> None:
     """GitHub CI merges worker data files and only then writes the report."""
     workflow = _load_workflow(REPO_ROOT / ".github" / "workflows" / "CI.yaml")
-    steps = workflow["jobs"]["test"]["steps"]
+    steps = workflow["jobs"]["coverage"]["steps"]
     runs = _step_runs(steps)
     names = [step["name"] for step in steps]
 
@@ -63,7 +63,7 @@ def test_github_ci_combines_parallel_data_before_reporting() -> None:
 def test_sourcecraft_ci_combines_parallel_data_before_reporting() -> None:
     """SourceCraft test cubes defer reporting until the data is merged."""
     workflow = _load_workflow(REPO_ROOT / ".sourcecraft" / "ci.yaml")
-    cubes = workflow["workflows"]["quality-checks"]["tasks"][0]["cubes"]
+    cubes = workflow["workflows"]["release-checks"]["tasks"][0]["cubes"]
     scripts = {cube["name"]: "\n".join(cube["script"]) for cube in cubes}
 
     engine_test_cubes = {

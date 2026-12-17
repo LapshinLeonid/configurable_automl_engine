@@ -208,9 +208,20 @@ repeat counts as one split.
 ## CI policy
 
 Every check is event-driven: GitHub Actions workflows and SourceCraft pipelines
-run on `push`, `pull_request` and release tags only. There are no scheduled,
-nightly or otherwise periodic runs — cost is regulated by the paths of the
-changed files and by the release tags rather than by a time-based tier.
+run on `push` (branches and release tags) and on explicit manual runs only.
+There are no `pull_request`, scheduled, nightly or otherwise periodic runs — a
+pushed commit already runs the checks, so opening or updating a pull request
+must not duplicate them.
+
+The checks are split by cost. An ordinary push runs the cheap tier: Ruff,
+Mypy, import-linter, the architecture and release-configuration guards, the
+security scan and a small smoke/platform selection on the extreme interpreters
+(`3.11` and `3.14`) across every declared OS. The heavy tier — the full
+platform matrix (every OS crossed with Python 3.11–3.14), the 90% coverage
+gate, mutation, the statistical regression, the minimum-dependency run and the
+distribution checks — runs only for a release tag. Publication to PyPI waits
+for a green CI run of the released tag itself, not of an arbitrary run for the
+same commit.
 
 # Project Structure
 

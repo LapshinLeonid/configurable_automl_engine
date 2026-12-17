@@ -1,12 +1,17 @@
 name: CI
 
+# CI runs on every push (branches and release tags) and on an explicit manual
+# run. Pull requests do not trigger a separate run: the pushed commit already
+# runs the checks, so a pull request must not duplicate them.
 on:
   push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
+  # Cheap, always-on tier: static analysis and the release-configuration guard.
+  # No tests run here, so an ordinary commit never pays for the heavy suite.
   test:
-    name: Run tests and collect coverage
+    name: Static checks and release guard
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -55,26 +60,15 @@ jobs:
           mypy src --install-types --non-interactive
           (cd configurable-automl-contracts && mypy src)
 
-      - name: Run tests
-        env:
-          PYTHONPATH: .
-          AUTOML_RUN_NETWORK_TESTS: "1"
-        run: coverage run --parallel-mode -m pytest
-
-      # Parallel coverage data from the main process, threads and the
-      # subprocesses started by the worker pool must be merged before the
-      # report is produced and the 90% threshold is enforced.
-      - name: Combine coverage data
-        run: coverage combine
-
-      - name: Report coverage
-        run: coverage report
-
-      - name: Write coverage XML
-        run: coverage xml
+      # The release wiring is validated on every push so a broken CI change is
+      # caught before a release tag depends on it.
+      - name: Check the release configuration guard
+        run: |
+          python scripts/check_release_configuration.py
 
       # The engine must work with the contract installed from the built wheel,
-      # and its public ``__all__`` surface must stay importable.
+      # and its public ``__all__`` surface must stay importable. This is the
+      # distribution smoke check for an ordinary commit.
       - name: Verify the engine against the built contract wheel
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
@@ -91,95 +85,6 @@ jobs:
           python "$GITHUB_WORKSPACE/scripts/smoke_engine_install.py" \
             --expected-contract-version "$VERSION" \
             --forbid-source-root "$GITHUB_WORKSPACE"
-
-      # Regression benchmark of the Sanity Gate on the target pipeline — a mandatory
-      # gate. Compares pipeline variants (baseline:
-      # all_algorithms + select(cv_best, winner); target:
-      # all_algorithms + select(sanity_gate, top_k) + refine +
-      # select(sanity_gate, winner)), prints the table
-      # «dataset x variant x winner x gate» and blocks the run when the
-      # thresholds are violated: 0 winner changes on reference datasets,
-      # 100% changes on degenerate ones.
-      - name: Run Sanity Gate pipeline-variant benchmark
-        env:
-          PYTHONPATH: .
-        run: python benchmarks/run_sanity_gate_benchmark.py
-
-      # Regression benchmark of the BBC-CV estimate after adaptive HPO — a
-      # mandatory gate. On synthetic datasets with a known quality ceiling
-      # (linear ridge cases + the signal-free case) it runs the full
-      # adaptive HPO (Optuna), computes bbc_cv_score over the trial OOF
-      # matrix, and compares it with a repeated external hold-out of the
-      # SELECTED configuration on fresh data. Blocks the run when the
-      # thresholds are violated: |median gap (BBC-CV − external)| > 0.025
-      # for the pooled per-case seed set, or a positive BBC-CV estimate on
-      # the signal-free case (pure selection bias).
-      - name: Run BBC-CV after-adaptive-HPO benchmark
-        env:
-          PYTHONPATH: .
-        run: python benchmarks/run_bbc_adaptive_hpo_benchmark.py --ci
-
-      - name: Upload results to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-  # The single event-driven mutation tier. Every module listed in
-  # ``scripts/mutation_scope.json`` is mutated by this push/pull_request job and
-  # the per-module kill rate is gated against ``scripts/mutation_baseline.json``
-  # ("no lower than the baseline minus 2 percentage points"). The tests marked
-  # ``mutation`` are deliberately behaviour-oriented: a high survivor rate would
-  # mean the tests repeat the implementation instead of checking it. Every
-  # check is event-driven (push, pull_request, release tag); the
-  # ``timeout-minutes`` budget is the only time-based bound.
-  mutation:
-    name: Mutation tests (scope ratchet, ${{ matrix.group }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: fast
-            modules: >-
-              --module src/configurable_automl_engine/common/bbc_cv.py
-              --module src/configurable_automl_engine/common/metrics.py
-              --module src/configurable_automl_engine/common/scorer_primitives.py
-              --module src/configurable_automl_engine/hpo/target_domain.py
-              --module src/configurable_automl_engine/preprocessing/outliers.py
-          - group: robust-winner
-            modules: >-
-              --module src/configurable_automl_engine/training_engine/robust_winner.py
-          - group: sanity-circuits
-            modules: >-
-              --module src/configurable_automl_engine/training_engine/sanity_circuits.py
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e configurable-automl-contracts
-          pip install -e ".[all,test]"
-
-      - name: Run the event-driven mutation gate
-        run: python scripts/run_mutation_tests.py --max-children 4 ${{ matrix.modules }}
-
-      - name: Upload the mutation report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mutation-report-${{ matrix.group }}
-          path: mutation-report.json
-          if-no-files-found: warn
 
   # Mandatory security scan of the shipped packages. The full report is
   # printed for visibility and the baseline gate fails the job only for new
@@ -208,19 +113,20 @@ jobs:
           bandit -r src configurable-automl-contracts/src -f txt --exit-zero
           bandit -r src configurable-automl-contracts/src -ll -b .bandit-baseline.json
 
-  # The published package declares Python 3.11-3.14. Every push and pull
-  # request runs the fast subset on each supported interpreter on Linux,
-  # Windows and macOS; a release tag runs the full suite in the ``release``
-  # job before the release can publish.
+  # Reduced compatibility matrix for ordinary commits: only the extreme
+  # supported interpreters on every declared OS. It runs the platform-sensitive
+  # selection plus the cheap import-layer, structure, model and
+  # contract-compatibility checks. The full suite on every interpreter runs in
+  # the ``release`` job for a release tag, so the two jobs do not overlap.
   versions:
     if: github.ref_type != 'tag'
-    name: Python ${{ matrix.python-version }} on ${{ matrix.os }} tests
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }} smoke tests
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: ["ubuntu-latest", "windows-latest", "macos-latest"]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.14"]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -234,7 +140,7 @@ jobs:
       # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
       # ``XGBoostError`` during test collection, before any test can run.
       - name: Install OpenMP runtime for XGBoost (macOS)
-        if: runner.os == 'macOS' && github.ref_type != 'tag'
+        if: runner.os == 'macOS'
         run: brew install libomp
 
       - name: Install dependencies
@@ -250,7 +156,7 @@ jobs:
       # picked up automatically. The cheap import-layer, structure, model and
       # contract-compatibility checks are added on top; they fail fast when an
       # interpreter is not supported.
-      - name: Run the fast test subset
+      - name: Run the smoke and platform-sensitive tests
         if: github.ref_type != 'tag'
         env:
           PYTHONPATH: .
@@ -258,44 +164,11 @@ jobs:
           pytest -m platform_sensitive
           pytest tests/test_import_layers.py tests/test_import_side_effects.py tests/test_module_structure.py tests/test_models.py tests/engine/test_contract_compatibility.py
 
-  # The declared lower bounds are a supported range, not documentation:
-  # installing with `--resolution lowest-direct` pins every direct dependency
-  # to its floor (transitive ones resolve to the highest compatible release)
-  # and the suite must pass on that set.
-  minimum-versions:
-    name: Minimum dependency versions
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install uv
-        run: python -m pip install uv
-
-      - name: Install the lowest allowed direct dependency versions
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
-        run: |
-          uv venv --python 3.11
-          uv pip install --resolution lowest-direct \
-            -e configurable-automl-contracts -e ".[test,xgboost]"
-
-      - name: Show the resolved versions
-        run: uv pip list
-
-      - name: Run the suite on the minimum versions
-        env:
-          PYTHONPATH: .
-        run: .venv/bin/python -m pytest --ignore=tests/contracts
-
   # The contract is independent from the engine: it is checked, built and
   # installed in a clean environment without the engine runtime packages.
+  # Heavy gate: release tags and explicit manual runs only.
   contracts:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: Contract distribution
     runs-on: ubuntu-latest
     steps:
@@ -361,26 +234,33 @@ jobs:
             --engine-wheel dist/engine/*.whl \
             --engine-sdist dist/engine/*.tar.gz
 
-  # Platform-sensitive behaviour is selected by the ``platform_sensitive``
-  # marker (process start methods, shared memory, file locking, path handling,
-  # logging/rotation, artifact containers and export) instead of a hand-picked
-  # file list, so a new platform-dependent test is picked up automatically.
-  # The process-pool machinery depends on the interpreter: Python 3.14 changed
-  # the default POSIX start method and added the public
-  # ProcessPoolExecutor.terminate_workers() / kill_workers(). The job therefore
-  # runs on the oldest and the newest supported version of every OS on push and
-  # pull request. The release-tag full suite (Windows/macOS with the Linux-only
-  # tests excluded, Linux including them) runs in the ``release`` job.
-  platform:
-    if: github.ref_type != 'tag'
-    name: Platform-sensitive tests (Python ${{ matrix.python-version }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  # The single event-driven mutation tier. Every module listed in
+  # ``scripts/mutation_scope.json`` is mutated and the per-module kill rate is
+  # gated against ``scripts/mutation_baseline.json`` ("no lower than the
+  # baseline minus 2 percentage points"). Heavy gate: release tags and explicit
+  # manual runs only.
+  mutation:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    name: Mutation tests (scope ratchet, ${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-latest", "windows-latest", "macos-latest"]
-        python-version: ["3.11", "3.14"]
+        include:
+          - group: fast
+            modules: >-
+              --module src/configurable_automl_engine/common/bbc_cv.py
+              --module src/configurable_automl_engine/common/metrics.py
+              --module src/configurable_automl_engine/common/scorer_primitives.py
+              --module src/configurable_automl_engine/hpo/target_domain.py
+              --module src/configurable_automl_engine/preprocessing/outliers.py
+          - group: robust-winner
+            modules: >-
+              --module src/configurable_automl_engine/training_engine/robust_winner.py
+          - group: sanity-circuits
+            modules: >-
+              --module src/configurable_automl_engine/training_engine/sanity_circuits.py
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -388,31 +268,139 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
 
-      # The XGBoost wheel links against libomp at runtime on macOS. Without
-      # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
-      # ``XGBoostError`` during test collection, before any test can run.
-      - name: Install OpenMP runtime for XGBoost (macOS)
-        if: runner.os == 'macOS'
-        run: brew install libomp
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e configurable-automl-contracts
+          pip install -e ".[all,test]"
 
-      # The Windows and macOS entries install on a release tag too: they run
-      # the full (Linux-only tests excluded) suite there.
+      - name: Run the event-driven mutation gate
+        run: python scripts/run_mutation_tests.py --max-children 4 ${{ matrix.modules }}
+
+      - name: Upload the mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report-${{ matrix.group }}
+          path: mutation-report.json
+          if-no-files-found: warn
+
+  # The declared lower bounds are a supported range, not documentation:
+  # installing with `--resolution lowest-direct` pins every direct dependency
+  # to its floor and the suite must pass on that set. Heavy gate: release tags
+  # and explicit manual runs only.
+  minimum-versions:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    name: Minimum dependency versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Install the lowest allowed direct dependency versions
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
+        run: |
+          uv venv --python 3.11
+          uv pip install --resolution lowest-direct \
+            -e configurable-automl-contracts -e ".[test,xgboost]"
+
+      - name: Show the resolved versions
+        run: uv pip list
+
+      - name: Run the suite on the minimum versions
+        env:
+          PYTHONPATH: .
+        run: .venv/bin/python -m pytest --ignore=tests/contracts
+
+  # Full coverage and the mandatory numerical benchmarks. Heavy gate: release
+  # tags and explicit manual runs only.
+  coverage:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    name: Coverage and benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e configurable-automl-contracts
           pip install -e ".[all,test]"
 
-      - name: Run the platform-sensitive tests
+      - name: Run tests
         env:
           PYTHONPATH: .
-        run: pytest -m platform_sensitive
+          AUTOML_RUN_NETWORK_TESTS: "1"
+        run: coverage run --parallel-mode -m pytest
 
-  # On a release tag the full suite runs on every declared platform: ubuntu ×
-  # 3.11–3.14 and windows/macos × 3.11/3.14. Linux runs the whole suite
-  # (including the ``linux_only`` tests and the network tests enabled by
+      # Parallel coverage data from the main process, threads and the
+      # subprocesses started by the worker pool must be merged before the
+      # report is produced and the 90% threshold is enforced.
+      - name: Combine coverage data
+        run: coverage combine
+
+      - name: Report coverage
+        run: coverage report
+
+      - name: Write coverage XML
+        run: coverage xml
+
+      # Regression benchmark of the Sanity Gate on the target pipeline — a mandatory
+      # gate. Compares pipeline variants (baseline:
+      # all_algorithms + select(cv_best, winner); target:
+      # all_algorithms + select(sanity_gate, top_k) + refine +
+      # select(sanity_gate, winner)), prints the table
+      # «dataset x variant x winner x gate» and blocks the run when the
+      # thresholds are violated: 0 winner changes on reference datasets,
+      # 100% changes on degenerate ones.
+      - name: Run Sanity Gate pipeline-variant benchmark
+        env:
+          PYTHONPATH: .
+        run: python benchmarks/run_sanity_gate_benchmark.py
+
+      # Regression benchmark of the BBC-CV estimate after adaptive HPO — a
+      # mandatory gate. On synthetic datasets with a known quality ceiling
+      # (linear ridge cases + the signal-free case) it runs the full
+      # adaptive HPO (Optuna), computes bbc_cv_score over the trial OOF
+      # matrix, and compares it with a repeated external hold-out of the
+      # SELECTED configuration on fresh data. Blocks the run when the
+      # thresholds are violated: |median gap (BBC-CV − external)| > 0.025
+      # for the pooled per-case seed set, or a positive BBC-CV estimate on
+      # the signal-free case (pure selection bias).
+      - name: Run BBC-CV after-adaptive-HPO benchmark
+        env:
+          PYTHONPATH: .
+        run: python benchmarks/run_bbc_adaptive_hpo_benchmark.py --ci
+
+      - name: Upload results to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  # On a release tag the full suite runs on every declared platform: every OS
+  # crossed with Python 3.11–3.14. Linux runs the whole suite (including the
+  # ``linux_only`` tests and the network tests enabled by
   # ``AUTOML_RUN_NETWORK_TESTS``); Windows and macOS run the full suite with the
   # ``linux_only`` tests excluded. A platform failure blocks the release on
   # purpose.
@@ -436,9 +424,17 @@ jobs:
           - os: "windows-latest"
             python-version: "3.11"
           - os: "windows-latest"
+            python-version: "3.12"
+          - os: "windows-latest"
+            python-version: "3.13"
+          - os: "windows-latest"
             python-version: "3.14"
           - os: "macos-latest"
             python-version: "3.11"
+          - os: "macos-latest"
+            python-version: "3.12"
+          - os: "macos-latest"
+            python-version: "3.13"
           - os: "macos-latest"
             python-version: "3.14"
     steps:

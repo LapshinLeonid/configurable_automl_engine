@@ -42,6 +42,12 @@ def github_publish_text() -> str:
 
 
 @pytest.fixture(scope="module")
+def engine_publish_text() -> str:
+    path = REPO_ROOT / ".github" / "workflows" / "publish.yaml"
+    return path.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
 def github_ci_text() -> str:
     path = REPO_ROOT / ".github" / "workflows" / "CI.yaml"
     return path.read_text(encoding="utf-8")
@@ -417,8 +423,8 @@ def test_sourcecraft_rejects_a_flow_style_branch_entry(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     text = sourcecraft_text.replace(
-        "\n  pull_request:",
-        "\n    - {workflows: [publish-contracts], filter: {branches: [main]}}\n\n  pull_request:",
+        "  push:\n",
+        "  push:\n    - {workflows: [publish-contracts], filter: {branches: [main]}}\n",
         1,
     )
     assert "publish-contracts" in messages(guard.check_sourcecraft_ci(text))
@@ -428,8 +434,8 @@ def test_sourcecraft_rejects_a_bare_dash_branch_entry(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     text = sourcecraft_text.replace(
-        "\n  pull_request:",
-        "\n    -\n      workflows: [publish-contracts]\n      filter:\n        branches: [main]\n\n  pull_request:",
+        "  push:\n",
+        "  push:\n    -\n      workflows: [publish-contracts]\n      filter:\n        branches: [main]\n",
         1,
     )
     assert "publish-contracts" in messages(guard.check_sourcecraft_ci(text))
@@ -477,16 +483,19 @@ def test_sourcecraft_rejects_a_second_branch_publish_entry(
     assert "publish-contracts" in messages(guard.check_sourcecraft_ci(text))
 
 
-def test_sourcecraft_requires_pull_request_quality_workflow(
+def test_sourcecraft_rejects_a_pull_request_trigger(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
-    text = inside(
-        sourcecraft_text,
-        "  pull_request:\n",
-        "workflows: [quality-checks]",
-        "workflows: [ci-static-analysis-only]",
+    assert "  pull_request:" not in sourcecraft_text
+    text = sourcecraft_text.replace(
+        "  push:\n",
+        "  pull_request:\n    - workflows: [quality-checks]\n\n  push:\n",
+        1,
     )
-    assert "quality-checks" in messages(guard.check_sourcecraft_ci(text))
+    assert text != sourcecraft_text
+    assert "pull_request must not trigger CI" in messages(
+        guard.check_sourcecraft_ci(text)
+    )
 
 
 def test_sourcecraft_synchronizes_tags_to_github(
@@ -496,11 +505,11 @@ def test_sourcecraft_synchronizes_tags_to_github(
     assert "tag ref" in messages(guard.check_sourcecraft_ci(text))
 
 
-def test_sourcecraft_requires_pull_request_checks(
+def test_sourcecraft_accepts_a_configuration_without_pull_request(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
-    text = sourcecraft_text.replace("  pull_request:\n", "  manual_only:\n", 1)
-    assert "pull requests" in messages(guard.check_sourcecraft_ci(text))
+    assert "  pull_request:" not in sourcecraft_text
+    assert "pull_request" not in messages(guard.check_sourcecraft_ci(sourcecraft_text))
 
 
 def test_sourcecraft_requires_the_publication_workflow(
@@ -964,6 +973,51 @@ def test_github_publication_binds_isolation_to_the_resolving_install(
     assert "--isolated" in messages(guard.check_github_publish(text))
 
 
+def test_engine_publish_is_wired(guard: ModuleType, engine_publish_text: str) -> None:
+    assert guard.check_engine_publish(engine_publish_text) == []
+
+
+def test_engine_publish_verifies_ci_for_the_release_tag(
+    guard: ModuleType, engine_publish_text: str
+) -> None:
+    text = engine_publish_text.replace(
+        '| jq -r --arg tag "${RELEASE_TAG}" \\\n'
+        "                '.workflow_runs[] | select(.head_branch == $tag) | "
+        '[.id, .status, (.conclusion // "-"), .html_url] | @tsv\')',
+        '--jq \'.workflow_runs[] | [.id, .status, (.conclusion // "-"), '
+        ".html_url] | @tsv'\\)",
+        1,
+    )
+    assert text != engine_publish_text
+    assert "head_branch" in messages(guard.check_engine_publish(text))
+
+
+def test_engine_publish_requires_the_ci_verification_job(
+    guard: ModuleType, engine_publish_text: str
+) -> None:
+    document = load_document(engine_publish_text)
+    jobs = document["jobs"]
+    assert isinstance(jobs, dict)
+    for step in jobs["verify-ci"]["steps"]:  # type: ignore[index]
+        if "actions/workflows/CI.yaml/runs" in str(step.get("run", "")):
+            step["run"] = "echo skipped"
+    text = dump_document(document)
+    assert "no job that verifies CI" in messages(guard.check_engine_publish(text))
+
+
+def test_engine_publish_runs_after_the_ci_verification(
+    guard: ModuleType, engine_publish_text: str
+) -> None:
+    document = load_document(engine_publish_text)
+    jobs = document["jobs"]
+    assert isinstance(jobs, dict)
+    jobs["publish"]["needs"] = []  # type: ignore[index]
+    text = dump_document(document)
+    assert "must depend on the CI-verification job" in messages(
+        guard.check_engine_publish(text)
+    )
+
+
 def test_uploader_cannot_use_skip_existing_or_a_password(
     guard: ModuleType,
 ) -> None:
@@ -989,7 +1043,12 @@ def test_violation_paths_follow_the_repo_root(
     ci_path = tmp_path / "ci.yaml"
     github_path = tmp_path / "publish.yaml"
     ci_violations = guard.check_sourcecraft_ci(
-        sourcecraft_text.replace("  pull_request:\n", "  no_pr:\n", 1), ci_path
+        sourcecraft_text.replace(
+            "scripts/contract_release.py publish",
+            "scripts/contract_release.py upload",
+            1,
+        ),
+        ci_path,
     )
     github_violations = guard.check_github_publish(
         github_publish_text.replace('"contracts-v*"', '"v*"'), github_path
@@ -1000,11 +1059,15 @@ def test_violation_paths_follow_the_repo_root(
     assert {violation.path for violation in github_violations} == {github_path}
 
 
-def test_github_ci_requires_pull_request_checks(
+def test_github_ci_rejects_a_pull_request_trigger(
     guard: ModuleType, github_ci_text: str
 ) -> None:
-    text = github_ci_text.replace("  pull_request:\n", "", 1)
-    assert "pull requests" in messages(guard.check_github_ci(text))
+    assert "  pull_request:" not in github_ci_text
+    text = github_ci_text.replace("  push:\n", "  push:\n  pull_request:\n", 1)
+    assert text != github_ci_text
+    assert "must not be triggered on pull requests" in messages(
+        guard.check_github_ci(text)
+    )
 
 
 def test_github_ci_path_follows_the_repo_root(
@@ -1024,8 +1087,8 @@ def test_github_ci_rejects_a_commented_out_guard(
     text = github_ci_text.replace(
         "          python scripts/check_release_configuration.py",
         "          # python scripts/check_release_configuration.py",
-        1,
     )
+    assert text != github_ci_text
     assert "check_release_configuration.py" in messages(guard.check_github_ci(text))
 
 
@@ -1068,13 +1131,33 @@ def test_github_ci_main_job_requires_setup_python_v5(
 def test_github_ci_matrix_covers_every_supported_version(
     guard: ModuleType, github_ci_text: str
 ) -> None:
+    # The reduced push matrix runs only the extreme interpreters; dropping one
+    # of them must be reported.
     text = github_ci_text.replace(
-        '        python-version: ["3.11", "3.12", "3.13", "3.14"]',
-        '        python-version: ["3.11", "3.12", "3.13"]',
+        '        python-version: ["3.11", "3.14"]',
+        '        python-version: ["3.11"]',
         1,
     )
     assert text != github_ci_text
-    assert "3.14" in messages(guard.check_github_ci_python_versions(text))
+    assert "extreme supported interpreters" in messages(
+        guard.check_github_ci_python_versions(text)
+    )
+
+
+def test_github_ci_release_matrix_covers_every_combination(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    # Dropping one OS/version combination from the release matrix must be
+    # reported so the release never runs on an incomplete matrix.
+    text = github_ci_text.replace(
+        '          - os: "macos-latest"\n            python-version: "3.13"\n',
+        "",
+        1,
+    )
+    assert text != github_ci_text
+    assert "full compatibility matrix" in messages(
+        guard.check_github_ci_python_versions(text)
+    )
 
 
 def test_github_ci_matrix_runs_the_fast_subset_outside_releases(
@@ -1102,10 +1185,12 @@ def test_github_ci_matrix_runs_the_full_suite_for_a_release(
 
 def release_job(document: dict[str, object]) -> dict[str, object]:
     """Return the tag-only release job from a parsed CI workflow."""
-    for job in document["jobs"].values():  # type: ignore[union-attr]
-        if "github.ref_type == 'tag'" in str(job.get("if", "")):
-            return job  # type: ignore[return-value]
-    raise AssertionError("CI has no release-tag job")
+    jobs = document["jobs"]
+    assert isinstance(jobs, dict)
+    job = jobs.get("release")
+    if job is None:
+        raise AssertionError("CI has no release-tag job")
+    return job  # type: ignore[return-value]
 
 
 def test_github_ci_release_job_is_required(
@@ -1199,66 +1284,23 @@ def test_guard_cli_reports_failures(
 PAT_SECRET = "${{ secrets.PYPI_REGISTRY_PAT }}"
 
 
-@pytest.mark.parametrize(
-    "replacement",
-    [
-        (
-            "  pull_request:\n"
-            "    - workflows: [quality-checks]\n"
-            "      filter:\n"
-            '        target_branches: ["**"]\n'
-            "    - {workflows: [quality-checks, publish-contracts], "
-            'filter: {target_branches: ["**"]}}'
-        ),
-        (
-            "  pull_request:\n"
-            "    - workflows: [quality-checks]\n"
-            "      filter:\n"
-            '        target_branches: ["**"]\n'
-            "    - {workflows: [publish-contracts], "
-            'filter: {target_branches: ["**"]}}'
-        ),
-        "  pull_request: [publish-contracts]",
-        "  pull_request: publish-contracts",
-    ],
-)
 def test_sourcecraft_rejects_release_workflows_in_pull_request(
-    guard: ModuleType, sourcecraft_text: str, replacement: str
-) -> None:
-    original = (
-        "  pull_request:\n"
-        "    - workflows: [quality-checks]\n"
-        "      filter:\n"
-        '        target_branches: ["**"]'
-    )
-    text = sourcecraft_text.replace(original, replacement, 1)
-    assert text != sourcecraft_text
-    violations = messages(guard.check_sourcecraft_ci(text))
-    assert "pull_request entry" in violations
-    assert "publish-contracts" in violations
-
-
-def test_sourcecraft_rejects_a_bare_dash_release_pull_request_entry(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     text = sourcecraft_text.replace(
-        "\n  pull_request:\n    - workflows: [quality-checks]",
+        "  push:\n",
         (
-            "\n  pull_request:\n"
-            "    - workflows: [quality-checks]\n"
-            "      filter:\n"
-            '        target_branches: ["**"]\n'
-            "    -\n"
-            "      workflows: [sync-to-github]\n"
-            "      filter:\n"
-            '        target_branches: ["**"]'
+            "  pull_request:\n"
+            "    - workflows: [quality-checks, publish-contracts]\n"
+            '      filter: {target_branches: ["**"]}\n'
+            "\n  push:\n"
         ),
         1,
     )
     assert text != sourcecraft_text
-    text = messages(guard.check_sourcecraft_ci(text))
-    assert "pull_request entry" in text
-    assert "sync-to-github" in text
+    violations = messages(guard.check_sourcecraft_ci(text))
+    assert "pull_request must not trigger CI" in violations
+    assert "publish-contracts" in violations
 
 
 def test_sourcecraft_rejects_a_needs_dash_that_allows_parallel_tasks(
@@ -1770,15 +1812,9 @@ def test_sourcecraft_requires_consumer_e2e_before_publish(
 def test_sourcecraft_rejects_a_nested_list_pull_request_entry(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
-    original = (
-        "  pull_request:\n"
-        "    - workflows: [quality-checks]\n"
-        "      filter:\n"
-        '        target_branches: ["**"]'
-    )
     text = sourcecraft_text.replace(
-        original,
-        (original + "\n    - [publish-contracts]"),
+        "  push:\n",
+        "  pull_request:\n    - [publish-contracts]\n\n  push:\n",
         1,
     )
     assert text != sourcecraft_text
@@ -1790,20 +1826,14 @@ def test_sourcecraft_rejects_a_nested_list_pull_request_entry(
 def test_sourcecraft_rejects_a_pull_request_entry_without_workflows(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
-    original = (
-        "  pull_request:\n"
-        "    - workflows: [quality-checks]\n"
-        "      filter:\n"
-        '        target_branches: ["**"]'
-    )
     text = sourcecraft_text.replace(
-        original,
-        (original + '\n    - filter:\n        target_branches: ["**"]'),
+        "  push:\n",
+        '  pull_request:\n    - filter: {target_branches: ["**"]}\n\n  push:\n',
         1,
     )
     assert text != sourcecraft_text
     violations = messages(guard.check_sourcecraft_ci(text))
-    assert "pull_request entry" in violations
+    assert "pull_request must not trigger CI" in violations
     assert "all workflows" in violations
 
 
@@ -1811,12 +1841,12 @@ def test_sourcecraft_rejects_release_workflows_on_schedule(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     text = sourcecraft_text.replace(
-        "\n  pull_request:",
+        "\n  push:",
         (
             "\n  schedule:\n"
             "    - workflows: [publish-contracts]\n"
             "      interval: 1h\n"
-            "\n  pull_request:"
+            "\n  push:"
         ),
         1,
     )
@@ -1830,12 +1860,8 @@ def test_sourcecraft_rejects_release_workflows_on_an_event_trigger(
     guard: ModuleType, sourcecraft_text: str
 ) -> None:
     text = sourcecraft_text.replace(
-        "\n  pull_request:",
-        (
-            "\n  issue_comment.create:\n"
-            "    - workflows: [sync-to-github]\n"
-            "\n  pull_request:"
-        ),
+        "\n  push:",
+        ("\n  issue_comment.create:\n    - workflows: [sync-to-github]\n\n  push:"),
         1,
     )
     assert text != sourcecraft_text

@@ -11,17 +11,15 @@ on:
     - workflows: [quality-checks]
       filter:
         branches: ["**"]
+    - workflows: [release-checks]
+      filter:
+        tags: ["v*"]
     - workflows: [publish-contracts]
       filter:
         tags: ["contracts-v*"]
     - workflows: [sync-to-github]
       filter:
         tags: ["contracts-v*"]
-
-  pull_request:
-    - workflows: [quality-checks]
-      filter:
-        target_branches: ["**"]
 
 workflows:
   # ----------------------------------------------------
@@ -345,18 +343,19 @@ workflows:
                 Commit and push fixes to the '${SOURCECRAFT_COMMIT_REF_NAME}' branch. Update the existing PR description with relevant changes and verification results. Do not wait for CI or generate a separate completion report.
                 "
 
-# ----------------------------------------------------
-  # Run code quality checks on every push
+  # ----------------------------------------------------
+  # Reduced checks for an ordinary push: lint, types, import layers, the
+  # architecture and release guards, the security scan and the contract smoke
+  # gates. The full engine suite, coverage, mutation, the statistical
+  # regression and the minimum-dependency run live in the release-checks
+  # workflow, which only a release tag triggers.
   # ----------------------------------------------------
   quality-checks:
     tasks:
       - name: run-quality-checks
         cubes:
-          # Native cubes share the worker environment within a task, so every
-          # test cube reuses the dependencies installed by the first cube.
-          # They also run as separate cubes: the platform limits a single
-          # cube to 1200 seconds, so lint and test groups get independent
-          # budgets and the slow test files are split across cubes.
+          # The native worker ships Python 3.10, while the project requires
+          # >=3.11; the shared setup script installs 3.11.
           - name: lint-and-typecheck
             script:
               # The native worker ships Python 3.10, while the project
@@ -419,108 +418,6 @@ workflows:
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
 
-          # The engine suite does not fit into a single cube (1200 second
-          # limit), so it runs as three shards inside this task. The cubes
-          # share the task workspace and execute one by one in declaration
-          # order (A, then B, then C), which keeps the per-shard coverage
-          # data files in one place for ``coverage-report``. The heavy root
-          # ``tests/test_[n-z]*.py`` modules are split by range: shard B runs
-          # ``n-r`` and shard C runs ``s-z``. Every shard uses coverage's
-          # parallel mode, and ``coverage-report`` waits for all of them
-          # before merging the data files and evaluating the threshold.
-          - name: run-tests-a
-            needs: [lint-and-typecheck]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  4a. RUN TESTS AND COVERAGE (Pytest, shard A)"
-                echo "═══════════════════════════════════════════════════════════════"
-                # Contract tests, including the network-dependent isolated
-                # installs, run in the contracts-guarantees task instead.
-                # The slow refactor safety net runs in its own cube below.
-                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
-                  --ignore=tests/test_refactor_safety_net.py \
-                  --ignore=tests/test_statistical_regression.py \
-                  --ignore-glob='tests/test_[n-z]*.py' tests
-
-          - name: run-tests-b
-            needs: [lint-and-typecheck]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  4b. RUN TESTS AND COVERAGE (Pytest, shard B)"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
-                  --ignore=tests/test_refactor_safety_net.py \
-                  --ignore=tests/test_statistical_regression.py \
-                  --ignore=tests/engine \
-                  --ignore-glob='tests/test_[a-m]*.py' \
-                  --ignore-glob='tests/test_[s-z]*.py' tests
-
-          - name: run-tests-c
-            needs: [lint-and-typecheck]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  4c. RUN TESTS AND COVERAGE (Pytest, shard C)"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
-                  --ignore=tests/test_refactor_safety_net.py \
-                  --ignore=tests/test_statistical_regression.py \
-                  --ignore=tests/engine \
-                  --ignore-glob='tests/test_[a-r]*.py' tests
-
-          - name: run-refactor-safety-net
-            needs: [lint-and-typecheck]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  5. REFACTOR SAFETY NET (Pytest)"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 -m coverage run --parallel-mode -m pytest \
-                  tests/test_refactor_safety_net.py
-
-          # Distribution-based quality regression suite. It is separated from
-          # the generic shards (which ignore its file) so its reference
-          # comparison has an independent budget and an isolated failure
-          # signal. It runs the engine over a fixed seed set and compares the
-          # score distributions against the versioned golden file.
-          - name: run-statistical-regression
-            needs: [lint-and-typecheck]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  5a. STATISTICAL REGRESSION (Pytest, reference distributions)"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 -m coverage run --parallel-mode -m pytest \
-                  tests/test_statistical_regression.py
-
-          # Every test cube records coverage in coverage's parallel mode:
-          # each process writes its own data file, so all data files must be
-          # merged before the report and the 90% threshold are evaluated.
-          - name: coverage-report
-            needs: [run-tests-a, run-tests-b, run-tests-c, run-refactor-safety-net, run-statistical-regression]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  COMBINE AND REPORT COVERAGE"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 -m coverage combine
-                python3.11 -m coverage report
-                python3.11 -m coverage xml
-
       # The contract-wheel install check only needs the repository sources:
       # it builds both distributions and exercises the engine from the built
       # wheels. It does not read coverage data, so it runs as its own task in
@@ -564,55 +461,6 @@ workflows:
                     --forbid-source-root "$REPO_DIR"
                 )
                 echo "✅ Engine works with the built contract wheel and its public __all__ surface"
-
-      - name: mutation-testing
-        cubes:
-          # The platform caps a single cube at 1200 seconds. The expanded
-          # scope no longer fits one cube, so the modules are split into
-          # groups that each finish well inside the cap; the native cubes
-          # share the worker environment, so only the first one installs.
-          - name: mutation-setup
-            script:
-              - |
-                set -e
-                bash scripts/setup_python311.sh
-                python3.11 --version
-                python3.11 -m pip install --upgrade pip
-                python3.11 -m pip install --ignore-installed blinker
-                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
-                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
-
-          - name: mutation-fast-modules
-            needs: [mutation-setup]
-            script:
-              - |
-                set -e
-                echo ""
-                echo "═══════════════════════════════════════════════════════════════"
-                echo "  MUTATION TESTS (mutmut, numerical core)"
-                echo "═══════════════════════════════════════════════════════════════"
-                python3.11 scripts/run_mutation_tests.py --max-children 8 \
-                  --module src/configurable_automl_engine/common/bbc_cv.py \
-                  --module src/configurable_automl_engine/common/metrics.py \
-                  --module src/configurable_automl_engine/common/scorer_primitives.py \
-                  --module src/configurable_automl_engine/hpo/target_domain.py \
-                  --module src/configurable_automl_engine/preprocessing/outliers.py
-
-          - name: mutation-robust-winner
-            needs: [mutation-setup]
-            script:
-              - |
-                set -e
-                python3.11 scripts/run_mutation_tests.py --max-children 8 \
-                  --module src/configurable_automl_engine/training_engine/robust_winner.py
-
-          - name: mutation-sanity-circuits
-            needs: [mutation-setup]
-            script:
-              - |
-                set -e
-                python3.11 scripts/run_mutation_tests.py --max-children 8 \
-                  --module src/configurable_automl_engine/training_engine/sanity_circuits.py
 
       # Mandatory security scan of the shipped packages. It runs as its own
       # task so that a failing lint or test task cannot skip it. The full
@@ -733,6 +581,190 @@ workflows:
                   --engine-sdist "$ENGINE_SDIST"
                 echo "✅ Engine artifacts: contract sources are not included"
 
+  # ----------------------------------------------------
+  # Mirror configurable-automl-contracts to the SourceCraft PyPI registry
+  #
+  # Public PyPI is the canonical channel and is published by
+  # .github/workflows/publish-contracts.yaml. This workflow keeps the
+  # organization registry in sync for private consumers.
+  #
+  # Runs only for a contracts-v<version> tag. The workflow refuses to upload
+  # when the tag and pyproject.toml disagree, when a quality gate fails, when
+  # the registry variable is missing or when the PAT secret is absent. The
+  # published package is then installed back from the registry and exercised
+  # as an external consumer without the engine.
+  # ----------------------------------------------------
+  # ----------------------------------------------------
+  # Heavy checks for an engine release tag (v*): the full engine suite
+  # with the 90% coverage gate, the statistical regression, the mutation
+  # ratchet and the minimum-dependency run. An ordinary push never pays
+  # for them.
+  # ----------------------------------------------------
+  release-checks:
+    tasks:
+      - name: run-release-tests
+        cubes:
+          - name: release-setup
+            script:
+              - |
+                set -e
+                bash scripts/setup_python311.sh
+                python3.11 --version
+                python3.11 -m pip install --upgrade pip
+                python3.11 -m pip install --ignore-installed blinker
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
+
+          # The engine suite does not fit into a single cube (1200 second
+          # limit), so it runs as three shards inside this task. The cubes
+          # share the task workspace and execute one by one in declaration
+          # order (A, then B, then C), which keeps the per-shard coverage
+          # data files in one place for ``coverage-report``. The heavy root
+          # ``tests/test_[n-z]*.py`` modules are split by range: shard B runs
+          # ``n-r`` and shard C runs ``s-z``. Every shard uses coverage's
+          # parallel mode, and ``coverage-report`` waits for all of them
+          # before merging the data files and evaluating the threshold.
+          - name: run-tests-a
+            needs: [release-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  4a. RUN TESTS AND COVERAGE (Pytest, shard A)"
+                echo "═══════════════════════════════════════════════════════════════"
+                # Contract tests, including the network-dependent isolated
+                # installs, run in the contracts-guarantees task instead.
+                # The slow refactor safety net runs in its own cube below.
+                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
+                  --ignore-glob='tests/test_[n-z]*.py' tests
+
+          - name: run-tests-b
+            needs: [release-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  4b. RUN TESTS AND COVERAGE (Pytest, shard B)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
+                  --ignore=tests/engine \
+                  --ignore-glob='tests/test_[a-m]*.py' \
+                  --ignore-glob='tests/test_[s-z]*.py' tests
+
+          - name: run-tests-c
+            needs: [release-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  4c. RUN TESTS AND COVERAGE (Pytest, shard C)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest --ignore=tests/contracts \
+                  --ignore=tests/test_refactor_safety_net.py \
+                  --ignore=tests/test_statistical_regression.py \
+                  --ignore=tests/engine \
+                  --ignore-glob='tests/test_[a-r]*.py' tests
+
+          - name: run-refactor-safety-net
+            needs: [release-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  5. REFACTOR SAFETY NET (Pytest)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest \
+                  tests/test_refactor_safety_net.py
+
+          # Distribution-based quality regression suite. It is separated from
+          # the generic shards (which ignore its file) so its reference
+          # comparison has an independent budget and an isolated failure
+          # signal. It runs the engine over a fixed seed set and compares the
+          # score distributions against the versioned golden file.
+          - name: run-statistical-regression
+            needs: [release-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  5a. STATISTICAL REGRESSION (Pytest, reference distributions)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage run --parallel-mode -m pytest \
+                  tests/test_statistical_regression.py
+
+          # Every test cube records coverage in coverage's parallel mode:
+          # each process writes its own data file, so all data files must be
+          # merged before the report and the 90% threshold are evaluated.
+          - name: coverage-report
+            needs: [run-tests-a, run-tests-b, run-tests-c, run-refactor-safety-net, run-statistical-regression]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  COMBINE AND REPORT COVERAGE"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m coverage combine
+                python3.11 -m coverage report
+                python3.11 -m coverage xml
+      - name: mutation-testing
+        cubes:
+          # The platform caps a single cube at 1200 seconds. The expanded
+          # scope no longer fits one cube, so the modules are split into
+          # groups that each finish well inside the cap; the native cubes
+          # share the worker environment, so only the first one installs.
+          - name: mutation-setup
+            script:
+              - |
+                set -e
+                bash scripts/setup_python311.sh
+                python3.11 --version
+                python3.11 -m pip install --upgrade pip
+                python3.11 -m pip install --ignore-installed blinker
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[all,test]"
+
+          - name: mutation-fast-modules
+            needs: [mutation-setup]
+            script:
+              - |
+                set -e
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  MUTATION TESTS (mutmut, numerical core)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/common/bbc_cv.py \
+                  --module src/configurable_automl_engine/common/metrics.py \
+                  --module src/configurable_automl_engine/common/scorer_primitives.py \
+                  --module src/configurable_automl_engine/hpo/target_domain.py \
+                  --module src/configurable_automl_engine/preprocessing/outliers.py
+
+          - name: mutation-robust-winner
+            needs: [mutation-setup]
+            script:
+              - |
+                set -e
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/training_engine/robust_winner.py
+
+          - name: mutation-sanity-circuits
+            needs: [mutation-setup]
+            script:
+              - |
+                set -e
+                python3.11 scripts/run_mutation_tests.py --max-children 8 \
+                  --module src/configurable_automl_engine/training_engine/sanity_circuits.py
+
       # The declared lower bounds are a supported range, not documentation:
       # `--resolution lowest-direct` pins every direct dependency to its floor
       # and the engine suite must pass on that set.
@@ -778,19 +810,7 @@ workflows:
                   tests/test_refactor_safety_net.py
                 echo "✅ The safety net passes on the lowest allowed dependency versions"
 
-  # ----------------------------------------------------
-  # Mirror configurable-automl-contracts to the SourceCraft PyPI registry
-  #
-  # Public PyPI is the canonical channel and is published by
-  # .github/workflows/publish-contracts.yaml. This workflow keeps the
-  # organization registry in sync for private consumers.
-  #
-  # Runs only for a contracts-v<version> tag. The workflow refuses to upload
-  # when the tag and pyproject.toml disagree, when a quality gate fails, when
-  # the registry variable is missing or when the PAT secret is absent. The
-  # published package is then installed back from the registry and exercised
-  # as an external consumer without the engine.
-  # ----------------------------------------------------
+
   publish-contracts:
     env:
       # Set the identifier of the SourceCraft PyPI registry from its page.

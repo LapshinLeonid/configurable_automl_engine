@@ -191,6 +191,16 @@ coverage, mutation and statistical regression tests, contract compatibility,
 schema reproducibility, distribution builds, platform/dependency checks,
 and security checks.
 
+CI runs on pushes (branches and release tags) and explicit manual runs; it is
+never triggered by a pull request, so opening or updating a PR does not
+duplicate a run. An ordinary push runs only the cheap tier (Ruff, Mypy,
+import-linter, the architecture and release-configuration guards, the security
+scan and a small smoke/platform selection on Python 3.11 and 3.14 across every
+OS). The heavy tier (the full platform matrix, the 90% coverage gate, mutation,
+the statistical regression, the minimum-dependency run and the distribution
+checks) runs only for a release tag. Engine publication to PyPI requires a
+green CI run of the released tag itself.
+
 The exact scopes, thresholds, and execution conditions are defined by
 project configuration and CI workflows. Checks are event-driven.
 Do not duplicate comprehensive CI validation locally, wait for its completion,
