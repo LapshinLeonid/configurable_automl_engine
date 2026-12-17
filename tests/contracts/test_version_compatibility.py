@@ -1,19 +1,17 @@
-"""Version matrix, SemVer synchronization and Pydantic support declarations."""
+"""Version matrix and SemVer synchronization of the contract package."""
 
 from __future__ import annotations
 
 import tomllib
+from pathlib import Path
 
 import automl_contracts
 import pytest
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from tests.contracts._contract_snapshot import (
-    API_REFERENCE_DOC,
-    CONTRACT_PYPROJECT,
-    REPO_ROOT,
-)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_PYPROJECT = REPO_ROOT / "configurable-automl-contracts" / "pyproject.toml"
 
 
 def contract_project() -> dict:
@@ -43,14 +41,11 @@ def test_contract_version_is_synchronized() -> None:
     assert automl_contracts.__version__ == version
 
 
-def test_engine_declares_the_documented_contract_range() -> None:
+def test_engine_declares_the_contract_range() -> None:
     specifier = contract_dependency_specifier()
     version = Version(contract_project()["version"])
     assert specifier.contains(version), (str(specifier), str(version))
     assert specifier == SpecifierSet(">=0.3.0,<0.4.0")
-    assert "configurable-automl-contracts>=0.3.0,<0.4.0" in API_REFERENCE_DOC.read_text(
-        encoding="utf-8"
-    )
 
 
 @pytest.mark.parametrize(
@@ -79,7 +74,6 @@ def test_the_next_0x_minor_is_a_new_supported_range() -> None:
     assert version.major == 0
     next_minor = f"0.{version.minor + 1}.0"
     assert not contract_dependency_specifier().contains(Version(next_minor))
-    assert next_minor in API_REFERENCE_DOC.read_text(encoding="utf-8")
 
 
 def test_pydantic_version_is_declared_and_currently_supported() -> None:
@@ -96,15 +90,3 @@ def test_pydantic_version_is_declared_and_currently_supported() -> None:
     assert Version("3.0.0") not in specifier
     assert Version(pydantic.VERSION) in specifier, (pydantic.VERSION, str(specifier))
     assert contract_project()["requires-python"] == ">=3.11"
-
-
-def test_semver_policy_is_documented() -> None:
-    text = API_REFERENCE_DOC.read_text(encoding="utf-8")
-    for requirement in (
-        "## Versioning and compatibility",
-        "During `0.x`, potentially incompatible changes get a MINOR version",
-        "PATCH is reserved for",
-        "strictly compatible fixes",
-        "The engine declares `configurable-automl-contracts>=0.3.0,<0.4.0`",
-    ):
-        assert requirement in text

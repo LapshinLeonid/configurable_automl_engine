@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import subprocess
 import sys
@@ -61,6 +62,20 @@ def test_stable_public_submodules() -> None:
     assert protocols.MetricFunction is automl_contracts.MetricFunction
     assert result.ExperimentResult is automl_contracts.ExperimentResult
     assert search_space.SearchSpaceEntry is automl_contracts.SearchSpaceEntry
+
+
+def test_protocols_are_structural() -> None:
+    """``MetricFunction`` and ``ScorerCallable`` are structural protocols."""
+    from automl_contracts.protocols import MetricFunction, ScorerCallable
+
+    assert MetricFunction._is_protocol
+    assert ScorerCallable._is_protocol
+    assert automl_contracts.MetricFunction is MetricFunction
+    assert automl_contracts.ScorerCallable is ScorerCallable
+    parameters = inspect.signature(MetricFunction.__call__).parameters
+    kwargs = parameters.get("kwargs")
+    assert kwargs is not None
+    assert kwargs.kind is inspect.Parameter.VAR_KEYWORD
 
 
 def _imported_roots(path: Path) -> set[str]:

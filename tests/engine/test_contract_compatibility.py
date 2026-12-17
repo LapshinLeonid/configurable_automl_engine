@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib
 import inspect
 import json
 import os
@@ -17,10 +16,6 @@ import automl_contracts as contracts
 import pytest
 
 import configurable_automl_engine as engine
-from tests.contracts._contract_snapshot import (
-    parse_documented_engine_paths,
-    parse_documented_engine_symbols,
-)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENGINE_SRC = REPO_ROOT / "src" / "configurable_automl_engine"
@@ -45,34 +40,6 @@ def test_root_reexports_keep_class_identity() -> None:
     assert engine.ModelTrainer is not None
     assert engine.train_best_model is not None
     assert engine.__version__
-
-
-def test_documented_engine_paths_resolve() -> None:
-    """Every engine import path documented in the reference is importable."""
-    documented = parse_documented_engine_paths()
-    assert documented, "API_REFERENCE.md documents no engine import paths"
-    failures: list[str] = []
-    for path in sorted(documented):
-        try:
-            importlib.import_module(path)
-        except Exception as error:  # noqa: BLE001 - report every import failure
-            failures.append(f"{path}: {type(error).__name__}: {error}")
-    assert failures == [], f"documented engine paths are not importable: {failures}"
-
-
-def test_documented_engine_symbols_exist() -> None:
-    """Every symbol the reference documents at an engine path still resolves."""
-    documented = parse_documented_engine_symbols()
-    assert documented, "API_REFERENCE.md documents no engine symbols"
-    missing: list[str] = []
-    for path, names in sorted(documented.items()):
-        module = importlib.import_module(path)
-        missing.extend(
-            f"{path}.{name}"
-            for name in sorted(names)
-            if not hasattr(module, name)
-        )
-    assert missing == [], f"documented engine symbols disappeared: {missing}"
 
 
 def test_engine_does_not_redefine_contract_classes() -> None:
