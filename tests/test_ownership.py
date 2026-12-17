@@ -224,7 +224,7 @@ def test_only_the_owner_mutates_its_state() -> None:
         if (v.module, v.function, v.tracked) in set(new)
     ]
     assert not new, (
-        "Only the owner may mutate its state (see agents.md); return a result "
+        "Only the owner may mutate its state (see AGENTS.md); return a result "
         "and let the owner apply it:\n" + "\n".join(details)
     )
     stale = sorted(ALLOWED_VIOLATIONS - keys)

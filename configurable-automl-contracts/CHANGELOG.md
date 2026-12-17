@@ -1,8 +1,7 @@
 # Changelog
 
-All notable changes to `configurable-automl-contracts` are documented here. The format is
-based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
-project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Historical release notes, preserved for reference. This file is not actively
+maintained; consult Git history, pull requests, and release tags for changes.
 The contract is versioned independently of `configurable-automl-engine`.
 
 ## [0.3.0] - 2026-12-05

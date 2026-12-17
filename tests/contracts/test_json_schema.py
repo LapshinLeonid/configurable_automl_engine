@@ -37,7 +37,7 @@ REGENERATE = (
     "The saved JSON Schema is out of sync with the contract models. "
     "Regenerate it with `python configurable-automl-contracts/scripts/generate_schema.py`, "
     "copy the canonical file to the repository root `config.schema.json`, "
-    "review the compatibility impact and update CHANGELOG.md/version."
+    "review the compatibility impact and update the version if required."
 )
 
 

@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes to `configurable-automl-engine` are documented here. The
-format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Historical release notes, preserved for reference. This file is not actively
+maintained; consult Git history, pull requests, and release tags for changes.
 
 ## [Unreleased]
 
