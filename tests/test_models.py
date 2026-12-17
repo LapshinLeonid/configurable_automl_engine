@@ -105,6 +105,7 @@ def test_create_model_ard_rejects_legacy_n_iter():
         create_model("ardregression", n_iter=12345, tol=1e-4)
 
 
+@pytest.mark.smoke
 def test_create_model_svr_default_max_iter():
     """SVR gets max_iter=10000 when not provided."""
     model = create_model("svr", C=1.0)
@@ -198,6 +199,7 @@ def test_create_model_import_error_for_missing_package():
             create_model("xgboosting")
 
 
+@pytest.mark.smoke
 def test_create_model_unknown_algorithm():
     """
     Additional test for the unknown-algorithm branch (lines 102-103).
@@ -213,6 +215,7 @@ def test_create_model_rejects_short_aliases(alias):
         create_model(alias)
 
 
+@pytest.mark.smoke
 def test_create_model_name_is_case_insensitive():
     """The full algorithm name is matched case-insensitively."""
     assert type(create_model("Random_Forest")) is type(create_model("random_forest"))
@@ -285,6 +288,7 @@ def test_create_model_gpr_kernel_type_not_in_params():
 
 
 # --- get_allowed_hyperparameters (single source of truth for validation) ---
+@pytest.mark.smoke
 def test_get_allowed_hyperparameters_constructor_params():
     """The allowed set is built from the estimator constructor signature."""
     allowed = get_allowed_hyperparameters("elasticnet")

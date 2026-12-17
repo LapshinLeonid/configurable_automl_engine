@@ -128,6 +128,7 @@ def _yaml_config(tmp_path: Path, **overrides: Any) -> Path:
 # ────────────────────────── positive scenarios ────────────────────────── #
 
 
+@pytest.mark.smoke
 def test_p1_full_lifecycle_run_leaderboard_best_model_report(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

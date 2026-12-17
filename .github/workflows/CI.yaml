@@ -23,6 +23,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
 
       - name: Install dependencies
@@ -54,6 +59,14 @@ jobs:
         run: |
           lint-imports
           (cd configurable-automl-contracts && lint-imports)
+
+      # The structural and import-layer pytest guards are platform-independent,
+      # so they run once here on Linux instead of on every combination of the
+      # compatibility matrix.
+      - name: Run the structural and import-layer guards
+        env:
+          PYTHONPATH: .
+        run: python -m pytest tests/test_module_structure.py tests/test_import_layers.py
 
       - name: Type check with Mypy
         run: |
@@ -102,6 +115,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       - name: Install Bandit
         run: |
@@ -114,10 +132,11 @@ jobs:
           bandit -r src configurable-automl-contracts/src -ll -b .bandit-baseline.json
 
   # Reduced compatibility matrix for ordinary commits: only the extreme
-  # supported interpreters on every declared OS. It runs the platform-sensitive
-  # selection plus the cheap import-layer, structure, model and
-  # contract-compatibility checks. The full suite on every interpreter runs in
-  # the ``release`` job for a release tag, so the two jobs do not overlap.
+  # supported interpreters on every declared OS. It runs the shared ``smoke``
+  # selection, so the six combinations stay cheap while still exercising the
+  # core functionality on each OS/interpreter pair. The full suite on every
+  # interpreter runs in the ``release`` job for a release tag, so the two jobs
+  # do not overlap.
   versions:
     if: github.ref_type != 'tag'
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }} smoke tests
@@ -135,6 +154,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       # The XGBoost wheel links against libomp at runtime on macOS. Without
       # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises
@@ -147,22 +171,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e configurable-automl-contracts
-          pip install -e ".[all,test]"
+          # The smoke selection needs the core runtime, xgboost and the test
+          # tooling only; the optional mlflow/shap/logging extras are not
+          # exercised here and stay out of the cache.
+          pip install -e ".[test]"
 
-      # Platform-sensitive behaviour (process start methods, shared memory,
-      # file locking, path handling, logging/rotation, artifact containers and
-      # export) is selected by the ``platform_sensitive`` marker instead of a
-      # hand-picked file list, so a new platform-dependent test in any file is
-      # picked up automatically. The cheap import-layer, structure, model and
-      # contract-compatibility checks are added on top; they fail fast when an
-      # interpreter is not supported.
-      - name: Run the smoke and platform-sensitive tests
+      # The compatibility matrix runs the shared ``smoke`` selection instead
+      # of the whole ``platform_sensitive`` set. The smoke tests cover the
+      # public API, configuration, training and prediction, a basic HPO run,
+      # model persistence, multiprocessing and contract compatibility on every
+      # supported OS/interpreter pair. The full suite (including every
+      # ``platform_sensitive`` test) runs in the ``release`` job for a tag.
+      - name: Run the smoke tests
         if: github.ref_type != 'tag'
         env:
           PYTHONPATH: .
-        run: |
-          pytest -m platform_sensitive
-          pytest tests/test_import_layers.py tests/test_import_side_effects.py tests/test_module_structure.py tests/test_models.py tests/engine/test_contract_compatibility.py
+        run: pytest -m smoke
 
   # The contract is independent from the engine: it is checked, built and
   # installed in a clean environment without the engine runtime packages.
@@ -179,6 +203,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       - name: Install contract and verification tools
         run: |
@@ -269,6 +298,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       - name: Install dependencies
         env:
@@ -305,6 +339,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       - name: Install uv
         run: python -m pip install uv
@@ -341,6 +380,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       - name: Install dependencies
         run: |
@@ -445,6 +489,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+            configurable-automl-contracts/pyproject.toml
 
       # The XGBoost wheel links against libomp at runtime on macOS. Without
       # the Homebrew-provided OpenMP runtime importing ``xgboost`` raises

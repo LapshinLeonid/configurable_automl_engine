@@ -108,6 +108,7 @@ def _make_result(**overrides: Any) -> ExperimentResult:
 # ────────────────────────── positive scenarios ────────────────────────── #
 
 
+@pytest.mark.smoke
 def test_p1_add_get_list_with_full_result() -> None:
     """P1: add/get/list work with a full ExperimentResult."""
     store = ExperimentStore()
@@ -135,6 +136,7 @@ def test_p1_add_get_list_with_full_result() -> None:
     assert summary.engine_version == "0.0.0"
 
 
+@pytest.mark.smoke
 def test_p2_jsonl_persist_and_restore(tmp_path) -> None:
     """P2: persist to JSONL and restore after the store is recreated."""
     path = tmp_path / "history.jsonl"

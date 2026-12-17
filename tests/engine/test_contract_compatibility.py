@@ -22,6 +22,7 @@ ENGINE_SRC = REPO_ROOT / "src" / "configurable_automl_engine"
 CONTRACT_SRC = REPO_ROOT / "configurable-automl-contracts" / "src"
 
 
+@pytest.mark.smoke
 @pytest.mark.parametrize(
     "name",
     engine.__all__,
@@ -31,6 +32,7 @@ def test_public_api_name_is_importable(name: str) -> None:
     assert getattr(engine, name) is not None
 
 
+@pytest.mark.smoke
 def test_root_reexports_keep_class_identity() -> None:
     assert engine.Config is contracts.Config
     assert engine.CustomMetricSpec is contracts.CustomMetricSpec
@@ -42,6 +44,7 @@ def test_root_reexports_keep_class_identity() -> None:
     assert engine.__version__
 
 
+@pytest.mark.smoke
 def test_engine_does_not_redefine_contract_classes() -> None:
     contract_names = set(contracts.__all__) | {"ScalingType"}
     offenders: list[str] = []
@@ -70,6 +73,7 @@ def test_old_pickle_module_paths_still_resolve() -> None:
     assert isinstance(pickle.loads(spec_payload), contracts.CustomMetricSpec)
 
 
+@pytest.mark.smoke
 def test_old_consumer_scenarios_still_work() -> None:
     from configurable_automl_engine.common.custom_metrics import CustomMetricSpec
     from configurable_automl_engine.common.metrics import (
@@ -145,6 +149,7 @@ algorithms:
     assert exc_info.value.errors()[0]["type"] == "value_error"
 
 
+@pytest.mark.smoke
 def test_reference_config_round_trips_through_yaml(tmp_path: Path) -> None:
     """The JSON reference fixture also parses from the documented YAML path."""
     import yaml
@@ -166,6 +171,7 @@ def test_reference_config_round_trips_through_yaml(tmp_path: Path) -> None:
     assert from_yaml.model_dump(mode="json") == from_dict.model_dump(mode="json")
 
 
+@pytest.mark.smoke
 def test_config_is_structural_and_runtime_checks_are_explicit() -> None:
     from configurable_automl_engine.training_engine.config_runtime import (
         validate_runtime_config,
@@ -203,6 +209,7 @@ def test_custom_metric_spec_is_structural_but_entry_point_validates() -> None:
         validate_custom_metric_spec(spec)
 
 
+@pytest.mark.smoke
 def test_runtime_config_validation_is_idempotent() -> None:
     from configurable_automl_engine.training_engine.config_runtime import (
         validate_runtime_config,
@@ -261,6 +268,7 @@ def _run_mypy(
     )
 
 
+@pytest.mark.smoke
 def test_engine_implementations_conform_to_contract_protocols(tmp_path: Path) -> None:
     """Concrete engine adapters are checked by the static analyzer."""
     positive = _run_mypy(

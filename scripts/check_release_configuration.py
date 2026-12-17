@@ -52,6 +52,12 @@ REGISTRY_ID_NAME = "SOURCECRAFT_PYPI_REGISTRY_ID"
 PAT_SCOPED_CUBES = ("publish", "verify-from-registry")
 PYTHON_SETUP_SCRIPT = "scripts/setup_python311.sh"
 SUPPORTED_PYTHON_VERSIONS = ("3.11", "3.12", "3.13", "3.14")
+# The shared smoke selection is the fast functional subset that the GitHub
+# Actions compatibility matrix and the SourceCraft push pipeline run instead
+# of the full ``platform_sensitive`` set.
+SMOKE_MARKER = "smoke"
+SMOKE_SELECTION = "-m smoke"
+PLATFORM_SENSITIVE_MARKER = "platform_sensitive"
 # Ordinary commits run the reduced matrix on the extreme interpreters only;
 # the full cross-product of ``FAST_MATRIX_OSES`` and ``SUPPORTED_PYTHON_VERSIONS``
 # is reserved for a release tag.
@@ -102,6 +108,7 @@ REGULAR_CHECK_MARKERS = (
     "scripts/smoke_contract_install.py",
     '"$REPO_DIR/scripts/smoke_engine_install.py"',
     "pytest tests/contracts",
+    "python3.11 -m pytest -m smoke",
 )
 GITHUB_STEPS = (
     "Check the release tag",
@@ -3162,6 +3169,17 @@ def check_github_ci(text: str, path: Path = GITHUB_CI) -> list[Violation]:
         )
         if marker not in clean
     )
+    if f"-m {PLATFORM_SENSITIVE_MARKER}" in clean:
+        violations.append(
+            Violation(
+                path,
+                1,
+                "GitHub CI must not run the full "
+                f"{PLATFORM_SENSITIVE_MARKER!r} selection; an ordinary push runs "
+                f"the smoke set (`{SMOKE_SELECTION}`) and a release runs the "
+                "full suite",
+            )
+        )
     return violations
 
 
@@ -3316,12 +3334,13 @@ def _check_python_matrix(jobs: dict[str, Any], path: Path) -> list[Violation]:
                 "the Python version matrix has no fast test subset for pushes",
             )
         )
-    elif not any(
-        argument.startswith("tests/") for argument in str(fast.get("run", "")).split()
-    ):
+    elif SMOKE_SELECTION not in str(fast.get("run", "")):
         violations.append(
             Violation(
-                path, 1, "the fast test subset of the Python version matrix is empty"
+                path,
+                1,
+                "the fast test subset of the Python version matrix must run the "
+                f"shared smoke selection (`{SMOKE_SELECTION}`)",
             )
         )
     return violations
@@ -3643,6 +3662,49 @@ def _scm_build_requirement_violations(
     return []
 
 
+def check_pytest_markers(text: str, path: Path = ROOT_PYPROJECT) -> list[Violation]:
+    """Require the engine to register the shared ``smoke`` pytest marker.
+
+    The GitHub Actions compatibility matrix and the SourceCraft push pipeline
+    select the same ``smoke`` set, so the marker must be registered under
+    ``--strict-markers``; an unregistered marker would make both pipelines
+    collect nothing instead of failing the run.
+
+    Args:
+        text: Content of the root ``pyproject.toml``.
+        path: File path used in diagnostics.
+
+    Returns:
+        Every violated pytest-marker rule.
+    """
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        return [Violation(path, 1, f"engine pyproject.toml is invalid TOML: {error}")]
+    options = document.get("tool", {}).get("pytest", {}).get("ini_options", {})
+    markers = options.get("markers") if isinstance(options, dict) else None
+    if not isinstance(markers, list):
+        return [
+            Violation(
+                path,
+                1,
+                "engine pyproject.toml declares no [tool.pytest.ini_options] markers",
+            )
+        ]
+    registered = {str(marker).split(":", 1)[0].strip() for marker in markers}
+    if SMOKE_MARKER not in registered:
+        return [
+            Violation(
+                path,
+                1,
+                "engine pyproject.toml must register the "
+                f"{SMOKE_MARKER!r} pytest marker shared by GitHub Actions and "
+                "SourceCraft",
+            )
+        ]
+    return []
+
+
 def check_engine_version_tags(
     text: str, path: Path = ROOT_PYPROJECT
 ) -> list[Violation]:
@@ -3817,6 +3879,11 @@ def run_checks(root: Path = REPO_ROOT) -> list[Violation]:
     else:
         violations.extend(
             check_engine_version_tags(
+                root_pyproject.read_text(encoding="utf-8"), root_pyproject
+            )
+        )
+        violations.extend(
+            check_pytest_markers(
                 root_pyproject.read_text(encoding="utf-8"), root_pyproject
             )
         )

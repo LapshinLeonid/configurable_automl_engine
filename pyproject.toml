@@ -298,6 +298,7 @@ addopts = ["--strict-markers"]
 markers = [
     "mutation: behaviour-oriented tests that also drive the mutation suite (mutmut).",
     """platform_sensitive: tests that exercise behaviour which differs across operating systems (process start methods, shared memory, file locking, path handling, logging/rotation, artifact containers and export).""",
+    """smoke: fast functional end-to-end checks of the public API, configuration, training, HPO, persistence, multiprocessing and contract compatibility; the shared smoke set for the GitHub Actions compatibility matrix and the SourceCraft push pipeline.""",
     """linux_only: tests that require Linux-only facilities (the /dev/shm tmpfs, the benchmark gates, or the network tests enabled by AUTOML_RUN_NETWORK_TESTS); excluded from the Windows/macOS release runs.""",
     """statistical: distribution-based statistical regression tests that compare score distributions against the versioned reference (tests/test_statistical_regression.py).""",
     "slow: long-running tests, reserved for future long-running test selection.",

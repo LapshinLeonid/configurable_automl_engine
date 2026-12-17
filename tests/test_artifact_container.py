@@ -115,6 +115,7 @@ def trained_trainer() -> ModelTrainer:
 # ─────────────────────────── round trip ─────────────────────────── #
 
 
+@pytest.mark.smoke
 def test_container_round_trip_pickle(tmp_path: Path) -> None:
     """A pickle container round-trips and is a single file."""
     path = tmp_path / "artifact.pkl"
@@ -138,6 +139,7 @@ def test_container_round_trip_joblib(tmp_path: Path) -> None:
     ) == [1, 2, 3]
 
 
+@pytest.mark.smoke
 def test_trainer_round_trip_and_single_file(
     trained_trainer: ModelTrainer, tmp_path: Path
 ) -> None:

@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 import pandas as pd
+import pytest
 
 
+@pytest.mark.smoke
 def test_import_with_warnings_as_errors() -> None:
     """Importing the package must not emit any warning."""
 
@@ -29,6 +31,7 @@ def test_import_with_warnings_as_errors() -> None:
     assert result.stderr == "", f"Unexpected stderr on import:\n{result.stderr}"
 
 
+@pytest.mark.smoke
 def test_import_does_not_mutate_pandas_options() -> None:
     """Importing the package must leave the pandas options untouched."""
 

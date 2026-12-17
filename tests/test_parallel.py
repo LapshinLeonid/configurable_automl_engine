@@ -88,6 +88,7 @@ def failing_task():
 
 
 # --- Tests ---
+@pytest.mark.smoke
 def test_run_parallel_threads_basic():
     """1. Check operation in threads mode."""
     args = [(1, 2), (3, 4), (5, 6)]
@@ -96,6 +97,7 @@ def test_run_parallel_threads_basic():
     assert sorted(results) == [3, 7, 11]
 
 
+@pytest.mark.smoke
 def test_run_parallel_processes_cpu_bound():
     """2. Check operation in processes mode."""
     # Use a small number of tasks for the test
@@ -117,6 +119,7 @@ def test_run_parallel_error_propagation(caplog):
     assert "Intentional failure" in caplog.text
 
 
+@pytest.mark.smoke
 def test_run_parallel_empty_args():
     """Additional: check running with no arguments (exactly once)."""
 
@@ -127,6 +130,7 @@ def test_run_parallel_empty_args():
     assert results == [1]
 
 
+@pytest.mark.smoke
 def test_run_parallel_validation_error():
     """Additional: check mismatched argument lengths."""
     with pytest.raises(ValueError, match="must be of equal length"):

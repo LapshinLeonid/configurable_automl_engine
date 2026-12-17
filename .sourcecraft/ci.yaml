@@ -247,10 +247,10 @@ workflows:
 
   # ----------------------------------------------------
   # Reduced checks for an ordinary push: lint, types, import layers, the
-  # architecture and release guards, the security scan and the contract smoke
-  # gates. The full engine suite, coverage, mutation, the statistical
-  # regression and the minimum-dependency run live in the release-checks
-  # workflow, which only a release tag triggers.
+  # architecture and release guards, the security scan, the shared engine
+  # smoke set and the contract smoke gates. The full engine suite, coverage,
+  # mutation, the statistical regression and the minimum-dependency run live
+  # in the release-checks workflow, which only a release tag triggers.
   # ----------------------------------------------------
   quality-checks:
     tasks:
@@ -319,6 +319,33 @@ workflows:
                 python3.11 scripts/check_train_result_typing.py
                 (cd configurable-automl-contracts && python3.11 -m mypy src)
                 echo "✅ Mypy: no issues found"
+
+      # The shared functional smoke set, identical to the one the GitHub
+      # Actions compatibility matrix runs, executes on every branch push so
+      # the AutoML Engine behaviour is verified before a pull request is
+      # merged instead of only after a GitHub synchronization. It is a cheap
+      # selection (``pytest -m smoke``); the full suite, coverage, mutation,
+      # the statistical regression and the minimum-dependency run stay in the
+      # tag-only ``release-checks`` workflow.
+      - name: engine-smoke
+        cubes:
+          - name: engine-smoke
+            script:
+              - |
+                set -e
+                bash scripts/setup_python311.sh
+                python3.11 --version
+                python3.11 -m pip install --upgrade pip
+                python3.11 -m pip install --ignore-installed blinker
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e configurable-automl-contracts
+                SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0" python3.11 -m pip install -e ".[test]"
+              - |
+                echo ""
+                echo "═══════════════════════════════════════════════════════════════"
+                echo "  FUNCTIONAL SMOKE TESTS (pytest -m smoke)"
+                echo "═══════════════════════════════════════════════════════════════"
+                python3.11 -m pytest -m smoke
+                echo "✅ Smoke set passed"
 
       # The contract-wheel install check only needs the repository sources:
       # it builds both distributions and exercises the engine from the built

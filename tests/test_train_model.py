@@ -64,6 +64,7 @@ def base_params():
     return {"alpha": 0.1, "l1_ratio": 0.5}
 
 
+@pytest.mark.smoke
 def test_successful_training(tmp_path, monkeypatch, base_params):
 
     # Change to the test working directory
@@ -89,6 +90,7 @@ def test_no_logging(tmp_path, monkeypatch, base_params):
     assert not (tmp_path / "training.log").exists()
 
 
+@pytest.mark.smoke
 def test_invalid_algorithm(base_params):
     with pytest.raises(TrainingError):
         train_model(None, "r2", base_params, X, y)
@@ -104,6 +106,7 @@ def test_empty_params(base_params):
         train_model("ElasticNet", "r2", {}, X, y)
 
 
+@pytest.mark.smoke
 def test_empty_data(base_params=None):
     # Both DataFrames are empty
     empty_df = pd.DataFrame([])
@@ -393,6 +396,7 @@ def test_train_model_log_path_config_none_falls_back_to_argument(tmp_path):
 
 
 # --- Preprocessor and oversampling tests ---
+@pytest.mark.smoke
 def test_fit_internal_and_predict():
     """Coverage of internal training and prediction mechanics."""
     # algorithm with scaling (SGD)
@@ -1400,6 +1404,7 @@ def _num_transformer_of(trainer: ModelTrainer):
     return transformers["num"]
 
 
+@pytest.mark.smoke
 def test_trainer_scale_sensitive_has_standard_scaler():
     """Scale-sensitive model (ridge): StandardScaler is always applied."""
     trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
@@ -1564,6 +1569,7 @@ def test_trainer_logs_preprocessed_matrix_sparse_for_high_cardinality(caplog):
     ), caplog.text
 
 
+@pytest.mark.smoke
 def test_trainer_preset_survives_save_load(tmp_path):
     """The preset is preserved in the serialized trainer."""
     trainer = ModelTrainer(make_trainer(algorithm="ridge", hyperparams={"alpha": 0.1})).fit(X, y)
@@ -1643,6 +1649,7 @@ def _mixed_trainer() -> tuple[ModelTrainer, pd.DataFrame]:
     return trainer, X
 
 
+@pytest.mark.smoke
 def test_predict_reordered_columns_identical():
     """Prediction on a reordered DataFrame matches the original."""
     trainer, X = _mixed_trainer()
@@ -1678,6 +1685,7 @@ def test_predict_duplicated_columns_raise():
         trainer.predict(X_dup)
 
 
+@pytest.mark.smoke
 def test_predict_numpy_after_dataframe_fit():
     """numpy input in training order after a DataFrame fit works positionally."""
     trainer, X = _mixed_trainer()

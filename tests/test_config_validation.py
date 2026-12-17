@@ -56,11 +56,13 @@ BASE = {
 }
 
 
+@pytest.mark.smoke
 def test_n_folds_ok():
     cfg = Config.model_validate(BASE)
     assert cfg.general.n_folds == 5
 
 
+@pytest.mark.smoke
 def test_general_random_state_default_42():
     """By default, general.random_state=42 (the documented engine seed)."""
     cfg = Config.model_validate(BASE)
@@ -88,6 +90,7 @@ def test_general_random_state_invalid_type_rejected():
         Config.model_validate(cfg_data)
 
 
+@pytest.mark.smoke
 def test_categorical_encoding_ordinal_valid():
     """A config with categorical_encoding='ordinal' passes Config validation."""
     cfg_data = BASE | {
@@ -97,6 +100,7 @@ def test_categorical_encoding_ordinal_valid():
     assert cfg.general.categorical_encoding == "ordinal"
 
 
+@pytest.mark.smoke
 def test_categorical_encoding_default_one_hot():
     """By default, categorical_encoding='one_hot'."""
     cfg = Config.model_validate(BASE)
@@ -120,6 +124,7 @@ def test_categorical_encoding_new_strategies_valid(enc):
     assert cfg.general.categorical_encoding == enc
 
 
+@pytest.mark.smoke
 def test_high_cardinality_encoding_pair_valid():
     """A consistent threshold + high_cardinality_encoding pair is accepted."""
     cfg_data = BASE | {
@@ -272,6 +277,7 @@ def test_new_params_absent_defaults():
     assert cfg.general.target_encoding_fallback is None
 
 
+@pytest.mark.smoke
 def test_n_folds_bad():
     bad = BASE | {"general": {**BASE["general"], "n_folds": 1}}
     with pytest.raises(ValidationError):
@@ -308,6 +314,7 @@ def test_oversampling_unknown_algorithm_rejected():
         OversamplingCfg(enable=True, multiplier=2.0, algorithm="magic_boost")
 
 
+@pytest.mark.smoke
 def test_oversampling_target_bins_default_and_alias():
     """target_bins defaults to 8 and is configurable via its flat alias."""
     cfg = OversamplingCfg()
@@ -353,6 +360,7 @@ def test_oversampling_noise_without_enable_warns(caplog):
 # --- Tests for AlgoCfg ---
 
 # --- Tests for the root Config and the API ---
+@pytest.mark.smoke
 def test_config_no_enabled_algorithms():
     # Test for the _must_have_enabled validator
     algo_disabled = AlgoCfg(enable=False)
@@ -362,6 +370,7 @@ def test_config_no_enabled_algorithms():
         Config(general=GeneralCfg(phases=[]), algorithms={"elasticnet": algo_disabled})
 
 
+@pytest.mark.smoke
 def test_read_config_integration(tmp_path):
     # Test for read_config and correct YAML loading
     yaml_content = """
@@ -437,6 +446,7 @@ def test_threads_mode_rejects_both_timeouts():
     assert "general.task_timeout=30" in msg
 
 
+@pytest.mark.smoke
 def test_threads_mode_without_timeouts_valid():
     """Threads mode without timeouts is valid (the default config)."""
     cfg_data = BASE | {"general": {**BASE["general"], "parallel_mode": "threads"}}
@@ -446,6 +456,7 @@ def test_threads_mode_without_timeouts_valid():
     assert cfg.general.task_timeout is None
 
 
+@pytest.mark.smoke
 def test_processes_mode_allows_timeouts():
     """Timeouts are allowed in processes mode (hard timeout)."""
     cfg_data = BASE | {

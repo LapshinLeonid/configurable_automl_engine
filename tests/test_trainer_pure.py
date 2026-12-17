@@ -127,6 +127,7 @@ def _preprocessor(features: Any) -> Any:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.smoke
 def test_load_training_data() -> None:
     X, y = _frame()
     df = X.assign(target=y)
@@ -214,6 +215,7 @@ def test_detect_feature_types_and_extract_names() -> None:
     assert extract_feature_names(np.zeros(3)) is None
 
 
+@pytest.mark.smoke
 def test_build_trainer_preprocessor(caplog: pytest.LogCaptureFixture) -> None:
     X, _ = _frame()
     features = _features(X)
@@ -252,6 +254,7 @@ def test_isotonic_helpers() -> None:
     assert n_total == 4  # one-hot city (2) + 2 numeric
 
 
+@pytest.mark.smoke
 def test_align_predict_columns() -> None:
     X, _ = _frame()
     aligned = assert_pure(_align_predict_columns, ["x2", "x1"], X)

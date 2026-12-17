@@ -1168,6 +1168,56 @@ def test_github_ci_matrix_runs_the_fast_subset_outside_releases(
     assert "fast test subset" in messages(guard.check_github_ci_python_versions(text))
 
 
+def test_github_ci_matrix_requires_the_smoke_selection(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    # The reduced matrix must run the shared smoke selection; a fast subset
+    # that selects anything else is rejected.
+    text = github_ci_text.replace(
+        "        run: pytest -m smoke\n", "        run: pytest -m slow\n", 1
+    )
+    assert text != github_ci_text
+    assert "shared smoke selection" in messages(
+        guard.check_github_ci_python_versions(text)
+    )
+
+
+def test_github_ci_rejects_the_full_platform_sensitive_selection(
+    guard: ModuleType, github_ci_text: str
+) -> None:
+    # An ordinary push must not fall back to the whole ``platform_sensitive``
+    # set; that selection is reserved for the release job's full suite.
+    text = github_ci_text.replace(
+        "        run: pytest -m smoke\n",
+        "        run: pytest -m platform_sensitive\n",
+        1,
+    )
+    assert text != github_ci_text
+    assert "platform_sensitive" in messages(guard.check_github_ci(text))
+
+
+def test_pytest_markers_require_the_smoke_marker(
+    guard: ModuleType, root_pyproject_text: str
+) -> None:
+    text = root_pyproject_text.replace(
+        '"""smoke: fast functional end-to-end checks',
+        '"""removed: fast functional end-to-end checks',
+        1,
+    )
+    assert text != root_pyproject_text
+    assert "smoke" in messages(guard.check_pytest_markers(text))
+
+
+def test_sourcecraft_quality_checks_run_the_smoke_selection(
+    guard: ModuleType, sourcecraft_text: str
+) -> None:
+    text = sourcecraft_text.replace(
+        "python3.11 -m pytest -m smoke", "python3.11 -m pytest -m slow", 1
+    )
+    assert text != sourcecraft_text
+    assert "pytest -m smoke" in messages(guard.check_sourcecraft_ci(text))
+
+
 def test_github_ci_matrix_runs_the_full_suite_for_a_release(
     guard: ModuleType, github_ci_text: str
 ) -> None:

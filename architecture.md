@@ -215,13 +215,15 @@ must not duplicate them.
 
 The checks are split by cost. An ordinary push runs the cheap tier: Ruff,
 Mypy, import-linter, the architecture and release-configuration guards, the
-security scan and a small smoke/platform selection on the extreme interpreters
-(`3.11` and `3.14`) across every declared OS. The heavy tier — the full
-platform matrix (every OS crossed with Python 3.11–3.14), the 90% coverage
-gate, mutation, the statistical regression, the minimum-dependency run and the
-distribution checks — runs only for a release tag. Publication to PyPI waits
-for a green CI run of the released tag itself, not of an arbitrary run for the
-same commit.
+security scan and the shared `smoke` functional set on the extreme
+interpreters (`3.11` and `3.14`) across every declared OS. The SourceCraft push
+pipeline runs the same `smoke` selection, so the engine behaviour is verified
+before a pull request is merged. The heavy tier — the full platform matrix
+(every OS crossed with Python 3.11–3.14, including every `platform_sensitive`
+test), the 90% coverage gate, mutation, the statistical regression, the
+minimum-dependency run and the distribution checks — runs only for a release
+tag. Publication to PyPI waits for a green CI run of the released tag itself,
+not of an arbitrary run for the same commit.
 
 # Project Structure
 

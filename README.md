@@ -330,11 +330,17 @@ Import layers are enforced by import-linter contracts (see
 of silently selecting the wrong tests. Besides the built-in markers and the
 `mutation` marker described above, the suite uses:
 
+* `smoke` — the fast functional end-to-end set shared by GitHub Actions and
+  SourceCraft. It covers the public API import, configuration creation and
+  validation, training and prediction, a basic HPO run, model persistence,
+  multiprocessing and contract compatibility. CI selects it with
+  `pytest -m smoke`; the GitHub compatibility matrix and the SourceCraft push
+  pipeline use the same selection, so both verify the engine the same way.
 * `platform_sensitive` — tests that exercise behaviour which differs across
   operating systems (process start methods, shared memory, file locking, path
-  handling, logging/rotation, artifact containers and export). CI selects them
-  with `pytest -m platform_sensitive` instead of a hand-picked file list, so a
-  new platform-dependent test in any file is picked up automatically.
+  handling, logging/rotation, artifact containers and export). They run in the
+  full release suite, so a new platform-dependent test in any file is picked
+  up automatically.
 * `linux_only` — tests that require Linux-only facilities (the `/dev/shm`
   tmpfs, the benchmark gates, or the network tests enabled by
   `AUTOML_RUN_NETWORK_TESTS`). They are excluded from the Windows/macOS
@@ -349,11 +355,13 @@ The platform-sensitive selection and the release checks are wired as follows:
    commit already runs the checks, so a pull request cannot duplicate them.
 2. An ordinary push runs the cheap tier only: Ruff lint and format check,
    Mypy, import-linter, the architecture and release-configuration guards, the
-   Bandit security scan, and the `platform_sensitive` subset plus the cheap
-   import-layer/structure/model/contract-compatibility checks. That matrix is
-   reduced to the extreme interpreters (`3.11` and `3.14`) on every declared
-   OS (the `versions` job). The full suite, coverage, mutation, the statistical
-   regression and the minimum-dependency run are not part of an ordinary push.
+   Bandit security scan, and the shared `smoke` set. That matrix is reduced to
+   the extreme interpreters (`3.11` and `3.14`) on every declared OS (the
+   `versions` job), and the SourceCraft push pipeline runs the same `smoke` set
+   so the engine behaviour is verified before a pull request is merged. The
+   full suite (including every `platform_sensitive` test), coverage, mutation,
+   the statistical regression and the minimum-dependency run are not part of an
+   ordinary push.
 3. A release tag runs the full 12-combination matrix (every OS crossed with
    Python 3.11–3.14). Linux runs the whole suite (including the `linux_only`
    tests and the network tests), Windows and macOS run the suite with

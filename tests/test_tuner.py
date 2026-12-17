@@ -89,6 +89,7 @@ def _prepare_data(algo: str, X: pd.DataFrame, y: pd.Series):
 # ──────────────────────────────────────────────────────────────────────────────
 # 3. Smoke test for each supported algorithm
 # ──────────────────────────────────────────────────────────────────────────────
+@pytest.mark.smoke
 @pytest.mark.parametrize(
     "algo",
     ["nearest_neighbors_regression"],
@@ -113,6 +114,7 @@ def test_optimize_smoke(algo: str, toy_data):
 # ──────────────────────────────────────────────────────────────────────────────
 # 4. User-supplied space-override
 # ──────────────────────────────────────────────────────────────────────────────
+@pytest.mark.smoke
 def test_space_override(toy_data):
     X, y = toy_data
 
@@ -170,6 +172,7 @@ def test_dict_space_override_uses_canonical_names(toy_data):
 # ──────────────────────────────────────────────────────────────────────────────
 # 5. Negative scenarios
 # ──────────────────────────────────────────────────────────────────────────────
+@pytest.mark.smoke
 def test_invalid_algo(toy_data):
     X, y = toy_data
     with pytest.raises(hyperopt.InvalidAlgorithmError):
@@ -397,6 +400,7 @@ def test_validate_data_multi_column_y_rejected():
         hpo_runner._validate_data(X, y_2col)
 
 
+@pytest.mark.smoke
 def test_optimize_rejects_nan_in_y_before_any_trial(toy_data):
     """optimize() fails fast on a NaN target instead of spending the HPO budget.
 
@@ -709,6 +713,7 @@ def test_build_scorer_error():
         _build_scorer("non_existent_metric_name_123")
 
 
+@pytest.mark.smoke
 def test_optimize_train_test_split_mode(toy_data):
     X, y = toy_data
     # Force the hold-out mode by passing a small amount of data
