@@ -179,18 +179,8 @@ Do not edit generated schemas manually.
   reproduction if necessary to confirm a suspected defect.
 - On subsequent rounds, inspect changes since the previous review and
   verify all unresolved findings. Do not repeat unrelated checks.
-- Publish each required fix as an individual actionable PR comment requiring
-  resolution (SourceCraft `--need-resolution` / `awaiting_resolution`). Keep
-  the summary, optional observations, and replies non-blocking; do not
-  duplicate required findings in the summary. For a confirmed fix, resolve
-  the existing required comment only after verifying it; keep unresolved
-  findings open even if their diff location is outdated.
-- Publish exactly one concise unanchored summary per round and record the
-  review decision. The automatic fix workflow consumes only published
-  required unresolved comments, not the agent's terminal output.
-- Do not modify repository files during review. Review approval is separate
-  from CI status. Report unavailable or pending checks accurately without
-  waiting for them.
+- The automated fix workflow consumes published PR comments in the
+  `awaiting_resolution` state, rather than reviewer terminal output.
 
 ## CI/CD Quality Gates
 
